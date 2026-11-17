@@ -43,12 +43,12 @@ export const QUESTION_TYPES = [
 	{
 		value: 'open_ended',
 		get label() {
-			return __('Open ended')
+			return __('Written solution')
 		},
 		get description() {
 			return __('Manually graded')
 		},
-		icon: 'lucide-align-left',
+		icon: 'lucide-paperclip',
 	},
 ]
 

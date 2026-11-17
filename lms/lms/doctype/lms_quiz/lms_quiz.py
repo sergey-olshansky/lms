@@ -234,7 +234,6 @@ def submit_quiz(
 	)
 
 	data = process_results(results, quiz_details)
-	is_open_ended = data["is_open_ended"]
 
 	# A retake only asks the never-credited questions; the credited answers of
 	# earlier attempts ride along so this attempt's score accounts for them
@@ -246,6 +245,15 @@ def submit_quiz(
 	carried_graded = merge_credited_results(quiz_questions, credited, data["results"])
 	attempt_pool = _validated_question_pool(
 		quiz_questions, _parse_question_pool(question_pool), credited
+	)
+	# Owner clarification #1902: a written-solution task is answered with the
+	# submission's file bundle, not with a typed response. The record still
+	# needs one row per offered open task (the review state, the teacher's
+	# grading list and the denominator all read the rows), so the server adds
+	# the rows the client no longer sends.
+	_append_offered_open_rows(quiz_questions, data["results"], attempt_pool)
+	is_open_ended = any(
+		row.get("question_type") == "Open Ended" for row in data["results"]
 	)
 	# The SAME validated pool feeds the score denominator and the persisted
 	# record (F03/round 9): whatever the client declared, only the
@@ -312,6 +320,41 @@ def submit_quiz(
 		"auto_score_out_of": auto_score_out_of,
 		"attachment_count": attachment_count,
 	}
+
+
+def _append_offered_open_rows(
+	quiz_questions: dict, results: list, attempt_pool: list | None
+) -> None:
+	"""One empty answer row per OFFERED Open Ended question the client left out.
+
+	Owner clarification #1902 removed the free-text answer field: a written-
+	solution task is answered by the submission's single file bundle, so the
+	client submits no per-question answer row for it. The attempt's contract
+	still needs those rows -- ``set_review_status`` derives the pending-review
+	state from them, the teacher's second pass grades exactly them, and the
+	learner's report lists the tasks. Rows the client DID send (legacy typed
+	answers, credited answers carried in from earlier attempts) are never
+	duplicated. Unanswered open questions are not auto-zeroed here: a recorded
+	zero is the teacher's verdict, not the submit path's.
+	"""
+	covered = set(attempt_pool) if attempt_pool else set(quiz_questions)
+	submitted = {row.get("question_name") for row in results}
+	for name in covered:
+		current = quiz_questions.get(name)
+		if not current or current.type != "Open Ended" or name in submitted:
+			continue
+		results.append(
+			{
+				"question_name": name,
+				"question": current.question_detail,
+				"question_type": "Open Ended",
+				"answer": "",
+				"is_correct": 0,
+				"marks": 0,
+				"marks_out_of": cint(current.marks),
+				"graded": 0,
+			}
+		)
 
 
 def _bind_submission_attachments(quiz: str, submission: str) -> int:

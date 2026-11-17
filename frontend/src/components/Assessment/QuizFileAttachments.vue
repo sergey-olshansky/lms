@@ -227,7 +227,9 @@ const setBusy = (value: boolean) => {
 const validateUpload = (file: File) => {
 	uploadMessage.value = ''
 	if (file.size > (state.value.remaining ?? 0)) {
-		return __('This file does not fit the remaining {0} MB.').format(
+		// Neutral quota wording: the quiz bundle's limit (100 MiB) differs from
+		// the homework solution's (20 MiB), so the message quotes the figure.
+		return __('This file does not fit the remaining {0} MB quota.').format(
 			(((state.value.remaining || 0) / (1024 * 1024)) || 0).toFixed(1)
 		)
 	}

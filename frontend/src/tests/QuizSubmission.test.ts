@@ -258,6 +258,9 @@ describe('Quiz submission review', () => {
 		expect(wrapper.find('[data-testid="attempt-report-skipped"]').text()).toContain(
 			'1 skipped questions are not included in this report.'
 		)
+		// #1904-A: the review says in words that the teacher matches the
+		// attached bundle to the part-2 tasks and records each task's marks.
+		expect(wrapper.find('[data-testid="quiz-review-files-match-note"]').exists()).toBe(true)
 		wrapper.unmount()
 	})
 
@@ -268,6 +271,9 @@ describe('Quiz submission review', () => {
 		// row — the two auto-checked figures of part 1 included, because the
 		// second pass may correct any score, not only the open answer's.
 		expect(inputs).toHaveLength(3)
+		// #1902/#1904-A: each field is capped at its own question's maximum
+		// (0..marks_out_of) — the server re-validates the same bound.
+		expect(inputs.map((input) => input.attributes('max'))).toEqual(['2', '1', '3'])
 		// The open-ended row is part 2's only row; its typed verdict keeps
 		// the task #35 contract (a typed value IS the verdict, 0 included).
 		await inputs[2].setValue('2')

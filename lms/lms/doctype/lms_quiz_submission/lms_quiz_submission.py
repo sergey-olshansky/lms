@@ -320,7 +320,7 @@ def finalize_submission_review(submission: str) -> dict:
 	]
 	if ungraded:
 		frappe.throw(
-			_("Grade every open-answer question before finishing the review (question numbers: {0}). A recorded zero is allowed.").format(
+			_("Grade every written-solution question before finishing the review (question numbers: {0}). A recorded zero is allowed.").format(
 				frappe.bold(", ".join(str(idx) for idx in ungraded))
 			),
 			frappe.ValidationError,

@@ -18,9 +18,14 @@ The attempt-level contract these tests pin:
   verdict, then freezes the attempt as ``final`` with reviewer and timestamp.
 - The staged file bundle binds to the attempt that consumed it and becomes
   immutable for the member afterwards.
+- Since owner clarification #1902 the open part carries no typed answer at
+  all: the client sends no answer row for it, the server records one empty
+  row per offered written-solution task, and the attempt stays
+  ``pending_review`` until the teacher's second pass finishes.
 """
 
 import io
+import json
 import unittest
 
 import frappe
@@ -256,6 +261,90 @@ class TestTeacherSecondPass(TwoPartQuizTestUtils):
 		frappe.set_user(self.student.email)
 		with self.assertRaises(frappe.PermissionError):
 			finalize_submission_review(self.doc.name)
+
+
+class TestFileOnlyWrittenSolutions(TwoPartQuizTestUtils):
+	"""Owner clarification #1902: the open part is answered by the submission's
+	file bundle, so the client sends NO typed answer row for it. The server
+	still records one row per offered written-solution task, the attempt stays
+	pending_review, and the second pass grades those rows."""
+
+	def setUp(self):
+		super().setUp()
+		self.teacher = self._create_user(
+			"two-part-author@example.com", "Au", "Thor", ["LMS Student"]
+		)
+		frappe.set_user(self.teacher.email)
+		try:
+			self.quiz = self._make_quiz(
+				"File-only quiz", [(self.choice, 2), (self.open_ended, 5)]
+			)
+		finally:
+			frappe.set_user("Administrator")
+
+	def _submit_without_typed_open_answer(self):
+		from lms.lms.doctype.lms_quiz.lms_quiz import submit_quiz
+
+		return submit_quiz(
+			self.quiz,
+			results=json.dumps(
+				[{"question_name": self.choice.name, "answer": ["4"]}]
+			),
+			question_pool=json.dumps(
+				[self.choice.name, self.open_ended.name]
+			),
+		)
+
+	def test_submit_without_typed_open_answer_still_awaits_the_teacher(self):
+		response = self._submit_without_typed_open_answer()
+		self.assertTrue(response["is_open_ended"])
+		self.assertEqual(response["review_status"], "pending_review")
+		rows = frappe.get_all(
+			"LMS Quiz Result",
+			filters={
+				"parent": response["submission"],
+				"parenttype": "LMS Quiz Submission",
+			},
+			fields=["question_name", "question_type", "answer", "marks", "marks_out_of", "graded"],
+		)
+		open_rows = [row for row in rows if row.question_type == "Open Ended"]
+		self.assertEqual(len(open_rows), 1)
+		self.assertEqual(open_rows[0].answer, "")
+		self.assertEqual(open_rows[0].marks, 0)
+		self.assertEqual(open_rows[0].marks_out_of, 5)
+		self.assertEqual(open_rows[0].graded, 0)
+		# The open task's marks stay in the denominator: 2 + 5.
+		self.assertEqual(response["score_out_of"], 7)
+
+	def test_teacher_grades_the_bundle_rows_and_finalizes(self):
+		response = self._submit_without_typed_open_answer()
+		open_row = frappe.get_all(
+			"LMS Quiz Result",
+			filters={
+				"parent": response["submission"],
+				"parenttype": "LMS Quiz Submission",
+				"question_type": "Open Ended",
+			},
+			pluck="name",
+		)[0]
+		frappe.set_user(self.teacher.email)
+		try:
+			save_submission_grades(
+				response["submission"],
+				[{"name": open_row, "marks": 4, "graded": 1}],
+			)
+			result = finalize_submission_review(response["submission"])
+		finally:
+			frappe.set_user("Administrator")
+		self.assertTrue(result["finalized"])
+		stored = frappe.db.get_value(
+			"LMS Quiz Submission",
+			response["submission"],
+			["review_status", "score"],
+			as_dict=True,
+		)
+		self.assertEqual(stored.review_status, "final")
+		self.assertEqual(stored.score, 6)
 
 
 class TestSubmissionFileBundle(TwoPartQuizTestUtils):

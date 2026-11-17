@@ -1,6 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
-import { defineComponent, h } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import Quiz from '@/components/Quiz.vue'
@@ -217,14 +216,16 @@ vi.mock('@/components/ProgressBar.vue', () => ({
 	default: { template: '<div />' },
 }))
 
-// The rich text editor drags in ProseMirror and its upload composable, and
-// the open-ended summaries here read stored rows, not live editor content.
-vi.mock('@/components/RichTextEditor.vue', () => ({
-	default: defineComponent({
-		name: 'RichTextEditor',
-		emits: ['change'],
-		render: () => h('div', { class: 'editor' }),
-	}),
+// Card #47 / #1902: the solution-files pane is its own component with its
+// own transport (frappe-ui FileUploader) and its own suite. Here it stays a
+// stub so the two-part surfaces — composition card, attempt, result — stay
+// mountable under this file's frappe-ui mock, which ships no FileUploader.
+vi.mock('@/components/Assessment/QuizFileAttachments.vue', () => ({
+	default: {
+		name: 'QuizFileAttachments',
+		props: ['quiz', 'submission', 'editable', 'canArchive'],
+		template: '<div data-testid="quiz-files-stub" />',
+	},
 }))
 
 vi.mock('@/utils/sanitizeRichHTML', () => ({
@@ -1061,7 +1062,7 @@ describe('Quiz result screen after submission', () => {
 			'You got 50% correct answers with a score of 0.5 out of 2'
 		)
 		expect(wrapper.text()).toContain(
-			'Open-ended answers are pending instructor review.'
+			'Preliminary result - Part 1 (auto-checked): 0.5 of 2. The written-solution tasks are checked by your teacher; the final score appears after the review.'
 		)
 		// The per-question reading, pending included, is the report modal's
 		// to show — never the result screen's.
@@ -1091,7 +1092,7 @@ describe('Quiz result screen after submission', () => {
 		await submitWithoutLiveChecking(wrapper)
 
 		expect(wrapper.text()).not.toContain(
-			'Open-ended answers are pending instructor review.'
+			'Preliminary result - Part 1 (auto-checked)'
 		)
 		expect(wrapper.find('[data-testid="quiz-summary-row"]').exists()).toBe(
 			false
@@ -1145,6 +1146,53 @@ describe('Quiz result screen after submission', () => {
 		expect(wrapper.find('[data-testid="quiz-summary-row"]').exists()).toBe(
 			false
 		)
+		wrapper.unmount()
+	})
+})
+
+describe('owner clarification #1902: written-solution tasks are file-only', () => {
+	it('answers with the whole-test file pane, not a free-text field', async () => {
+		const response = choicesQuizResponse(2)
+		response.questions_by_name.Q2.type = 'Open Ended'
+		resourceState.response = response
+		resourceState.submitResponse = {
+			pass: false,
+			submission: 'SUBM-1',
+			is_open_ended: 1,
+			review_status: 'pending_review',
+			percentage: 50,
+			score: 1,
+			score_out_of: 2,
+		}
+		const wrapper = mountQuiz()
+		await flushPromises()
+		await startQuiz(wrapper)
+		// Part 1 stays a plain Choices question: answer it as before.
+		await wrapper.find('input[type="radio"]').setValue(true)
+		const next = wrapper.findAll('button').find((b) => b.text() === 'Next')
+		expect(next).toBeDefined()
+		await next!.trigger('click')
+		await flushPromises()
+
+		// The written-solution task carries no free-text field any more: the
+		// instruction renames the type and the card points at the file pane.
+		expect(wrapper.text()).toContain('Answer with a written solution')
+		expect(wrapper.find('[data-testid="quiz-open-ended-upload-note"]').exists()).toBe(true)
+		expect(wrapper.find('textarea').exists()).toBe(false)
+		expect(wrapper.find('.editor').exists()).toBe(false)
+		// The single whole-test file pane is on screen with the task.
+		expect(wrapper.find('[data-testid="quiz-files-stub"]').exists()).toBe(true)
+
+		await submitWithoutLiveChecking(wrapper)
+		const submit = resourceState.submits.find(
+			([url]) => url === 'lms.lms.doctype.lms_quiz.lms_quiz.submit_quiz'
+		)
+		expect(submit).toBeDefined()
+		const results = JSON.parse((submit![1] as any).results)
+		// The typed answer of part 1 travels; the written-solution task sends
+		// no answer row at all — its answer is the file bundle.
+		expect(results).toHaveLength(1)
+		expect(results[0].question_name).toBe('Q1')
 		wrapper.unmount()
 	})
 })

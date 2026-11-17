@@ -310,7 +310,9 @@ const MANIFEST: Record<string, Privacy[]> = {
 	'components/ContactUsEmail.vue': ['undeclared'],
 	'components/DiscussionReplies.vue': ['undeclared', 'undeclared'],
 	'components/Modals/DiscussionModal.vue': ['undeclared'],
-	'components/Quiz.vue': ['undeclared'],
+	// #1902 removed Quiz.vue's free-text RichTextEditor entirely (a written-
+	// solution task answers with the submission's file bundle now), so the
+	// file no longer hosts any uploader tag.
 	'components/Quiz/QuestionEditor.vue': ['undeclared'],
 	// SettingsFields draws its upload field ahead of its richtext field in
 	// document order, but openingTags groups matches by tag marker first, and

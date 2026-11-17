@@ -121,14 +121,14 @@
 						<p class="text-p-base text-ink-gray-7">
 							{{
 								__(
-									'Part 2 · Open-answer tasks checked by your teacher: {0}.'
+									'Part 2 · Written-solution tasks checked by your teacher: {0}.'
 								).format(partCounts.open)
 							}}
 						</p>
 						<p class="text-p-sm text-ink-gray-5">
 							{{
 								__(
-									'You can leave a written answer, attach your solution files to the whole submission, or both. A preliminary score for Part 1 appears right after you finish; the final result is set after your teacher’s review.'
+									'Solve the Part 2 tasks in writing and attach the files with your solutions in the «Solution files» panel while you take the test — one set of files for the whole test. A preliminary score for Part 1 appears right after you finish; the final result is set after your teacher’s review.'
 								)
 							}}
 						</p>
@@ -360,7 +360,7 @@
 								<div class="text-sm text-ink-gray-5">
 									{{
 										questionDetails.data.type == 'Open Ended'
-											? __('Written response')
+											? __('Answer with a written solution')
 											: getInstructions(questionDetails.data)
 									}}
 								</div>
@@ -453,14 +453,28 @@
 									{{ showAnswers[0] ? __('Correct') : __('Incorrect') }}
 								</FeedbackBanner>
 							</div>
-							<div v-else>
-								<RichTextEditor
-									:content="possibleAnswer"
-									@change="(val) => (possibleAnswer = val)"
-									:editable="true"
-									:fixedMenu="true"
-									minHeight="7rem"
-								/>
+							<!-- Owner clarification #1902: a written-solution task carries no
+							     free-text field. The answer IS the submission's single file
+							     bundle (QuizFileAttachments below), so the question card
+							     points there instead of offering an input. -->
+							<div
+								v-else
+								class="space-y-2 rounded-6 border border-dashed border-outline-gray-2 bg-surface-gray-1 p-3"
+								data-testid="quiz-open-ended-upload-note"
+							>
+								<div class="flex items-start gap-2">
+									<span
+										class="lucide-paperclip mt-0.5 size-4 shrink-0 text-ink-gray-5"
+										aria-hidden="true"
+									/>
+									<p class="text-p-base text-ink-gray-7">
+										{{
+											__(
+												'This task is answered with a written solution: solve it and attach the file with your work in the «Solution files» panel below — one set of files for the whole test.'
+											)
+										}}
+									</p>
+								</div>
 							</div>
 
 							<div class="flex flex-wrap items-center gap-4 pt-2">
@@ -660,7 +674,7 @@
 						>
 							{{
 								__(
-									'Preliminary result - Part 1 (auto-checked): {0} of {1}. The open-answer part is checked by your teacher; the final score appears after the review.'
+									'Preliminary result - Part 1 (auto-checked): {0} of {1}. The written-solution tasks are checked by your teacher; the final score appears after the review.'
 								).format(
 									quizSubmission.data.auto_score ?? quizSubmission.data.score,
 									quizSubmission.data.auto_score_out_of ??
@@ -894,27 +908,31 @@
 	>
 		<template #default>
 			<div class="space-y-3">
-				<p
-					v-if="questions.length - attemptedQuestions.length > 0"
-					class="text-base text-ink-gray-6 leading-5"
-				>
-					{{
-						__(
-							'You have {0} unattempted {1}. They will be marked incorrect if you submit.'
-						).format(
-							questions.length - attemptedQuestions.length,
-							questions.length - attemptedQuestions.length == 1
-								? __('question')
-								: __('questions')
-						)
-					}}
-				</p>
-				<p v-else class="text-base text-ink-gray-6 leading-5">
-					{{ __('All questions have been attempted.') }}
-				</p>
+				<template v-if="!quizHasOpenQuestions">
+					<p
+						v-if="questions.length - attemptedQuestions.length > 0"
+						class="text-base text-ink-gray-6 leading-5"
+					>
+						{{
+							__(
+								'You have {0} unattempted {1}. They will be marked incorrect if you submit.'
+							).format(
+								questions.length - attemptedQuestions.length,
+								questions.length - attemptedQuestions.length == 1
+									? __('question')
+									: __('questions')
+							)
+						}}
+					</p>
+					<p v-else class="text-base text-ink-gray-6 leading-5">
+						{{ __('All questions have been attempted.') }}
+					</p>
+				</template>
 				<!-- Card #47: what finishing a two-part test means - the parts
 				     with their answered counts, the staged files, and the
-				     preliminary/final distinction in words. -->
+				     preliminary/final distinction in words. Written-solution
+				     tasks (#1902) are answered by the file bundle, so their
+				     line quotes the task count and the staged files. -->
 				<div
 					v-if="quizHasOpenQuestions"
 					class="space-y-1.5 rounded-6 border border-outline-gray-2 bg-surface-gray-1 p-3"
@@ -931,12 +949,8 @@
 					<p class="text-p-base text-ink-gray-7">
 						{{
 							__(
-								'Part 2 · Open answers: filled {0} of {1}, files attached: {2}'
-							).format(
-								partAttemptCounts.openAnswered,
-								partAttemptCounts.openTotal,
-								draftFilesCount
-							)
+								'Part 2 · Written-solution tasks: {0}. Files attached: {1}'
+							).format(partAttemptCounts.openTotal, draftFilesCount)
 						}}
 					</p>
 					<p class="text-p-sm text-ink-gray-5">
@@ -1030,7 +1044,6 @@ import {
 } from '@/composables/useAssessmentSchedule'
 import { markLessonProgress } from '@/utils/markLessonProgress'
 import ResponsiveListView from '@/components/ResponsiveListView.vue'
-import RichTextEditor from '@/components/RichTextEditor.vue'
 import ProctoringMonitor from '@/components/ProctoringMonitor.vue'
 import AssessmentCard from '@/components/Assessment/AssessmentCard.vue'
 import AssessmentCardHeader from '@/components/Assessment/AssessmentCardHeader.vue'
@@ -1780,25 +1793,24 @@ const partCounts = computed(() => {
 })
 
 // The submit dialog's per-part answered counts, over THIS attempt's offered
-// pool (a retake asks only the never-credited questions).
+// pool (a retake asks only the never-credited questions). A written-solution
+// task is answered by the submission's file bundle, not per-question, so only
+// its total is quoted.
 const partAttemptCounts = computed(() => {
 	let autoTotal = 0
 	let autoAnswered = 0
 	let openTotal = 0
-	let openAnswered = 0
 	questions.value.forEach((row, index) => {
 		const isOpen =
 			questionsByName.value[row.question]?.type == 'Open Ended'
 		const answered = attemptedQuestions.value.includes(index + 1)
-		if (isOpen) {
-			openTotal += 1
-			if (answered) openAnswered += 1
-		} else {
+		if (isOpen) openTotal += 1
+		else {
 			autoTotal += 1
 			if (answered) autoAnswered += 1
 		}
 	})
-	return { autoTotal, autoAnswered, openTotal, openAnswered }
+	return { autoTotal, autoAnswered, openTotal }
 })
 
 // The staged bundle's live shape, fed by the file pane's state events; the
@@ -2069,9 +2081,11 @@ const getAnswers = (): Answer[] => {
 		selectedOptions.value.forEach((value, index) => {
 			if (value) answers.push(details[`option_${index + 1}`])
 		})
-	} else {
+	} else if (details.type == 'User Input') {
 		answers.push(possibleAnswer.value)
 	}
+	// Open Ended (#1902) has no free-text field any more: the response is the
+	// submission's single file bundle, so the question contributes no answer.
 
 	return answers
 }
@@ -2240,7 +2254,6 @@ const restoreDraft = () => {
 
 const nextQuestion = (): void => {
 	if (!quiz.data?.show_answers) return
-	if (questionDetails.data?.type == 'Open Ended') saveCurrentAnswer()
 	resetQuestion()
 }
 

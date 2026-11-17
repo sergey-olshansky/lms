@@ -115,6 +115,20 @@
 						can-archive
 						class="mb-4"
 					/>
+					<!-- #1904-A: the bundle is one set of files for the whole test;
+					     the teacher matches it to the written-solution tasks and
+					     records each task's marks below. -->
+					<p
+						v-if="hasOpenQuestions"
+						class="mb-4 text-sm text-ink-gray-6"
+						data-testid="quiz-review-files-match-note"
+					>
+						{{
+							__(
+								'Match the attached solution files to the Part 2 tasks below and record the marks for each.'
+							)
+						}}
+					</p>
 
 					<!-- Card #47: one list of every question, grouped by the two
 					     parts of the test. The teacher sees each task, the
@@ -153,6 +167,8 @@
 										v-model="resultRow.marks"
 										type="number"
 										class="w-20"
+										:min="0"
+										:max="Number(row.marks_out_of)"
 										@update:model-value="() => markAutoRowDirty(resultRow)"
 									/>
 									<span
@@ -169,9 +185,13 @@
 						</QuizAttemptReport>
 
 						<h2 class="mb-2 mt-6 text-sm-semibold text-ink-gray-7">
-							{{ __('Part 2 · Open-answer tasks') }}
+							{{ __('Part 2 · Written-solution tasks') }}
 							<span class="ms-1 font-normal text-ink-gray-5">
-								({{ __('checked by you; a recorded zero is allowed') }})
+								({{
+									__(
+										'graded by you from the attached solution files; a recorded zero is allowed'
+									)
+								}})
 							</span>
 						</h2>
 						<QuizAttemptReport
@@ -199,6 +219,8 @@
 										v-model="resultRow.marks"
 										type="number"
 										class="w-20"
+										:min="0"
+										:max="Number(row.marks_out_of)"
 										@update:model-value="
 											(value) => {
 												resultRow.graded =
@@ -242,6 +264,8 @@
 									v-model="resultRow.marks"
 									type="number"
 									class="w-20"
+									:min="0"
+									:max="Number(row.marks_out_of)"
 									@update:model-value="
 										(value) => {
 											resultRow.graded =
@@ -513,7 +537,7 @@
 				</p>
 				<p class="text-base text-ink-gray-6 leading-5">
 					{{
-						__('Open-answer tasks graded: {0} of {1}.').format(
+						__('Written-solution tasks graded: {0} of {1}.').format(
 							openRows.length - openUngradedCount,
 							openRows.length
 						)
@@ -794,7 +818,7 @@ const finishReview = () => {
 	if (openUngradedCount.value > 0) {
 		toast.error(
 			__(
-				'Grade every open-answer task first (question {0} of this list still has no verdict).'
+				'Grade every written-solution task first (question {0} of this list still has no verdict).'
 			).format(openUngradedCount.value)
 		)
 		return

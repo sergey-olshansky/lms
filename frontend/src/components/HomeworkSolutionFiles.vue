@@ -121,16 +121,97 @@
 						</div>
 					</template>
 				</FileUploader>
+				</div>
+			</template>
+		</section>
+
+		<!-- #1904-B: the written-solution quizzes of this homework each carry
+		     their own file bundle on the test submission. Every quiz gets its
+		     OWN block, explicitly named after the test, so the test's files are
+		     never mistaken for the homework's common solution files above.
+		     Read-only here in both views: the bundle is managed (uploaded,
+		     removed) on the test itself, one set of files for the whole test. -->
+		<section
+			v-for="bundle in quizBundles"
+			:key="bundle.quiz"
+			class="mt-3 rounded-4 border border-outline-gray-2 bg-surface-gray-1"
+			:data-testid="`quiz-bundle-${bundle.quiz}`"
+		>
+			<div
+					class="flex items-center justify-between gap-2 border-b border-outline-gray-2 px-4 py-2"
+			>
+				<span class="text-ink-gray-8">
+					{{ __('Quiz files') }} · {{ bundle.quiz_title }}
+				</span>
+				<span class="lucide-paperclip size-4 shrink-0 text-ink-gray-5" aria-hidden="true" />
 			</div>
-		</template>
-	</section>
-</template>
+			<div class="divide-y divide-outline-gray-1">
+				<div
+					v-for="row in bundle.rows"
+					:key="row.name"
+					class="flex items-center gap-2 px-4 py-2"
+					:data-testid="`quiz-bundle-file-${row.name}`"
+				>
+					<span class="lucide-file size-4 shrink-0 text-ink-gray-5" aria-hidden="true" />
+					<span class="min-w-0 flex-1">
+						<span class="block truncate text-sm text-ink-gray-8" :title="row.file_name">
+							{{ row.file_name }}
+						</span>
+						<span class="block text-xs text-ink-gray-5">
+							{{ formatSize(row.file_size) }}
+						</span>
+					</span>
+					<a
+						:href="
+							safeUrl(
+								`/api/method/lms.lms.homework_attachments.download_quiz_bundle_file?assignment=${encodeURIComponent(
+										detail.data?.name || ''
+									)}&attachment=${encodeURIComponent(row.name)}`
+								)
+							"
+						:download="row.file_name || undefined"
+						class="shrink-0 text-xs text-ink-gray-5 underline"
+						:data-testid="`quiz-bundle-download-${row.name}`"
+					>
+						{{ __('Download') }}
+					</a>
+				</div>
+			</div>
+			<p class="border-t border-outline-gray-2 px-4 py-2 text-xs text-ink-gray-5">
+				{{
+						__(
+							'These files were attached to the test «{0}» — one set for the whole test, not the homework’s common files.'
+						).format(bundle.quiz_title)
+				}}
+			</p>
+		</section>
+
+		<!-- #1904-B: the teacher's one-click export of everything at once —
+		     the homework's common solution files plus every quiz bundle. -->
+		<div
+			v-if="detail.data?.viewer_can_teach && (rows.length || quizBundles.length)"
+			class="mt-3"
+		>
+			<Button
+				variant="outline"
+				size="sm"
+				data-testid="assignment-archive-button"
+				@click="downloadArchive"
+			>
+				<template #prefix>
+					<span class="lucide-file-archive size-4" aria-hidden="true" />
+				</template>
+				{{ __('Download all files (ZIP)') }}
+			</Button>
+		</div>
+	</template>
 
 <script setup>
 import { Button, FileUploader, toast, call } from 'frappe-ui'
 import { computed, ref, watch } from 'vue'
 import { resourceErrorMessage } from '@/utils/resource'
 import { safeUrl } from '@/utils/safeUrl'
+import { downloadViaAnchor } from '@/utils/download'
 
 const props = defineProps({
 	// The loaded detail DTO: the server's own viewer flags decide what the
@@ -144,8 +225,10 @@ const setBusy = (value) => {
 	emit('uploading', value)
 }
 
-const state = ref({ loading: true, rows: [], can_upload: false, used: 0, quota: 0 })
+const state = ref({ loading: true, rows: [], can_upload: false, used: 0, quota: 0, quiz_files: [] })
 const rows = computed(() => state.value.rows || [])
+// #1904-B: each written-solution quiz's bundle, as its own section.
+const quizBundles = computed(() => state.value.quiz_files || [])
 const mbUsed = computed(() =>
 	((state.value.used || 0) / (1024 * 1024)).toFixed(1)
 )
@@ -222,6 +305,17 @@ const removeFile = (row) => {
 			reload()
 		})
 		.catch((err) => toast.error(resourceErrorMessage(err, __('Error'))))
+}
+
+// #1904-B: the teacher's combined export — common solution files plus
+// every quiz bundle — through the server endpoint that enforces the
+// teacher-only authority.
+const downloadArchive = () => {
+	downloadViaAnchor(
+		`/api/method/lms.lms.homework_attachments.download_assignment_archive?assignment=${encodeURIComponent(
+			props.detail.data?.name || ''
+		)}`
+	)
 }
 
 const formatSize = (bytes) => {

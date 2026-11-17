@@ -41,21 +41,23 @@ def attempt_row_status(row) -> str:
 
 	Same order of questions as the frontend's ``attemptRowStatus``:
 
-	- An open-ended answer that carries content and no recorded verdict has no
-	  verdict yet — read as pending review, never as incorrect.
+	- An open-ended task is answered by the submission's file bundle (owner
+	  clarification #1902), so its row may carry an empty answer and still be
+	  awaiting the teacher: without a recorded verdict it reads as pending
+	  review, never as incorrect and never as skipped.
 	- A RECORDED verdict (``graded``, task #35 D03) is final whatever the
 	  marks: full marks read correct, a deliberate zero or a partial grade read
 	  incorrect — a finished judgement is never "awaiting review".
 	- A pre-flag record already sitting at full marks is the "credited" reading
 	  (#32): no manual grade is invented for it, the marks themselves speak.
-	- An empty answer is a skipped question whatever its type.
+	- An empty answer on any other type is a skipped question.
 	- Only then does the stored binary verdict decide correct vs incorrect.
 	"""
 	from frappe.utils import cint
 
 	answer = row.get("answer") if hasattr(row, "get") else None
 	answered = bool((answer or "").strip())
-	if row.get("question_type") == "Open Ended" and answered:
+	if row.get("question_type") == "Open Ended":
 		marks_out_of = cint(row.get("marks_out_of"))
 		if cint(row.get("graded")):
 			return "correct" if cint(row.get("marks")) >= marks_out_of else "incorrect"
@@ -461,7 +463,7 @@ def send_attempt_report_email(submission_name: str) -> None:
 	review_status = _effective_review_status(doc)
 	if review_status == "pending_review":
 		status_sentence = (
-			f"<p><em>{_('The result is preliminary: the open-answer part awaits your review.')}</em></p>"
+			f"<p><em>{_('The result is preliminary: the written-solution part awaits your review.')}</em></p>"
 		)
 	content = (
 		f"<p>{_('A quiz attempt has been submitted.')}</p>"
