@@ -87,6 +87,7 @@ class TestRound5GradingAndFinality(B, IntegrationTestCase):
 		pending = self.student_submission()
 		# Exercise the stored snapshots of both objective question types.
 		for doc, kind in [(first, "Choices"), (second, "User Input")]:
+			doc.db_set("review_status", "final")
 			for row in doc.result:
 				row.db_set("question_type", kind)
 		def grade(doc, points):

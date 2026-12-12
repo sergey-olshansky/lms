@@ -51,7 +51,7 @@
 			     attempts that never awaited a teacher (plain auto-checked
 			     quizzes keep their row exactly as before). -->
 			<span
-				v-else-if="column.key === 'review_status' && (value === 'pending_review' || row.reviewed_on)"
+				v-else-if="column.key === 'review_status' && (value === 'pending_review' || row.reviewed_on || row.ai_state)"
 				class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
 				:class="
 					value === 'final'
@@ -65,8 +65,8 @@
 					aria-hidden="true"
 				/>
 				{{
-					value === 'final'
-						? __('Checked by teacher')
+					row.ai_state === 'manual' ? 'Сдано · проверить вручную' : row.ai_state === 'pending' ? 'Проверяет ИИ' : value === 'final'
+						? (row.reviewed_on ? __('Checked by teacher') : 'Проверено')
 						: __('Awaiting teacher review')
 				}}
 			</span>
@@ -164,6 +164,7 @@ const submissions = createListResource<LMSQuizSubmission>({
 		'percentage',
 		'review_status',
 		'reviewed_on',
+		'ai_state',
 		'course',
 		'creation',
 	],

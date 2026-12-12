@@ -15,7 +15,7 @@ export const submissionReviewStatus = (
 ): QuizReviewStatus | null => {
 	if (!doc) return null
 	const rows = doc.result || []
-	const openRows = rows.filter((row) => row.question_type == 'Open Ended')
+	const openRows = rows.filter((row) => row.question_type == 'Open Ended' || row.ai_status)
 	if (!openRows.length) return null
 	if (doc.review_status === 'pending_review' || doc.review_status === 'final') {
 		return doc.review_status
@@ -87,6 +87,7 @@ export const attemptsAllowedLabel = (maxAttempts: number): string =>
 //
 // The answer is the learner's own response; nothing here can see the key.
 export const attemptRowStatus = (row: {
+	ai_status?: string
 	question_type?: QuizQuestionType | string | null
 	answer?: string | null
 	is_correct?: 0 | 1 | boolean | null
@@ -95,7 +96,7 @@ export const attemptRowStatus = (row: {
 	graded?: 0 | 1 | boolean | null
 }): QuizAttemptRowStatus => {
 	const answered = !!(row.answer ?? '').trim()
-	if (row.question_type == 'Open Ended') {
+	if (row.question_type == 'Open Ended' || row.ai_status) {
 		const marks = row.marks ?? 0
 		const marksOutOf = row.marks_out_of ?? 0
 		if (row.graded) {

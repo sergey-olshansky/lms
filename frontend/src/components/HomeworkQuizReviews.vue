@@ -13,6 +13,8 @@
 		>
 			{{ review.pending ? __('Review attempt {0}').format(review.number)
 				: __('View attempt {0}').format(review.number) }}
+			<span v-if="review.ai_state === 'manual'"> · Работа сдана, требуется проверка учителем</span>
+			<span v-else-if="review.ai_state === 'pending'"> · Проверяет ИИ</span>
 			<span v-if="!review.pending"> · {{ review.score }} / {{ review.maximum }}</span>
 		</router-link>
 	</div>

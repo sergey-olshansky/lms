@@ -103,8 +103,10 @@ class QuizHarness(unittest.TestCase):
 		html_utils = ModuleType("frappe.utils.html_utils")
 		html_utils.sanitize_html = lambda value, **k: value
 		attachments = ModuleType("lms.lms.quiz_submission_attachments")
+		attachments._draft_rows = Mock(return_value=[])
 		attachments.bind_draft_attachments = Mock(return_value=0)
 		for name, module in {
+			"lms.lms.quiz_ai": SimpleNamespace(grading=Mock()),
 			"lms.lms.quiz_submission_attachments": attachments,
 			"lms": ModuleType("lms"),
 			"lms.lms": ModuleType("lms.lms"),

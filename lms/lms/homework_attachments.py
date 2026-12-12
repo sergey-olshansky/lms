@@ -670,80 +670,38 @@ def _verify_bytes(extension: str, content: bytes) -> None:
 # --- Written-solution quiz bundles in the homework context (#1904-B) ------------
 
 
-def _required_open_quizzes(assignment: str) -> list[str]:
-	"""The assignment's quizzes that ask written-solution (Open Ended) tasks.
-
-	Only those quizzes carry a solution-file bundle (card #47): one optional
-	set of files per submission. Requirement rows name the quizzes; the same
-	quiz required twice is listed once.
-	"""
+def _required_quizzes(assignment: str) -> list[str]:
+	"""A single handwritten bundle can also cover a purely objective quiz."""
 	names = frappe.get_all(
 		"LMS Homework Requirement",
-		filters={
-			"parent": assignment,
-			"parenttype": "LMS Homework Assignment",
-			"requirement_type": "Pass Quiz",
-		},
+		filters={"parent": assignment, "parenttype": "LMS Homework Assignment", "requirement_type": "Pass Quiz"},
 		pluck="quiz",
 	)
-	unique = []
-	for quiz in names:
-		if not quiz or quiz in unique:
-			continue
-		if frappe.db.exists(
-			"LMS Quiz Question",
-			{"parent": quiz, "parenttype": "LMS Quiz", "type": "Open Ended"},
-		):
-			unique.append(quiz)
-	return unique
+	return list(dict.fromkeys(q for q in names if q))
 
 
 def _quiz_bundle_sections(doc) -> list[dict]:
-	"""The student's latest bundle per required written-solution quiz.
+	"""Every submitted bundle keeps its attempt number, even after a retake."""
+	from lms.lms.quiz_history import history
 
-	#1904-B: the homework's files section shows each bundle as its own block,
-	clearly marked with the quiz it belongs to -- the whole set is available in
-	the homework context, exactly as it stands on the submission. The caller
-	has already proven assignment-level authority (the student or the
-	teacher), which is the read right exercised here; per-file downloads ride
-	``download_quiz_bundle_file`` so serving re-checks the same pairing.
-	"""
 	sections = []
-	for quiz in _required_open_quizzes(doc.name):
-		latest = frappe.get_all(
-			"LMS Quiz Submission",
-			filters={"quiz": quiz, "member": doc.student},
-			order_by="creation desc",
-			pluck="name",
-			limit=1,
-		)
-		if not latest:
-			continue
-		rows = frappe.get_all(
-			"LMS Quiz Submission Attachment",
-			filters={"submission": latest[0]},
-			fields=["name", "file", "file_name", "file_size", "uploaded_at"],
-			order_by="creation asc",
-			ignore_permissions=True,
-		)
-		if not rows:
-			continue
-		sections.append(
-			{
-				"quiz": quiz,
-				"quiz_title": frappe.db.get_value("LMS Quiz", quiz, "title") or quiz,
-				"submission": latest[0],
-				"rows": [
-					{
-						"name": row.name,
-						"file_name": row.file_name,
-						"file_size": cint(row.file_size),
-						"uploaded_at": row.uploaded_at,
-					}
-					for row in rows
-				],
-			}
-		)
+	for quiz, attempts in history(doc.student, _required_quizzes(doc.name)).items():
+		for attempt in attempts:
+			if doc.assigned_at and attempt.creation < doc.assigned_at:
+				continue
+			rows = frappe.get_all(
+				"LMS Quiz Submission Attachment",
+				filters={"submission": attempt.name, "member": doc.student, "quiz": quiz},
+				fields=["name", "file_name", "file_size", "uploaded_at"],
+				order_by="creation asc",
+			)
+			if not rows:
+				continue
+			sections.append({
+				"quiz": quiz, "quiz_title": attempt.quiz_title or quiz,
+				"submission": attempt.name, "attempt_number": attempt.attempt_number,
+				"ai_manual": attempt.ai_manual, "ai_pending": attempt.ai_pending, "rows": rows,
+			})
 	return sections
 
 
@@ -766,8 +724,9 @@ def download_quiz_bundle_file(assignment: str, attachment: str) -> None:
 	)
 	if not row or row.member != doc.student:
 		frappe.throw(_("You are not authorized to download this file."), frappe.PermissionError)
-	quiz = frappe.db.get_value("LMS Quiz Submission", row.submission, "quiz")
-	if quiz not in _required_open_quizzes(assignment):
+	attempt = frappe.db.get_value("LMS Quiz Submission", row.submission, ["quiz", "member", "creation"], as_dict=True) if row.submission else None
+	if (not attempt or attempt.member != doc.student or attempt.quiz not in _required_quizzes(assignment)
+		or (doc.assigned_at and attempt.creation < doc.assigned_at)):
 		frappe.throw(_("You are not authorized to download this file."), frappe.PermissionError)
 
 	file_doc = frappe.get_doc("File", row.file)
@@ -826,6 +785,7 @@ def download_assignment_archive(assignment: str) -> None:
 			_write("solution", row.file_name, content)
 		for section in _quiz_bundle_sections(doc):
 			folder = f"quiz-{re.sub(r'[^A-Za-z0-9._-]+', '-', section['quiz_title']).strip('-') or section['quiz']}"
+			folder += f"/attempt-{section['attempt_number']}"
 			for row in section["rows"]:
 				attachment = frappe.db.get_value(
 					"LMS Quiz Submission Attachment", row["name"], "file"

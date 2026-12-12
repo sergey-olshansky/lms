@@ -640,7 +640,7 @@ describe('Quiz completion and checked-answer persistence', () => {
 		// ...the inputs are locked and Check cannot be pressed again.
 		expect(radios[0].attributes('disabled')).toBeDefined()
 		expect(
-			restored.findAll('button').find((b) => b.text() === 'Check')
+			restored.find('[data-testid="quiz-sheet-item"]').findAll('button').find((b) => b.text() === 'Check')
 		).toBeUndefined()
 		restored.unmount()
 	})
@@ -656,12 +656,14 @@ describe('Quiz completion and checked-answer persistence', () => {
 		await check!.trigger('click')
 		await flushPromises()
 
-		const next = wrapper.findAll('button').find((b) => b.text() === 'Next')
-		await next!.trigger('click')
+		const cards = wrapper.findAll('[data-testid="quiz-sheet-item"]')
+		expect(cards).toHaveLength(2)
+		expect(wrapper.findAll('button').some(b => b.text() === 'Next')).toBe(false)
+		;(wrapper.vm as any).switchQuestion(2)
 		await flushPromises()
 		// On the unchecked question the inputs are open and Check is back.
 		expect(
-			wrapper.findAll('input[type="radio"]')[0].attributes('disabled')
+			cards[1].findAll('input[type="radio"]')[0].attributes('disabled')
 		).toBeUndefined()
 		expect(
 			wrapper.findAll('button').find((b) => b.text() === 'Check')
@@ -814,8 +816,8 @@ describe('Quiz question dots', () => {
 		const wrapper = mountQuiz()
 		await flushPromises()
 		await startQuiz(wrapper)
-		;(wrapper.vm as any).possibleAnswer = 'wrong guess'
-		;(wrapper.vm as any).checkAnswer()
+		;(wrapper.vm as any).storeAnswer(0, ['wrong guess'])
+		;(wrapper.vm as any).checkAnswer(0)
 		await flushPromises()
 
 		const dot = wrapper.find(`${dotsNav()} button`)
@@ -898,14 +900,12 @@ describe('Quiz question dots', () => {
 		const dots = wrapper.findAll(`${dotsNav()} button`)
 		expect(dots).toHaveLength(2)
 		await wrapper.findAll('input[type="radio"]')[0].trigger('change')
-		const next = wrapper.findAll('button').find((b) => b.text() === 'Next')
-		await next!.trigger('click')
+		await dots[1].trigger('click')
 		await flushPromises()
 
 		// Answered navigation is distinct from current and graded correctness.
 		expect(dots[0].classes()).toContain('lms-dot-attempted')
 		expect(dots[1].attributes('aria-current')).toBe('page')
-		expect(next!.classes()).toContain('lms-quiz-secondary')
 		expect(
 			wrapper
 				.findAll('button')
@@ -1169,9 +1169,7 @@ describe('owner clarification #1902: written-solution tasks are file-only', () =
 		await startQuiz(wrapper)
 		// Part 1 stays a plain Choices question: answer it as before.
 		await wrapper.find('input[type="radio"]').setValue(true)
-		const next = wrapper.findAll('button').find((b) => b.text() === 'Next')
-		expect(next).toBeDefined()
-		await next!.trigger('click')
+		expect(wrapper.findAll('[data-testid="quiz-sheet-item"]')).toHaveLength(2)
 		await flushPromises()
 
 		// The written-solution task carries no free-text field any more: the
@@ -1535,17 +1533,17 @@ describe('owner R5 written-answer check action', () => {
 		const check = wrapper.findAll('button').find((b) => b.text() === 'Check')!
 		expect(check.classes()).toContain('lms-quiz-secondary')
 		expect(wrapper.findAll('button').find((b) => b.text() === 'Finish Quiz')!.classes()).toContain('lms-quiz-primary')
-		wrapper.vm.possibleAnswer = 'Retained written answer'
+		wrapper.vm.storeAnswer(0, ['Retained written answer'])
 		await check.trigger('click')
 		await flushPromises()
 		expect(resourceState.request).toHaveBeenCalledWith('lms.lms.doctype.lms_quiz.lms_quiz.check_answer', undefined)
-		expect(wrapper.vm.possibleAnswer).toBe('Retained written answer')
+		expect(wrapper.vm.sheet[0].answer[0]).toBe('Retained written answer')
 		expect(wrapper.find('[data-testid="quiz-feedback"]').text()).toContain(verdict ? 'Correct' : 'Incorrect')
 		expect(wrapper.findAll('button').find((b) => b.text() === 'Check')).toBeUndefined()
 		wrapper.unmount()
 		const restored = mountQuiz()
 		await flushPromises()
-		expect(restored.vm.possibleAnswer).toBe('Retained written answer')
+		expect(restored.vm.sheet[0].answer[0]).toBe('Retained written answer')
 		expect(restored.find('[data-testid="quiz-feedback"]').text()).toContain(verdict ? 'Correct' : 'Incorrect')
 		restored.unmount()
 	})
@@ -1672,7 +1670,6 @@ describe('Quiz submit declares its offered pool (#32)', () => {
 		const wrapper = mountQuiz()
 		await flushPromises()
 		await startQuiz(wrapper)
-		wrapper.vm.possibleAnswer = null
 		await submitWithoutLiveChecking(wrapper)
 
 		const submit = resourceState.submits.find(

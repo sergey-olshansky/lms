@@ -702,7 +702,7 @@ class VisionDigitizeTestCase(unittest.TestCase):
 				patch.object(importer, "_verified_raster_answer", return_value=None), \
 				patch.object(importer, "_page_image_data_url", return_value="data:image/png;base64,AAA"), \
 				patch.object(importer, "_vision_page_text", return_value=MARKER_PRESENT_TWIN_PAGE) as vision, \
-				patch.object(importer, "_ai_json", side_effect=extraction * 2) as ai:
+				patch.object(importer, "_ai_json", side_effect=lambda prompt, *_: extraction[0 if "import number 10 " in prompt else 1]) as ai:
 				_title, tasks = importer._extract_page_plan_tasks(
 					Path(handle.name), pages, entries, {}, {}, "", "prefix", {"title": "Trainer"},
 					{1: MARKER_DROPPED_TWIN_PAGE})
@@ -741,7 +741,7 @@ class VisionDigitizeTestCase(unittest.TestCase):
 				patch.object(importer, "_verified_raster_answer", return_value=None), \
 				patch.object(importer, "_page_image_data_url", return_value="data:image/png;base64,AAA"), \
 				patch.object(importer, "_vision_page_text", return_value=MARKER_DROPPED_TWIN_PAGE), \
-				patch.object(importer, "_ai_json", side_effect=extraction * 2) as ai:
+				patch.object(importer, "_ai_json", side_effect=lambda prompt, *_: extraction[0 if "import number 10 " in prompt else 1]) as ai:
 				with self.assertRaises(importer.AIExtractionInvalid) as raised:
 					importer._extract_page_plan_tasks(
 						Path(handle.name), pages, entries, {}, {}, "", "prefix", {"title": "Trainer"},

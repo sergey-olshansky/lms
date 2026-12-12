@@ -144,8 +144,8 @@
 					     what the open part is graded against. One bundle for the
 					     whole submission; the ZIP rides the reviewer-only
 					     archive endpoint. -->
+					<QuizGradingProgress v-if="hasAI" :submission="props.submission" :refresh="gradingVersion" @update="onGrading" />
 					<QuizFileAttachments
-						v-if="hasOpenQuestions"
 						:submission="props.submission"
 						can-archive
 						class="mb-4"
@@ -160,14 +160,14 @@
 					>
 						{{
 							__(
-								'Match the attached solution files to the Part 2 tasks below and record the marks for each.'
+								'Сверьте задания с приложенными файлами. Вы можете исправить баллы за любой ответ.'
 							)
 						}}
 					</p>
 
 					<p v-if="canGrade" role="status" class="mb-4 text-sm font-medium text-ink-gray-8">
 						{{ __('Written-solution tasks graded: {0} of {1}.').format(
-							openRows.length - openUngradedCount, openRows.length
+							openRows.filter(r => r.graded).length, openRows.length
 						) }}
 						{{ dirtyRows.size ? __('Not Saved') : __('You can return to this review later.') }}
 					</p>
@@ -207,7 +207,7 @@
 									<FormControl
 										v-if="canGrade"
 										:disabled="finishing"
-										:model-value="resultRow.question_type === 'Open Ended' && !resultRow.graded ? '' : resultRow.marks"
+										:model-value="(resultRow.ai_status || resultRow.question_type === 'Open Ended') && !resultRow.graded ? '' : resultRow.marks"
 										type="number"
 										class="w-20"
 										:min="0"
@@ -260,7 +260,7 @@
 									<FormControl
 										v-if="canGrade"
 										:disabled="finishing"
-										:model-value="resultRow.question_type === 'Open Ended' && !resultRow.graded ? '' : resultRow.marks"
+										:model-value="(resultRow.ai_status || resultRow.question_type === 'Open Ended') && !resultRow.graded ? '' : resultRow.marks"
 										type="number"
 										class="w-20"
 										:min="0"
@@ -297,7 +297,7 @@
 								<FormControl
 									v-if="canGrade"
 									:model-value="
-										resultRow.question_type === 'Open Ended' &&
+										(resultRow.ai_status || resultRow.question_type === 'Open Ended') &&
 										!resultRow.graded
 											? ''
 											: resultRow.marks
@@ -370,7 +370,7 @@
 									"
 									aria-hidden="true"
 								/>
-								{{ reviewStatusLabel(reviewStatus) }}
+								{{ hasAI && !submissionDetails.doc.reviewed_on ? (reviewStatus === 'final' ? 'Проверено' : 'Проверка не завершена') : reviewStatusLabel(reviewStatus) }}
 							</span>
 							<div
 								v-if="reviewStatus === 'final' && submissionDetails.doc.reviewed_on"
@@ -573,7 +573,7 @@
 				<p class="text-base text-ink-gray-6 leading-5">
 					{{
 						__('Written-solution tasks graded: {0} of {1}.').format(
-							openRows.length - openUngradedCount,
+							openRows.filter(r => r.graded).length,
 							openRows.length
 						)
 					}}
@@ -611,6 +611,7 @@ import PageBody from '@/components/Layouts/pages/PageBody.vue'
 import HeaderButton from '@/components/HeaderButton.vue'
 import ShortcutTooltip from '@/components/ShortcutTooltip.vue'
 import QuizAttemptReport from '@/components/Assessment/QuizAttemptReport.vue'
+import QuizGradingProgress from '@/components/Assessment/QuizGradingProgress.vue'
 import QuizFileAttachments from '@/components/Assessment/QuizFileAttachments.vue'
 import {
 	useKeyboardShortcuts,
@@ -821,8 +822,18 @@ const attemptHistory = createResource({
 const reviewStatus = computed(() => submissionReviewStatus(submissionDetails.doc))
 
 const finishing = ref(false)
-const canGrade = computed(() => !!submissionDetails.doc && !isOwnSubmission.value && reviewStatus.value !== 'final')
+const canGrade = computed(() => !!submissionDetails.doc && !isOwnSubmission.value && (reviewStatus.value !== 'final' || (hasAI.value && !submissionDetails.doc.reviewed_on)))
 const resultRows = computed(() => submissionDetails.doc?.result || [])
+const gradingVersion = ref(0)
+const hasAI = computed(() => resultRows.value.some(r => r.ai_status))
+const onGrading = snapshot => {
+	if (dirtyRows.value.size || finishing.value || snapshot.submission !== props.submission) return
+	const key = values => values.sort().join(',')
+	if (key(resultRows.value.map(r => r.ai_status || 'auto')) !== key(snapshot.rows.map(r => r.status))) {
+		submissionDetails.reload()
+		attemptHistory.reload?.()
+	}
+}
 const hasOpenQuestions = computed(() =>
 	resultRows.value.some((row) => row.question_type == 'Open Ended')
 )
@@ -839,7 +850,7 @@ const overrideCount = computed(
 	() => resultRows.value.filter((row) => row.teacher_override).length
 )
 const openUngradedCount = computed(
-	() => openRows.value.filter((row) => !row.graded).length
+	() => resultRows.value.filter(row => (row.question_type === 'Open Ended' || row.ai_status) && !row.graded).length
 )
 
 const showFinishReview = ref(false)
@@ -955,6 +966,7 @@ const saveBatch = () => new Promise((resolve) => {
 		{
 			onSuccess(result) {
 				if (result?.saved) {
+					gradingVersion.value++
 					submissionDetails.doc.score = result.score
 					submissionDetails.doc.percentage = result.percentage
 					attemptHistory.reload?.()

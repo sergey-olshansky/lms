@@ -52,7 +52,7 @@
 				@update:model-value="(checked) => (showAnswers = !!checked)"
 			/>
 			<div class="rounded bg-surface-blue-1 p-3 text-sm text-ink-gray-7">
-				{{ __('Every PDF is reviewed by AI for complete questions and the presence of answers. If needed, Z.AI plans the required pages and extracts each task separately. Answer correctness is not checked. If AI is unavailable, recognised PDFs are imported by the standard parser with a warning.') }}
+				GLM выделит задания, сопоставит их с ключами и решит задания без ответов. Перед публикацией проверьте нарезку, типы заданий и ответы. Если модель недоступна, импорт знакомого формата с готовыми ключами возможен с предупреждением.
 			</div>
 			<div class="space-y-1">
 				<label class="text-xs text-ink-gray-6" for="ai-instruction">
@@ -173,6 +173,8 @@
 			>
 				Processing {{ processedCount }} of {{ files.length }}…
 				<p v-if="progressText" class="mt-1">{{ progressText }}</p>
+				<progress class="w-full accent-[var(--ink-green-4)]" aria-label="Обработка PDF" :value="stage.total ? stage.done : undefined" :max="stage.total || 1" />
+				<span v-if="stage.total">{{ stage.done }} / {{ stage.total }}</span>
 			</div>
 		</div>
 	</Dialog>
@@ -193,7 +195,7 @@ import type { SessionUser } from '@/types'
 
 type UploadedFile = { name: string; file_name: string }
 type ImportResult = { quiz: string; title: string; question_count: number; used_ai?: boolean; warning?: string }
-type ImportJobStatus = { status: 'queued' | 'processing' | 'cancelling' | 'cancelled' | 'done' | 'error'; message?: string; result?: ImportResult; error?: string }
+type ImportJobStatus = { completed?: number; total?: number; status: 'queued' | 'processing' | 'cancelling' | 'cancelled' | 'done' | 'error'; message?: string; result?: ImportResult; error?: string }
 type ImportStatus = 'uploaded' | 'processing' | 'success' | 'error' | 'cancelled'
 type ImportFile = UploadedFile & {
 	id: number
@@ -214,6 +216,7 @@ const files = ref<ImportFile[]>([])
 const uploadError = ref('')
 const isProcessing = ref(false)
 const progressText = ref('')
+const stage = ref({done: 0, total: 0})
 const showAnswers = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 const directoryInput = ref<HTMLInputElement | null>(null)
@@ -533,6 +536,7 @@ async function waitForImport(jobId: string): Promise<ImportResult> {
 		}
 		if (detached) throw new Error('Import monitoring paused')
 		progressText.value = state.message || ''
+		stage.value = { done: state.completed || 0, total: state.total || 0 }
 		if (state.status === 'done' && state.result) return state.result
 		if (state.status === 'error') throw new Error(state.error || 'AI review failed')
 		if (state.status === 'cancelled') throw new Error('Import cancelled')

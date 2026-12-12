@@ -15,8 +15,11 @@ class LMSQuizSubmission(Document):
 		self.validate_if_max_attempts_exceeded()
 		self.sanitize_result_html()
 		self.validate_marks()
-		self.validate_grading_flags()
+		if not self.flags.get("server_grading"):
+			self.validate_grading_flags()
 		self.set_review_status()
+		states = {row.ai_status for row in self.result if row.ai_status}
+		self.ai_state = "manual" if "manual" in states else "pending" if "pending" in states else "done" if states else ""
 		# Historical summary-only attempts have no answer rows to recompute.
 		if self.result:
 			self.set_percentage()
@@ -47,6 +50,13 @@ class LMSQuizSubmission(Document):
 		server_carried = self.flags.get("carried_graded_questions") or frozenset()
 		requested_manual_verdict = False
 		for row in self.result:
+			if row.ai_status in ("manual", "pending"):
+				if grader_save and cint(row.graded):
+					requested_manual_verdict = True
+					row.ai_status = "reviewed"
+				else:
+					row.graded = 0
+				continue
 			if row.question_type != "Open Ended":
 				row.graded = 1
 				continue
@@ -63,23 +73,17 @@ class LMSQuizSubmission(Document):
 			)
 
 	def set_review_status(self):
-		"""Card #47: the attempt's place in the two-pass review.
+		"""Block progress until every deferred question has a confirmed grade.
 
-		An attempt with any open-answer question is ``pending_review`` the moment
-		it is sat -- its automatic score is preliminary until the teacher finishes
-		the second pass. An attempt with none (the classic auto-checked quiz, and
-		any legacy shape) is ``final`` immediately: the automation has checked
-		everything it ever will, which is exactly the owner's decision for quizzes
-		without open answers. The status is written by the server on the member's
-		own create; afterwards only ``finalize_submission_review`` moves it, so
-		neither the member nor the flag serialization can flip it.
+		The worker can finish a fully checked attempt. Any uncertain answer
+		keeps it preliminary until a teacher explicitly completes the review.
 		"""
 		if not self.is_new() and self.review_status == "final":
 			return
 		if self.is_new() or not self.review_status:
 			self.review_status = (
 				"pending_review"
-				if any(row.question_type == "Open Ended" for row in self.result)
+				if any(row.ai_status in ("pending", "manual") or (row.question_type == "Open Ended" and not row.graded) for row in self.result)
 				else "final"
 			)
 
@@ -97,7 +101,7 @@ class LMSQuizSubmission(Document):
 		the locked lesson itself."""
 		if self.is_new() or self.review_status == "pending_review":
 			return
-		if not self.has_value_changed("reviewed_on") and not self.has_value_changed("score"):
+		if not any(self.has_value_changed(field) for field in ("reviewed_on", "score", "review_status")):
 			return
 		if not self.quiz:
 			return
@@ -258,7 +262,7 @@ def save_submission_grades(submission: str, grades: list | None = None) -> dict:
 			_("You are not authorized to grade this submission."), frappe.PermissionError
 		)
 
-	if doc.review_status == "final" and any(r.question_type == "Open Ended" for r in doc.result):
+	if doc.review_status == "final" and (doc.reviewed_on or (any(r.question_type == "Open Ended" for r in doc.result) and not any(r.ai_status for r in doc.result))):
 		frappe.throw(_("This review is already final."), frappe.ValidationError)
 
 	rows_by_name = {row.name: row for row in doc.result}
@@ -269,7 +273,7 @@ def save_submission_grades(submission: str, grades: list | None = None) -> dict:
 		row = rows_by_name.get(grade.get("name"))
 		if row is None:
 			frappe.throw(_("This submission does not have the question being graded."), frappe.ValidationError)
-		if row.question_type != "Open Ended" and not (row.answer or "").strip():
+		if not row.ai_status and row.question_type != "Open Ended" and not (row.answer or "").strip():
 			frappe.throw(_("Cannot grade an unanswered question."))
 		unknown = set(grade) - allowed_fields - {"name"}
 		if unknown:
@@ -294,8 +298,14 @@ def save_submission_grades(submission: str, grades: list | None = None) -> dict:
 			row.graded = 1
 			row.teacher_override = 1
 			row.is_correct = int(marks == cint(row.marks_out_of))
+		if row.ai_status:
+			row.ai_status = "reviewed" if row.graded else "manual"
+			row.teacher_override = 1
+			row.is_correct = int(marks == cint(row.marks_out_of))
 		row.marks = marks
 
+	if doc.review_status == "final" and any(r.ai_status for r in doc.result) and not all(r.graded for r in doc.result):
+		doc.review_status = "pending_review"
 	doc.save(ignore_permissions=True)
 	return {"saved": True, "score": doc.score, "percentage": doc.percentage}
 
@@ -332,7 +342,7 @@ def finalize_submission_review(submission: str) -> dict:
 	ungraded = [
 		row.idx
 		for row in doc.result
-		if row.question_type == "Open Ended" and not cint(row.graded)
+		if (row.question_type == "Open Ended" or row.ai_status) and not cint(row.graded)
 	]
 	if ungraded:
 		frappe.throw(

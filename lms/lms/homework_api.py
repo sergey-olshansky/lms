@@ -1139,13 +1139,13 @@ def _attach_quiz_reviews(doc, rows):
 	for attempt in frappe.get_all(
 		"LMS Quiz Submission",
 		filters={"member": doc.student, "quiz": ("in", list(quizzes)), "creation": (">=", doc.assigned_at)},
-		fields=["name", "quiz", "review_status", "score", "score_out_of"],
+		fields=["name", "quiz", "review_status", "score", "score_out_of", "ai_state"],
 		order_by="creation asc, name asc",
 	):
 		attempts = history.setdefault(attempt.quiz, [])
 		attempts.append({
 			"submission": attempt.name, "number": len(attempts) + 1,
-			"pending": attempt.review_status == "pending_review",
+			"pending": attempt.review_status == "pending_review", "ai_state": attempt.ai_state,
 			"score": attempt.score, "maximum": attempt.score_out_of,
 		})
 	for row in rows:

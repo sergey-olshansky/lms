@@ -41,12 +41,18 @@ def history(member: str, quizzes: list[str]) -> dict[str, list]:
 		order_by="creation asc, name asc",
 	)
 	pending = pending_grades([r.name for r in rows])
+	ai = frappe.get_all("LMS Quiz Result", filters={"parent": ("in", list(pending)), "parenttype": "LMS Quiz Submission",
+		"ai_status": ("in", ["pending", "manual"])}, fields=["parent", "ai_status"]) if pending else []
+	checking = {r.parent for r in ai if r.ai_status == "pending"}
+	manual = {r.parent for r in ai if r.ai_status == "manual"}
 	grouped = {}
 	for row in rows:
 		attempts = grouped.setdefault(row.quiz, [])
 		attempts.append(row)
 		row.attempt_number = len(attempts)
 		row.pending = row.name in pending
+		row.ai_pending = row.name in checking
+		row.ai_manual = row.name in manual
 		row.best = False
 	for attempts in grouped.values():
 		best = max(

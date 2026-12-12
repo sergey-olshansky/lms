@@ -4,6 +4,7 @@ export type QuizQuestionType = 'Choices' | 'User Input' | 'Open Ended'
 
 /** One LMS Question. `option_N` / `explanation_N` run from 1 to 10. */
 export type QuizQuestionDetails = {
+	source_number?: number
 	name: string
 	question: string
 	type: QuizQuestionType
@@ -66,6 +67,8 @@ export type QuizAttempt = {
 
 /** What `lms_quiz.submit_quiz` returns. */
 export interface QuizSubmissionResult {
+	ai_review?: boolean
+	grading?: GradingSnapshot
 	pass: boolean
 	submission?: string
 	is_open_ended?: boolean | 0 | 1
@@ -103,7 +106,18 @@ export interface QuizAttachmentRow {
  * skipped question), never a correct answer or key. `graded` records a final
  * verdict on an open answer (task #35): without it, a pending mark and a
  * deliberate zero are numerically identical in the database. */
+export interface GradingSnapshot {
+	submission: string
+	score: number
+	score_out_of: number
+	percentage: number
+	review_status: QuizReviewStatus
+	rows: { number: number; status: string; marks: number; total: number }[]
+}
+
 export interface QuizResultRow {
+	ai_status?: string
+	source_number?: number
 	name: string
 	parent: string
 	question_name: string | null

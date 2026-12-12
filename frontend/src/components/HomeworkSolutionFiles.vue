@@ -10,7 +10,7 @@
 		data-testid="homework-solution-files"
 	>
 		<div class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-gray-2 px-4 py-2">
-			<span class="text-ink-gray-8">{{ __('Solution files') }}</span>
+			<span class="text-ink-gray-8">{{ __('Solution files') }} · К домашнему заданию</span>
 			<span class="flex flex-wrap items-center gap-3">
 				<span v-if="!state.loading" class="text-xs text-ink-gray-5" data-testid="solution-quota">
 					{{ __('{0} of {1} MB used').format(mbUsed, mbQuota) }}
@@ -154,7 +154,7 @@
 		     removed) on the test itself, one set of files for the whole test. -->
 		<section
 			v-for="bundle in quizBundles"
-			:key="bundle.quiz"
+			:key="bundle.submission"
 			class="mt-3 rounded-4 border border-outline-gray-2 bg-surface-gray-1"
 			:data-testid="`quiz-bundle-${bundle.quiz}`"
 		>
@@ -162,10 +162,13 @@
 					class="flex items-center justify-between gap-2 border-b border-outline-gray-2 px-4 py-2"
 			>
 				<span class="text-ink-gray-8">
-					{{ __('Quiz files') }} · {{ bundle.quiz_title }}
+					{{ __('Quiz files') }} · {{ bundle.quiz_title }} · Попытка {{ bundle.attempt_number }}
+					<b v-if="bundle.ai_manual" class="block text-ink-orange-6">Работа сдана. Учитель должен завершить проверку.</b>
+					<span v-else-if="bundle.ai_pending" class="block">Проверяет ИИ</span>
 				</span>
 				<span class="lucide-paperclip size-4 shrink-0 text-ink-gray-5" aria-hidden="true" />
 			</div>
+			<HomeworkPhotos :scope="'quiz-' + bundle.submission" :rows="bundle.rows.map(row => ({...row, file_url: bundleUrl(row.name)}))" />
 			<div class="divide-y divide-outline-gray-1">
 				<div
 					v-for="row in bundle.rows"
@@ -251,6 +254,8 @@ const setBusy = (value) => {
 const state = ref({ loading: true, rows: [], can_upload: false, used: 0, quota: 0, remaining: 0, quiz_files: [] })
 const rows = computed(() => state.value.rows || [])
 // #1904-B: each written-solution quiz's bundle, as its own section.
+const bundleUrl = name => '/api/method/lms.lms.homework_attachments.download_quiz_bundle_file?assignment='
+	+ encodeURIComponent(props.detail.data?.name || '') + '&attachment=' + encodeURIComponent(name)
 const quizBundles = computed(() => state.value.quiz_files || [])
 const mbUsed = computed(() =>
 	((state.value.used || 0) / (1024 * 1024)).toFixed(1)

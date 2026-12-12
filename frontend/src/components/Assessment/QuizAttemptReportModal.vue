@@ -22,7 +22,7 @@
 	>
 		<template #default>
 			<p
-				data-testid="attempt-report-meta"
+				v-if="!results?.some(r => r.ai_status)" data-testid="attempt-report-meta"
 				class="mb-2 text-sm text-ink-gray-6"
 			>
 				{{ attempt.creation }} · {{ __('Score') }} {{ attempt.score }} /
@@ -33,7 +33,8 @@
 			     reopening an old attempt reads the same status the result
 			     screen carried - preliminary until the teacher finished, the
 			     teacher's check visible afterwards. -->
-			<p v-if="reviewStatus" class="mb-4">
+			<QuizGradingProgress v-if="results?.some(r => r.ai_status)" :submission="submissionName" @update="refreshVerdicts" />
+			<p v-else-if="reviewStatus" class="mb-4">
 				<span
 					class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
 					:class="
@@ -70,6 +71,8 @@
 <script setup lang="ts">
 import { createResource, Dialog } from 'frappe-ui'
 import { computed, ref, watch } from 'vue'
+import type { GradingSnapshot } from '@/types/quiz'
+import QuizGradingProgress from '@/components/Assessment/QuizGradingProgress.vue'
 import QuizAttemptReport from '@/components/Assessment/QuizAttemptReport.vue'
 import {
 	reviewStatusLabel,
@@ -125,6 +128,11 @@ const results = computed<QuizResultRow[] | null>(() => {
 
 // Card #47: the same review-state resolution the grading page and the server
 // renderer use - stored status first, honest derivation for older attempts.
+const refreshVerdicts = (snapshot: GradingSnapshot) => {
+	if (snapshot.rows.filter(r => r.status === 'pending').length !== results.value?.filter(r => r.ai_status === 'pending').length) {
+		submissionDoc.reload()
+	}
+}
 const reviewStatus = computed(() => submissionReviewStatus(submissionDoc.data))
 
 // Answer keys, from the one existing key source. Requested only for viewers
