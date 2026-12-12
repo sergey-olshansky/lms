@@ -1442,6 +1442,7 @@ def get_homework_overview(
 	cancelled_only: bool = False,
 	limit: int = 25,
 	offset: int = 0,
+	by_student: bool = False,
 ) -> dict:
 	"""E08: the teacher's own issued assignments across ALL their students --
 	one table instead of walking every board hunting for Review. Scoped to the
@@ -1482,6 +1483,33 @@ def get_homework_overview(
 
 	limit = max(1, min(cint(limit), 100))
 	offset = max(0, cint(offset))
+	if by_student:
+		# Group before paging, with the same teacher and course scope as the list.
+		base = dict(filters)
+		base.pop("title", None)
+		people = {}
+		now = now_datetime()
+		for item in frappe.get_all(
+			"LMS Homework Assignment", filters=base,
+			fields=["student", "status", "title", "due_at", "needs_revision"],
+			order_by="modified desc",
+		):
+			if item.student not in people:
+				people[item.student] = frappe._dict(
+					name=item.student, student=item.student, total=0, review=0, active=0, overdue=0,
+					student_name=frappe.utils.get_fullname(item.student) or item.student, matched=False,
+				)
+			row = people[item.student]
+			row.matched |= search.casefold() in (row.student_name + " " + item.title).casefold()
+			row.total += 1
+			row.review += int(item.status == STATUS_REVIEW)
+			if item.status in (STATUS_TO_DO, STATUS_IN_PROGRESS):
+				row.active += 1
+				row.overdue += int(bool(item.due_at and item.due_at < now))
+		students = sorted((r for r in people.values() if r.matched),
+			key=lambda r: (-r.review, -r.overdue, r.student_name))
+		return {"rows": students[offset : offset + limit], "total": len(students), "counts": {}}
+
 	total = frappe.db.count("LMS Homework Assignment", filters)
 	rows = frappe.get_all(
 		"LMS Homework Assignment",

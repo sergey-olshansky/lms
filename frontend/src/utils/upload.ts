@@ -8,8 +8,6 @@ import type { App } from 'vue'
 import { Upload as UploadIcon } from 'lucide-vue-next'
 // @ts-expect-error utils/dialogs.js has no type declarations yet
 import { createDialog } from '@/utils/dialogs'
-import { usesWebkitPdfViewer } from '@/utils/pdfViewer'
-import { embedFrame } from '@/utils/blockDom'
 import { safeUrl } from '@/utils/safeUrl'
 import translationPlugin from '../translation'
 
@@ -29,15 +27,6 @@ interface UploadedFile {
 	file_url: string
 	file_type: string
 	quizzes?: VideoQuiz[]
-}
-
-// An iframe cannot clip its own corners in every browser, so it sits in a
-// rounded wrapper.
-const embedCard = (child: HTMLElement): HTMLDivElement => {
-	const card = document.createElement('div')
-	card.className = 'overflow-hidden rounded-7'
-	card.append(child)
-	return card
 }
 
 export class Upload {
@@ -118,20 +107,6 @@ export class Upload {
 			app.mount(this.wrapper)
 			return
 		} else if (file.file_type == 'PDF') {
-			// WebKit refuses to scroll a PDF in an <iframe>, so it gets the inline
-			// pdf.js viewer. mount()/unmount() is tracked so destroy() can tear the
-			// pdf.js worker + render tasks down. Everywhere else keeps the native
-			// plugin. See utils/pdfViewer.
-			if (!usesWebkitPdfViewer()) {
-				const frame = embedFrame(file.file_url, {
-					width: '100%',
-					height: '700px',
-					class: 'block',
-					type: 'application/pdf',
-				})
-				this.wrapper.replaceChildren(...(frame ? [embedCard(frame)] : []))
-				return
-			}
 			this.app = createApp(PdfBlock, {
 				file: file.file_url,
 			})

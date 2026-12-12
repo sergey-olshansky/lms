@@ -22,6 +22,7 @@ export interface QuizQuestionRow {
 }
 
 export interface QuizDetails {
+	homework_draft_version?: number | null
 	name: string
 	title: string
 	duration: number

@@ -9,9 +9,9 @@
 		class="rounded-4 border border-outline-gray-2"
 		data-testid="homework-solution-files"
 	>
-		<div class="flex items-center justify-between gap-2 border-b border-outline-gray-2 px-4 py-2">
+		<div class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-gray-2 px-4 py-2">
 			<span class="text-ink-gray-8">{{ __('Solution files') }}</span>
-			<span class="flex items-center gap-3">
+			<span class="flex flex-wrap items-center gap-3">
 				<span v-if="!state.loading" class="text-xs text-ink-gray-5" data-testid="solution-quota">
 					{{ __('{0} of {1} MB used').format(mbUsed, mbQuota) }}
 				</span>
@@ -19,9 +19,9 @@
 				     readers the panel serves (assignment student + teacher +
 				     privileged staff -- re-gated server-side on every download). -->
 				<a
-					v-if="detail.data?.viewer_can_teach && rows.length"
+					v-if="rows.length"
 					:href="safeUrl(archiveUrl)"
-					class="inline-flex items-center gap-1 text-xs text-ink-gray-6 underline"
+					class="file-download"
 					data-testid="solution-archive-download"
 					:download="archiveName"
 				>
@@ -62,7 +62,7 @@
 						v-if="row.download_url || row.file_url"
 						:href="safeUrl(row.download_url || row.file_url)"
 						:download="row.file_name || undefined"
-						class="shrink-0 text-xs text-ink-gray-5 underline"
+						class="file-download"
 						:data-testid="`solution-download-${row.name}`"
 					>
 						{{ __('Download') }}
@@ -106,7 +106,7 @@
 				     PRIVATE and registers it under the quota verdict in one
 				     transaction -- per-file atomicity is preserved, and a mid-batch
 				     quota overflow leaves the files that already fit attached. -->
-				<SolutionBatchUploader
+				<SolutionBatchUploader ref="uploader"
 					upload-endpoint="/api/method/lms.lms.homework_attachments.upload_solution_file"
 					:doctype="'LMS Homework Assignment'"
 					:docname="detail.data?.name"
@@ -118,10 +118,11 @@
 					@batch-done="onBatchDone"
 				>
 					<template #default="{ uploading, progress, openFileSelector }">
-						<div class="flex items-center gap-3">
+						<div class="flex flex-wrap items-center gap-3">
 							<Button
-								variant="outline"
-								size="sm"
+								variant="solid"
+								class="w-full"
+								size="lg"
 								:disabled="uploading || busy"
 								data-testid="solution-upload-button"
 								@click="openFileSelector"
@@ -129,7 +130,7 @@
 								<template #prefix>
 									<span class="lucide-upload size-4" aria-hidden="true" />
 								</template>
-								{{ uploading ? __('Uploading…') : __('Attach files') }}
+								{{ uploading ? __('Uploading…') : __('Upload solution files') }}
 							</Button>
 							<span
 								v-if="uploading"
@@ -232,7 +233,10 @@ watch(
 	{ immediate: true }
 )
 
-defineExpose({ reload })
+const uploader = ref(null)
+defineExpose({ reload, chooseFiles: () => {
+	if (state.value.can_upload && !busy.value) uploader.value?.openFileSelector()
+} })
 
 // The upload endpoint did the registering in the same request: its payload
 // carries the fresh quota state, which the NEXT queued file's client gate

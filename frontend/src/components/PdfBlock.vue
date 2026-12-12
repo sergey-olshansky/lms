@@ -1,5 +1,11 @@
 <template>
 	<div class="pdf-block mb-4">
+		<div class="pdf-heading">
+			<span>{{ filename }}</span>
+			<a v-if="safeUrl(file)" :href="safeUrl(file)" :download="filename" class="pdf-download">
+				<Download :size="17" /> {{ __('Download PDF') }}
+			</a>
+		</div>
 		<div class="pdf-toolbar">
 			<div class="pdf-toolbar-group">
 				<button
@@ -92,9 +98,10 @@
 </template>
 
 <script setup>
-import { ref, onBeforeUnmount } from 'vue'
+import { computed, ref, onBeforeUnmount } from 'vue'
 import { createPdfWorker } from '@/utils/pdfWorker'
 import {
+	Download,
 	ChevronLeft,
 	ChevronRight,
 	ZoomIn,
@@ -107,6 +114,11 @@ import { safeUrl } from '@/utils/safeUrl'
 
 const props = defineProps({
 	file: { type: String, required: true },
+})
+
+const filename = computed(() => {
+	const name = props.file.split(/[?#]/)[0].split('/').pop() || 'document.pdf'
+	try { return decodeURIComponent(name) } catch { return name }
 })
 
 // iOS Safari blanks a canvas past its area/memory limit: pdf.js's own failure
@@ -411,7 +423,11 @@ let sharedPdfWorker = null
 	overflow: hidden;
 	background: var(--surface-gray-1);
 }
+.pdf-heading{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:10px;background:var(--surface-base);font-weight:600;font-size:14px}
+.pdf-heading span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pdf-download{display:inline-flex;align-items:center;gap:6px;flex-shrink:0;padding:10px 14px;border-radius:8px;background:#007885;color:white!important;text-decoration:none!important}
 .pdf-toolbar {
+	flex-wrap:wrap;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -453,7 +469,7 @@ let sharedPdfWorker = null
 	font-variant-numeric: tabular-nums;
 }
 .pdf-scroll {
-	height: 700px;
+	height: min(660px, 68vh);
 	max-height: 80vh;
 	overflow: auto;
 	display: flex;

@@ -2712,6 +2712,10 @@ def get_quiz_with_questions(quiz: str) -> dict:
 			)
 			questions_by_name = {row["name"]: row for row in rows}
 
+	if not withhold_questions:
+		from lms.lms.quiz_history import draft_version
+
+		quiz_doc["homework_draft_version"] = draft_version(quiz)
 	return {"quiz": quiz_doc, "questions_by_name": questions_by_name}
 
 

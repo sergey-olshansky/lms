@@ -76,7 +76,11 @@
 				class="mx-auto max-w-3xl space-y-6"
 				data-testid="homework-detail"
 			>
-				<header class="space-y-2">
+				<header class="space-y-3">
+					<p v-if="detail.data.viewer_can_teach" class="text-xl font-semibold text-ink-gray-9">{{ detail.data.student_name }}</p>
+					<p v-else class="flex items-center gap-2 font-semibold text-ink-gray-8">
+						<span class="lucide-graduation-cap size-5" />{{ __('From your teacher') }} · {{ detail.data.teacher_name }}
+					</p>
 					<div class="flex flex-wrap items-center gap-2">
 						<h2 class="text-xl font-semibold text-ink-gray-9">
 							{{ detail.data.title }}
@@ -88,10 +92,7 @@
 						</span>
 					</div>
 					<p class="text-sm text-ink-gray-6">
-						<template v-if="detail.data.viewer_can_teach"
-							>{{ __('Student') }}:
-							<strong>{{ detail.data.student_name }}</strong> ·
-						</template>
+
 						{{
 							__('Assigned by {0} on {1}').format(
 								detail.data.teacher_name,
@@ -110,15 +111,15 @@
 							}}</Button
 						>
 						<Button
-							v-if="detail.data.viewer_can_teach"
-							variant="subtle"
-							size="sm"
+							v-if="!detail.data.cancelled || detail.data.viewer_can_teach"
+							variant="outline"
+							class="file-download"
 							@click="downloadAssignmentPdf"
-							>{{ __('Download PDF') }}</Button
+							><template #prefix><span class="lucide-download size-4" /></template>{{ __('Download PDF') }}</Button
 						>
 					</div>
 					<div
-						class="rounded-5 bg-surface-gray-1 p-3 text-sm text-ink-gray-7"
+						class="rounded-6 border-l-4 border-teal-600 bg-surface-gray-1 p-4 text-sm leading-5 text-ink-gray-7"
 						data-testid="homework-next-step"
 					>
 						<p class="font-medium">
@@ -178,7 +179,7 @@
 							<a
 								v-if="!detail.data.cancelled"
 								:href="'/api/method/lms.lms.homework_attachments.download_material_archive?assignment=' + encodeURIComponent(detail.data.name)"
-								class="text-xs underline"
+								class="file-download"
 								data-testid="material-archive-download"
 								download
 							>
@@ -206,7 +207,7 @@
 									v-if="row.file_url"
 									:href="safeUrl(row.file_url)"
 									:download="row.file_name || undefined"
-									class="shrink-0 text-xs text-ink-gray-5 underline"
+									class="file-download"
 									:data-testid="`assignment-material-download-${row.name}`"
 								>
 									{{ __('Download') }}
@@ -223,6 +224,14 @@
 					{{ __('This homework was recalled by the teacher.') }}
 					{{ detail.data.cancellation_reason }}
 				</div>
+
+				<HomeworkAttempts v-if="detail.data.viewer_can_teach && !detail.data.cancelled && detail.data.quizzes_total" :key="detail.data.name" :assignment="detail.data.name" :live="['To Do','In Progress'].includes(detail.data.status)" />
+				<HomeworkSolutionFiles
+					:detail="detail"
+					ref="solutionFiles"
+					@state="onSolutionState"
+					@uploading="solutionUploading = $event"
+				/>
 
 				<!-- E06: a work that must be solved by file never auto-submits.
 				     When its materials are done the card sits In Progress,
@@ -549,16 +558,6 @@
 					}}
 				</section>
 
-				<!-- Task #35 (E03): the student's optional solution files. Purely
-				     additive: attaching nothing changes no requirement, no
-				     status and no review decision. -->
-				<HomeworkSolutionFiles
-					:detail="detail"
-					ref="solutionFiles"
-					@state="onSolutionState"
-					@uploading="solutionUploading = $event"
-				/>
-
 				<!-- History (spec 5.3.5) -->
 				<section class="space-y-2">
 					<h3 class="text-sm font-medium text-ink-gray-7">
@@ -590,6 +589,12 @@
 						</li>
 					</ol>
 				</section>
+			<div v-if="canAttach && detail.data.viewer_is_student && !detail.data.cancelled" class="upload-dock">
+					<button type="button" :disabled="solutionUploading" @click="solutionFiles?.chooseFiles()">
+						<span class="lucide-upload size-5" />
+						{{ solutionUploading ? __('Uploading…') : __('Upload solution files') }}
+					</button>
+				</div>
 			</article>
 		</div>
 
@@ -699,6 +704,7 @@ import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
 import { usePageMeta } from 'frappe-ui'
+import HomeworkAttempts from '@/components/HomeworkAttempts.vue'
 import HomeworkPhotos from '@/components/HomeworkPhotos.vue'
 import HomeworkSolutionFiles from '@/components/HomeworkSolutionFiles.vue'
 import { lessonRouteParams } from '@/utils/homeworkSelection'
@@ -882,10 +888,12 @@ const materialRows = computed(() => {
 
 // E06: the student's current solution files -- the explicit Send waits for
 // both the requirements and a file to exist.
+const canAttach = ref(false)
 const solutionRows = ref([])
 const solutionUploading = ref(false)
 const hasSolutionFile = computed(() => solutionRows.value.length > 0)
 const onSolutionState = (payload) => {
+	canAttach.value = Boolean(payload?.can_upload)
 	solutionRows.value = payload?.rows || []
 }
 
@@ -1240,3 +1248,17 @@ const revoke = async () => {
 }
 usePageMeta(() => ({ title: __('Homework workspace') }))
 </script>
+
+<style>
+[data-testid="homework-detail"] .file-download {
+	display:inline-flex; align-items:center; justify-content:center; gap:6px; flex-shrink:0;
+	background:#e2f5f4;color:#075e64!important;border-radius:8px;
+	font-size:14px;font-weight:600;min-height:38px;padding:8px 12px;text-decoration:none!important;
+}
+[data-testid="homework-detail"] .file-download:hover {background:#caf0ed}
+[data-testid="homework-detail"] .upload-dock{position:sticky;bottom:0;z-index:5;display:flex;justify-content:center;padding:10px 0 max(10px,env(safe-area-inset-bottom));background:var(--surface-base);border-top:1px solid var(--outline-gray-2)}
+.upload-dock button{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:14px 12px;background:#007885;border-radius:12px;color:white;font-size:16px;font-weight:600}
+.upload-dock button:hover{background:#005e67}
+.upload-dock button:disabled{opacity:.6}
+[data-testid="homework-detail"] [data-testid="homework-solution-files"]{border:2px solid #65bbb5;border-radius:14px}
+</style>

@@ -76,3 +76,110 @@ def review_attempts(submission: str) -> list:
 	if not _can_review_submission(doc.quiz):
 		frappe.throw(frappe._("You are not authorized to grade this submission."), frappe.PermissionError)
 	return history(doc.member, [doc.quiz]).get(doc.quiz, [])
+
+
+def _active_assignments(member, quiz):
+	parents = frappe.get_all(
+		"LMS Homework Requirement",
+		filters={"parenttype": "LMS Homework Assignment", "quiz": quiz, "requirement_type": "Pass Quiz"},
+		pluck="parent",
+	)
+	if not parents:
+		return []
+	return frappe.get_all(
+		"LMS Homework Assignment",
+		filters={
+			"name": ("in", parents), "student": member, "cancelled": 0,
+			"status": ("in", ["To Do", "In Progress"]),
+		},
+		pluck="name",
+	)
+
+
+def draft_version(quiz):
+	member = frappe.session.user
+	if not _active_assignments(member, quiz):
+		return None
+	return frappe.db.count("LMS Quiz Submission", {"member": member, "quiz": quiz})
+
+
+def _draft_key(assignment, quiz, version):
+	# A late write after submission cannot revive a previous draft.
+	return f"homework-draft:{assignment}:{quiz}:{version}"
+
+
+@frappe.whitelist(methods=["POST"])
+def sync_draft(quiz: str, version: int, questions: list, answers: list, current: str):
+	"""Transient read-only teacher snapshot. Never creates or grades a submission."""
+	from frappe.utils import now_datetime
+	from lms.lms.permissions import can_access_quiz
+
+	member = frappe.session.user
+	if not isinstance(quiz, str) or not can_access_quiz(quiz):
+		frappe.throw(frappe._("Not permitted"), frappe.PermissionError)
+	assignments = _active_assignments(member, quiz)
+	if not assignments or version != frappe.db.count("LMS Quiz Submission", {"member": member, "quiz": quiz}):
+		return
+	allowed = set(frappe.get_all("LMS Quiz Question", filters={"parent": quiz}, pluck="question"))
+	if not questions or any(not isinstance(q, str) or q not in allowed for q in questions):
+		frappe.throw(frappe._("Invalid quiz submission."))
+	if len(questions) != len(set(questions)) or current not in questions:
+		frappe.throw(frappe._("Invalid quiz submission."))
+	data = {}
+	for row in answers:
+		if not isinstance(row, dict) or row.get("question_name") not in questions:
+			frappe.throw(frappe._("Invalid quiz submission."))
+		values = row.get("answer")
+		if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+			frappe.throw(frappe._("Invalid quiz submission."))
+		text = ", ".join(values).strip()
+		if text:
+			data[row["question_name"]] = text
+	if sum(map(len, data.values())) > 512000:
+		return
+	snapshot = {"questions": questions, "answers": data, "current": current, "updated": str(now_datetime())}
+	for assignment in assignments:
+		frappe.cache.set_value(_draft_key(assignment, quiz, version), snapshot, expires_in_sec=7 * 86400)
+
+
+@frappe.whitelist()
+def homework_attempts(assignment: str):
+	"""Only the assignment's reviewer may see its learner's unfinished answers."""
+	from lms.lms.homework_api import _is_privileged
+	from lms.lms.doctype.lms_quiz.lms_quiz import _can_review_submission
+
+	if not isinstance(assignment, str) or not assignment:
+		frappe.throw(frappe._("Not permitted"), frappe.PermissionError)
+	doc = frappe.get_doc("LMS Homework Assignment", assignment)
+	if doc.cancelled or doc.student == frappe.session.user or (
+		doc.teacher != frappe.session.user and not _is_privileged()
+	):
+		frappe.throw(frappe._("Not permitted"), frappe.PermissionError)
+	quizzes = {
+		r.quiz: r.label for r in doc.requirements
+		if r.requirement_type == "Pass Quiz" and r.quiz and _can_review_submission(r.quiz)
+	}
+	by_quiz = history(doc.student, list(quizzes))
+	result = []
+	for quiz, title in quizzes.items():
+		attempts = by_quiz.get(quiz, [])
+		draft = None
+		if doc.status in ("To Do", "In Progress"):
+			draft = frappe.cache.get_value(_draft_key(doc.name, quiz, len(attempts)))
+		rows = []
+		if draft:
+			texts = {
+				r.question: r.question_detail for r in frappe.get_all(
+					"LMS Quiz Question", filters={"parent": quiz}, fields=["question", "question_detail"]
+				)
+			}
+			rows = [
+				{"text": texts.get(q), "answer": draft["answers"].get(q), "current": q == draft["current"]}
+				for q in draft["questions"] if q in texts
+			]
+		result.append({
+			"quiz": quiz, "title": title, "attempts": attempts, "draft": rows,
+			"updated": draft["updated"] if draft else None,
+			"limit": frappe.db.get_value("LMS Quiz", quiz, "max_attempts") or 0,
+		})
+	return result

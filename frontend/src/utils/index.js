@@ -521,8 +521,7 @@ const getSidebarItems = (forMobile = false) => {
 					// through its internal tabs; students go straight to their board.
 					label: 'Homework workspace',
 					icon: 'KanbanSquare',
-					to: userResource?.data?.is_instructor || userResource?.data?.is_moderator
-						? 'HomeworkLibrary' : 'HomeworkExecution',
+					to: 'HomeworkExecution',
 					activeFor: ['HomeworkLibrary', 'HomeworkNew', 'HomeworkEdit', 'HomeworkExecution', 'HomeworkDetail'],
 					condition: () => {
 						return userResource?.data

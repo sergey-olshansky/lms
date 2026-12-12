@@ -1924,9 +1924,41 @@ const checkAnswer = (): void => {
 const draftKey = () =>
 	`lms-quiz-draft:${user.data?.name || 'Guest'}:${quiz.data?.name}`
 
+let draftTimer: ReturnType<typeof setTimeout> | undefined
+let pendingDraft: Record<string, unknown> | null = null
+let draftSyncing = false
+async function syncDraft() {
+	if (draftSyncing || !pendingDraft) return
+	const payload = pendingDraft
+	pendingDraft = null
+	draftSyncing = true
+	try {
+		await call('lms.lms.quiz_history.sync_draft', payload)
+	} catch {
+		// Network loss must never prevent local resume or submission.
+	} finally {
+		draftSyncing = false
+		if (pendingDraft) syncDraft()
+	}
+}
+onUnmounted(() => {
+	clearTimeout(draftTimer)
+	syncDraft()
+})
 const saveDraft = () => {
 	if (props.preview) return
 	if (!quiz.data || activeQuestion.value < 1 || quizSubmission.data) return
+	if (quiz.data.homework_draft_version != null && currentQuestion.value) {
+		pendingDraft = {
+			quiz: quiz.data.name,
+			version: quiz.data.homework_draft_version,
+			questions: questions.value.map(q => q.question),
+			current: currentQuestion.value,
+			answers: savedAnswers.value.map(a => ({question_name:a.question_name,answer:a.answer.filter(v => typeof v === "string")})),
+		}
+		clearTimeout(draftTimer)
+		draftTimer = setTimeout(syncDraft, 700)
+	}
 	try {
 		localStorage.setItem(
 			draftKey(),
@@ -2102,6 +2134,9 @@ const createSubmission = (reason: SubmissionReason = 'manual'): void => {
 					localStorage.removeItem(submittedDraftKey)
 				} catch {}
 				if (props.quizName !== submittedQuiz) return
+				clearTimeout(draftTimer)
+				pendingDraft = null
+				if (quiz.data?.homework_draft_version != null) quiz.data.homework_draft_version++
 				const result = data ?? quizSubmission.data
 				// Pending written answers have no final verdict yet. The server's
 				// pass flag applies this quiz's configured threshold without rounding.

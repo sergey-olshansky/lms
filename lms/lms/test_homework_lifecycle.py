@@ -372,6 +372,37 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 		self.assertEqual(row.proof_type, "LMS Quiz Submission")
 		self.assertTrue(frappe.db.exists("LMS Quiz Submission", row.proof_name))
 
+	def test_teacher_board_and_private_draft_until_submission(self):
+		from lms.lms.quiz_history import draft_version, homework_attempts, sync_draft
+		from lms.lms.homework_pdf import download_homework_assignment_pdf
+		from unittest.mock import patch
+
+		self._enroll(self.student)
+		template = self._template("Draft quiz", [self.lesson_quiz])
+		name = self._assign(template, self.student, "key-draft")["name"]
+		overview = homework_api.get_homework_overview(by_student=True, search="Draft quiz")
+		person = next(r for r in overview["rows"] if r.student == self.student.email)
+		self.assertGreaterEqual(person.active, 1)
+		frappe.set_user(self.student.email)
+		with patch("lms.lms.homework_pdf._homework_pdf_bytes", return_value=b"pdf"):
+			download_homework_assignment_pdf(name)
+		with self.assertRaises(frappe.PermissionError):
+			homework_attempts(name)
+		questions = [q.name for q in self.questions]
+		self.assertEqual(draft_version(self.quiz.name), 0)
+		sync_draft(self.quiz.name, 0, questions, [{"question_name":questions[0],"answer":["A"]}],questions[-1])
+		frappe.set_user(self.teacher.email)
+		detail = homework_attempts(name)[0]
+		self.assertEqual(detail["attempts"], [])
+		self.assertEqual(detail["draft"][0]["answer"], "A")
+		self.assertTrue(detail["draft"][-1]["current"])
+		frappe.set_user("Guest")
+		for action in (homework_attempts, download_homework_assignment_pdf):
+			with self.assertRaises(frappe.PermissionError):
+				action(name)
+		self._submit(self.student, correct=False)
+		self.assertEqual(homework_attempts(name)[0]["draft"], [])
+
 	def test_filing_a_template_keeps_issued_work_and_reviews_the_best_attempt(self):
 		from lms.lms.api import get_course_quiz_progress
 		from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import save_submission_grades
@@ -936,7 +967,11 @@ class TestHomeworkDeepTree(BaseTestUtils, IntegrationTestCase):
 		)
 		self._create_chapter_reference(self.course.name, block.name, idx=root_idx)
 		chapter = self._section("Chapter", parent_section=block.name)
-		part = self._section("Part", parent_section=chapter.name)
+		# Existing courses with three section levels still have to resolve.
+		# New authoring is capped at two levels, so seed the legacy relation
+		# directly and keep the resolver and assignment assertions unchanged.
+		part = self._section("Part")
+		part.db_set("parent_section", chapter.name)
 
 		questions = self._create_quiz_questions()
 		quiz = self._create_quiz(questions, title="HW Deep Quiz")
