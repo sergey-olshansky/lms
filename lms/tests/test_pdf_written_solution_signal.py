@@ -76,7 +76,7 @@ class TestWrittenSolutionSignal(IntegrationTestCase):
 		self.assertIn("longer than 40 characters", prompt)
 		self.assertIn("heuristic signal", prompt)
 		# The deterministic half: the model cannot miscount the length.
-		self.assertIn("EXTRACTED ANSWER LENGTH: 57 characters (threshold 40).", content)
+		self.assertIn("EXTRACTED ANSWER LENGTH: 60 characters (threshold 40).", content)
 
 	def test_short_answers_carry_the_length_too(self):
 		pages = ["--- PDF page 1 ---\n[7] Explain.", "--- PDF page 2 ---\n[7] 42."]

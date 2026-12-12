@@ -41,7 +41,7 @@ PNG_1PX = bytes.fromhex(
 def _multipart(filename: str, content: bytes):
 	"""Fake the multipart transport the browser posts: request.files['file']."""
 	real = getattr(frappe.local, "request", None)
-	frappe.local.request = frappe._dict(files={"file": FileStorage(stream=io.BytesIO(content), filename=filename)})
+	frappe.local.request = frappe._dict(headers={}, files={"file": FileStorage(stream=io.BytesIO(content), filename=filename)})
 	try:
 		yield
 	finally:
@@ -149,6 +149,47 @@ class HomeworkQuizFilesBase(B, IntegrationTestCase):
 
 
 class TestQuizBundleSection(HomeworkQuizFilesBase):
+	def test_resume_review_from_homework_and_finish_after_autosave(self):
+		from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import (
+			save_submission_grades, finalize_submission_review,
+		)
+		from lms.lms.quiz_submission_attachments import get_submission_attachments
+
+		submission = self._sit_quiz_with_bundle()["submission"]
+		frappe.set_user(self.student.name)
+		self.assertNotIn("reviews", homework_api.get_homework_assignment(self.assignment)["requirements"][0])
+
+		frappe.set_user(self.teacher.name)
+		def requirement():
+			return homework_api.get_homework_assignment(self.assignment)["requirements"][0]
+
+		row = requirement()
+		self.assertEqual(row["status"], "Awaiting Grading")
+		self.assertEqual(row["reviews"][0]["submission"], submission)
+		self.assertTrue(row["reviews"][0]["pending"])
+		doc = frappe.get_doc("LMS Quiz Submission", submission)
+		doc.check_permission("read")
+		attachment = get_submission_attachments(submission)["rows"][0]["name"]
+		file_row = frappe.get_doc("LMS Quiz Submission Attachment", attachment)
+		file_row.check_permission("read")
+		written = next(r.name for r in doc.result if r.question_type == "Open Ended")
+		grade = [{"name": written, "marks": 4, "graded": 1}]
+		save_submission_grades(submission, grade)
+		self.assertEqual(requirement()["status"], "Awaiting Grading")
+		self.assertEqual(frappe.db.get_value("LMS Quiz Result", written, "marks"), 4)
+		frappe.set_user(self.outsider.name)
+		with self.assertRaises(frappe.PermissionError):
+			file_row.check_permission("read")
+		with self.assertRaises(frappe.PermissionError):
+			save_submission_grades(submission, grade)
+		frappe.set_user(self.teacher.name)
+		finalize_submission_review(submission)
+		self.assertEqual(requirement()["status"], "Completed")
+		self.assertFalse(requirement()["reviews"][0]["pending"])
+		with self.assertRaises(frappe.ValidationError):
+			save_submission_grades(submission, grade)
+
+
 	def test_list_attachments_carries_a_separate_quiz_files_section(self):
 		frappe.set_user(self.student.name)
 		with _multipart("common.txt", b"homework solution"):

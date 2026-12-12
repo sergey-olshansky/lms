@@ -47,18 +47,20 @@
 					{{ ownSubmissionNotice }}
 				</span>
 			</template>
-			<template v-else>
+			<template v-else-if="canGrade">
 				<!-- Card #47: the second pass ends here. Pending while any open
 				     answer has no recorded verdict - the endpoint re-checks
 				     that, and the reviewer's authority, server-side. -->
 				<HeaderButton
 					v-if="reviewStatus === 'pending_review'"
+					:loading="finishing"
+					:disabled="openUngradedCount > 0"
 					:label="__('Finish Review')"
 					icon="lucide-check-check"
 					@click="showFinishReview = true"
 				/>
 				<Badge
-					v-if="submissionDetails.isDirty"
+					v-if="dirtyRows.size"
 					:label="__('Not Saved')"
 					variant="subtle"
 					theme="amber"
@@ -119,7 +121,7 @@
 					     the teacher matches it to the written-solution tasks and
 					     records each task's marks below. -->
 					<p
-						v-if="hasOpenQuestions"
+						v-if="canGrade"
 						class="mb-4 text-sm text-ink-gray-6"
 						data-testid="quiz-review-files-match-note"
 					>
@@ -128,6 +130,13 @@
 								'Match the attached solution files to the Part 2 tasks below and record the marks for each.'
 							)
 						}}
+					</p>
+
+					<p v-if="canGrade" role="status" class="mb-4 text-sm font-medium text-ink-gray-8">
+						{{ __('Written-solution tasks graded: {0} of {1}.').format(
+							openRows.length - openUngradedCount, openRows.length
+						) }}
+						{{ dirtyRows.size ? __('Not Saved') : __('You can return to this review later.') }}
 					</p>
 
 					<!-- Card #47: one list of every question, grouped by the two
@@ -139,7 +148,7 @@
 					<template v-if="hasOpenQuestions">
 						<h2 class="mb-2 text-sm-semibold text-ink-gray-7">
 							{{ __('Part 1 · Auto-checked questions') }}
-							<span class="ms-1 font-normal text-ink-gray-5">
+							<span v-if="canGrade" class="ms-1 font-normal text-ink-gray-5">
 								({{ __('preliminary scores; adjust where needed') }})
 							</span>
 						</h2>
@@ -163,13 +172,14 @@
 										{{ __('Marks:') }}
 									</span>
 									<FormControl
-										v-if="!isOwnSubmission"
-										v-model="resultRow.marks"
+										v-if="canGrade"
+										:disabled="finishing"
+										:model-value="resultRow.question_type === 'Open Ended' && !resultRow.graded ? '' : resultRow.marks"
 										type="number"
 										class="w-20"
 										:min="0"
 										:max="Number(row.marks_out_of)"
-										@update:model-value="() => markAutoRowDirty(resultRow)"
+										@update:model-value="(value) => markAutoRowDirty(resultRow, value)"
 									/>
 									<span
 										v-else
@@ -186,7 +196,7 @@
 
 						<h2 class="mb-2 mt-6 text-sm-semibold text-ink-gray-7">
 							{{ __('Part 2 · Written-solution tasks') }}
-							<span class="ms-1 font-normal text-ink-gray-5">
+							<span v-if="canGrade" class="ms-1 font-normal text-ink-gray-5">
 								({{
 									__(
 										'graded by you from the attached solution files; a recorded zero is allowed'
@@ -215,14 +225,16 @@
 									     open task stays in this list, because it still
 									     needs the teacher's verdict (a zero included). -->
 									<FormControl
-										v-if="!isOwnSubmission"
-										v-model="resultRow.marks"
+										v-if="canGrade"
+										:disabled="finishing"
+										:model-value="resultRow.question_type === 'Open Ended' && !resultRow.graded ? '' : resultRow.marks"
 										type="number"
 										class="w-20"
 										:min="0"
 										:max="Number(row.marks_out_of)"
 										@update:model-value="
 											(value) => {
+												resultRow.marks = value
 												resultRow.graded =
 													value === null || value === '' ? 0 : 1
 												markRowDirty(resultRow)
@@ -256,26 +268,7 @@
 								>
 									{{ __('Marks:') }}
 								</span>
-								<FormControl
-									v-if="
-										resultRow.question_type === 'Open Ended' &&
-										!isOwnSubmission
-									"
-									v-model="resultRow.marks"
-									type="number"
-									class="w-20"
-									:min="0"
-									:max="Number(row.marks_out_of)"
-									@update:model-value="
-										(value) => {
-											resultRow.graded =
-												value === null || value === '' ? 0 : 1
-											markRowDirty(resultRow)
-										}
-									"
-								/>
 								<span
-									v-else
 									class="text-sm font-medium text-ink-gray-7 lg:w-20 lg:text-end"
 								>
 									{{ row.marks }}
@@ -581,7 +574,7 @@ import {
 	useKeyboardShortcuts,
 	saveShortcut,
 } from '@/composables/useKeyboardShortcuts'
-import { useRouter } from 'vue-router'
+import { useRouter, onBeforeRouteLeave } from 'vue-router'
 import { sessionStore } from '@/stores/session'
 import {
 	reviewStatusLabel,
@@ -758,6 +751,12 @@ const breadcrumbs = computed(() => {
 		{ label: __('Quizzes'), route: { name: 'Quizzes' } },
 		{ label: __('Submissions'), route: { name: 'QuizSubmissions' } },
 	]
+	const hw = router.currentRoute?.value.query.hw
+	if (typeof hw === 'string' && hw) {
+		crumbs.splice(0, crumbs.length, { label: __('Back to homework'), route: {
+			name: 'HomeworkDetail', params: { assignmentID: hw },
+		} })
+	}
 	const doc = submissionDetails.doc
 	if (doc) crumbs.push({ label: doc.member_name || doc.name })
 	return crumbs
@@ -765,8 +764,7 @@ const breadcrumbs = computed(() => {
 
 const isOwnSubmission = computed(
 	() =>
-		user.data?.is_instructor &&
-		submissionDetails.doc?.member === user.data?.name
+		!!user.data?.name && submissionDetails.doc?.member === user.data.name
 )
 
 // --- Card #47: the two-part review of this attempt --------------------------------
@@ -775,6 +773,8 @@ const isOwnSubmission = computed(
 // before the field existed. Null when the attempt never awaited a teacher.
 const reviewStatus = computed(() => submissionReviewStatus(submissionDetails.doc))
 
+const finishing = ref(false)
+const canGrade = computed(() => !isOwnSubmission.value && reviewStatus.value === 'pending_review')
 const resultRows = computed(() => submissionDetails.doc?.result || [])
 const hasOpenQuestions = computed(() =>
 	resultRows.value.some((row) => row.question_type == 'Open Ended')
@@ -800,7 +800,8 @@ const openUngradedCount = computed(
 // and the marker rides the payload's shape, not a client-side flag the
 // endpoint would have to trust: touching an objective row is what the server
 // stamps.
-const markAutoRowDirty = (resultRow) => {
+const markAutoRowDirty = (resultRow, value) => {
+	resultRow.marks = value
 	resultRow.is_correct =
 		Number(resultRow.marks) >= Number(resultRow.marks_out_of ?? 0) ? 1 : 0
 	resultRow.teacher_override = 1
@@ -814,7 +815,8 @@ const finalizeResource = createResource({
 		return { submission: props.submission }
 	},
 })
-const finishReview = () => {
+const finishReview = async () => {
+	if (finishing.value || !canGrade.value) return
 	if (openUngradedCount.value > 0) {
 		toast.error(
 			__(
@@ -823,19 +825,29 @@ const finishReview = () => {
 		)
 		return
 	}
-	finalizeResource.submit(
+	finishing.value = true
+	if (!(await saveSubmission({ silent: true }))) {
+		finishing.value = false
+		showFinishReview.value = false
+		return
+	}
+	const request = finalizeResource.submit(
 		{},
 		{
 			onSuccess() {
+				submissionDetails.doc.review_status = 'final'
+				finishing.value = false
 				showFinishReview.value = false
 				toast.success(__('Review finished. The result is final for the learner.'))
 				submissionDetails.reload()
 			},
 			onError(err) {
+				finishing.value = false
 				toast.error(err?.messages?.[0] || String(err))
 			},
 		}
 	)
+	request?.catch(() => { finishing.value = false })
 }
 
 // Task #35 (D01): grades commit through the narrow server action, not the
@@ -868,10 +880,20 @@ const markRowDirty = (resultRow) => {
 	autoSave()
 }
 
-const saveSubmission = (opts = {}) => {
-	if (isOwnSubmission.value || !dirtyRows.value.size) return
+// Serialize saves. Finish and navigation both wait for edits made in flight.
+let saving
+const saveSubmission = async (opts = {}) => {
+	while (dirtyRows.value.size && canGrade.value) {
+		if (!saving) saving = saveBatch().finally(() => { saving = null })
+		if (!(await saving)) return false
+	}
+	if (!opts.silent) toast.success(__('Saved'))
+	return true
+}
+
+const saveBatch = () => new Promise((resolve) => {
 	const batch = [...dirtyRows.value.values()]
-	gradeResource.submit(
+	const request = gradeResource.submit(
 		{
 			submission: props.submission,
 			grades: batch.map(({ name, marks, graded, is_correct }) =>
@@ -881,21 +903,29 @@ const saveSubmission = (opts = {}) => {
 			),
 		},
 		{
-			onSuccess() {
+			onSuccess(response) {
+				if (response?.saved) {
+					submissionDetails.doc.score = response.score
+					submissionDetails.doc.percentage = response.percentage
+				}
 				for (const sent of batch) {
 					const current = dirtyRows.value.get(sent.name)
 					if (current && current.seq === sent.seq) {
 						dirtyRows.value.delete(sent.name)
 					}
 				}
-				if (!opts.silent) toast.success(__('Saved'))
+				resolve(true)
 			},
 			onError(err) {
+				resolve(false)
 				toast.error(err.messages?.[0] || err)
 			},
 		}
 	)
-}
+	request?.catch(() => resolve(false))
+})
+
+onBeforeRouteLeave(() => !finishing.value && saveSubmission({ silent: true }))
 
 // Marks are typed one field at a time, so the grade is committed as it is
 // entered rather than left to a Save the grader may never press.

@@ -148,6 +148,13 @@
 							</td>
 							<td class="px-3 py-2">
 								{{ statusLabel(row.status) }}
+								<router-link
+									v-if="row.awaiting_quiz_review"
+									:to="{ name: 'HomeworkDetail', params: { assignmentID: row.name } }"
+									class="mt-1 block text-sm font-medium text-ink-blue-6 underline"
+								>
+									{{ __('Review quiz answers') }}
+								</router-link>
 								<span
 									v-if="row.needs_revision"
 									class="ml-1 rounded-4 bg-surface-orange-1 px-1.5 py-0.5 text-xs text-ink-orange-5"

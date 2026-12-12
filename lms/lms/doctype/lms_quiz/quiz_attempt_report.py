@@ -325,13 +325,13 @@ def download_attempt_report_pdf(submission: str) -> None:
 	The same renderer the completion email (#34) attaches; staff review rights
 	(``_can_review_submission``) gate both the document and its answer keys.
 	"""
-	from lms.lms.doctype.lms_quiz.lms_quiz import _can_review_submission
+	from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import _may_grade_submission
 
 	if not isinstance(submission, str) or not submission:
 		frappe.throw(_("Invalid quiz submission."), frappe.ValidationError)
 
 	doc = frappe.get_doc("LMS Quiz Submission", submission)
-	if not _can_review_submission(doc.quiz):
+	if not _may_grade_submission(doc.quiz, doc.name):
 		frappe.throw(
 			_("You are not authorized to view this attempt report."), frappe.PermissionError
 		)

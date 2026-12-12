@@ -198,7 +198,7 @@ const props = withDefaults(
 	}
 )
 
-const emit = defineEmits<{ state: [data: { rows?: QuizAttachmentRow[]; count?: number }] }>()
+const emit = defineEmits<{ busy: [value: boolean]; state: [data: { rows?: QuizAttachmentRow[]; count?: number }] }>()
 
 const busy = ref(false)
 const uploadMessage = ref('')
@@ -220,6 +220,7 @@ const mbQuota = computed(() =>
 
 const setBusy = (value: boolean) => {
 	busy.value = value
+	emit('busy', value)
 }
 
 // Warn BEFORE the bytes travel: the picked file must fit what the bundle has
@@ -250,21 +251,23 @@ const onUploadFailure = (error: unknown) => {
 
 const registerFile = () => {
 	uploadMessage.value = __('File attached.')
-	reload()
-	setBusy(false)
+	reload().finally(() => setBusy(false))
 }
 
 const removeFile = (row: QuizAttachmentRow) => {
+	if (busy.value) return
+	setBusy(true)
 	call('lms.lms.quiz_submission_attachments.delete_quiz_attachment', {
 		attachment: row.name,
 	})
 		.then(() => {
 			toast.success(__('File removed'))
-			reload()
+			return reload()
 		})
 		.catch((err: unknown) =>
 			toast.error(resourceErrorMessage(err, __('Error')))
 		)
+		.finally(() => setBusy(false))
 }
 
 const downloadArchive = () => {
@@ -285,7 +288,8 @@ const reload = () => {
 				state.value = { loading: false, ...(data as object), rows: data?.rows || [] }
 				emit('state', data || {})
 			})
-			.catch(() => {
+			.catch((err: unknown) => {
+				toast.error(resourceErrorMessage(err, __('Error')))
 				state.value = { loading: false, rows: [], used: 0, quota: 0 }
 			})
 	}
@@ -303,7 +307,8 @@ const reload = () => {
 				}
 				emit('state', data || {})
 			})
-			.catch(() => {
+			.catch((err: unknown) => {
+				toast.error(resourceErrorMessage(err, __('Error')))
 				state.value = { loading: false, rows: [], used: 0, quota: 0 }
 			})
 	}

@@ -579,6 +579,7 @@
 					:quiz="quiz.data.name"
 					editable
 					@state="draftFilesState = $event"
+					@busy="fileBusy = $event"
 				/>
 			</div>
 
@@ -898,8 +899,10 @@
 			{
 				size: 'sm',
 				label: __('Submit'),
+				disabled: fileBusy,
 				variant: 'solid',
 				onClick() {
+					if (fileBusy) return
 					submitQuiz()
 					showSubmissionConfirmation = false
 				},
@@ -952,6 +955,10 @@
 								'Part 2 · Written-solution tasks: {0}. Files attached: {1}'
 							).format(partAttemptCounts.openTotal, draftFilesCount)
 						}}
+					</p>
+					<p v-if="fileBusy" role="status">{{ __('Please wait for the file upload to finish.') }}</p>
+					<p v-else-if="!draftFilesCount" class="text-sm font-medium text-ink-orange-6">
+						{{ __('No solution files attached. You cannot add them after submitting.') }}
 					</p>
 					<p class="text-p-sm text-ink-gray-5">
 						{{
@@ -1288,6 +1295,7 @@ const stopTimer = () => {
 	// submitQuiz() defers createSubmission() by 500ms so the last answer can be
 	// written to localStorage first. Left pending, it fires against an unmounted
 	// or already-switched component and marks progress on the wrong lesson.
+	waitingForFiles = undefined
 	clearTimeout(submitTimeout)
 	submitTimeout = undefined
 }
@@ -1815,6 +1823,14 @@ const partAttemptCounts = computed(() => {
 
 // The staged bundle's live shape, fed by the file pane's state events; the
 // submit dialog quotes its row count.
+const fileBusy = ref(false)
+let waitingForFiles: SubmissionReason | undefined
+watch(fileBusy, busy => {
+	if (busy || !waitingForFiles) return
+	const reason = waitingForFiles
+	waitingForFiles = undefined
+	submitQuiz(reason)
+})
 const draftFilesState = ref<{ rows?: unknown[] } | null>(null)
 const draftFilesCount = computed(() => draftFilesState.value?.rows?.length ?? 0)
 
@@ -2297,6 +2313,10 @@ const submitQuiz = (reason: SubmissionReason = 'manual'): void => {
 
 const createSubmission = (reason: SubmissionReason = 'manual'): void => {
 	if (props.preview) return
+	if (fileBusy.value) {
+		waitingForFiles = reason
+		return
+	}
 	// Which quiz this submission belongs to. The component is reused across
 	// lessons, so by the time the response lands props.quizName may have moved
 	// on — and markLessonProgress() reads window.location.pathname at that

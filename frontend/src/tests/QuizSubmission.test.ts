@@ -1,3 +1,4 @@
+import { reactive } from 'vue'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import QuizSubmission from '@/pages/QuizSubmission.vue'
@@ -17,6 +18,8 @@ const state = vi.hoisted(() => ({
 	docExtras: {} as Record<string, unknown>,
 	// What the narrow grading action (D01) was last called with.
 	grades: null as any,
+	finish: vi.fn(),
+	pendingSave: null as any,
 	push: vi.fn(),
 	open: vi.fn(),
 }))
@@ -56,11 +59,13 @@ vi.mock('frappe-ui', () => {
 			const resource = {
 				submit: vi.fn((params: any, handlers: any = {}) => {
 					state.grades = params
-					handlers.onSuccess?.()
+					if (state.pendingSave) state.pendingSave.resolve = handlers.onSuccess
+					else handlers.onSuccess?.()
 				}),
 			}
 			return resource
 		}
+		if (options.url.endsWith('finalize_submission_review')) return { submit: state.finish }
 		// The violation log and the member image are sidebar furniture; their
 		// empty shapes are all the report path needs from them.
 		return { data: [], loading: false, error: null, fetch: vi.fn() }
@@ -99,7 +104,7 @@ vi.mock('frappe-ui', () => {
 		// Dialog the app uses everywhere; the suite never opens it.
 		Dialog: {
 			props: ['open', 'title', 'actions'],
-			template: '<div v-if="open"><slot /></div>',
+			template: '<div v-if="open"><slot /><button id="confirm" @click="actions[1].onClick()">Confirm</button></div>',
 		},
 		Skeleton: { template: '<div><slot /></div>' },
 		Avatar: {
@@ -110,7 +115,7 @@ vi.mock('frappe-ui', () => {
 		toast: { error: vi.fn() },
 	}
 })
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: state.push }) }))
+vi.mock('vue-router', () => ({ onBeforeRouteLeave: vi.fn(), useRouter: () => ({ push: state.push }) }))
 vi.mock('@/stores/session', () => ({ sessionStore: () => ({ brand: {} }) }))
 vi.mock('@/composables/useKeyboardShortcuts', () => ({
 	useKeyboardShortcuts: vi.fn(),
@@ -228,15 +233,40 @@ beforeEach(() => {
 	state.keys = { data: { q1: ['21'], q2: ['right'] }, loading: false, error: null }
 	state.quizQuestions = liveQuestions()
 	state.liveQuestionsParams = []
-	state.result = gradedRows()
-	state.docExtras = {}
+	state.result = reactive(gradedRows())
+	state.docExtras = { review_status: 'pending_review' }
 	state.grades = null
+	state.pendingSave = null
+	state.finish.mockReset()
 	state.push.mockReset()
 	state.open.mockReset()
 	vi.stubGlobal('open', state.open)
 })
 
 describe('Quiz submission review', () => {
+	it('waits for a saved zero before finalizing and displays a blank ungraded mark', async () => {
+		const wrapper = render()
+		const field = wrapper.findAll('input')[2]
+		expect(field.element.value).toBe('')
+		await field.setValue('0')
+		state.pendingSave = {}
+		await wrapper.findAll('button').find(b => b.text() === 'Finish Review')!.trigger('click')
+		await wrapper.get('#confirm').trigger('click')
+		expect(state.finish).not.toHaveBeenCalled()
+		expect(state.grades.grades[0]).toMatchObject({ marks: '0', graded: 1 })
+		state.pendingSave.resolve()
+		await vi.waitFor(() => expect(state.finish).toHaveBeenCalledTimes(1))
+		wrapper.unmount()
+	})
+
+	it('opens a finalized attempt read-only', () => {
+		state.docExtras.review_status = 'final'
+		const wrapper = render()
+		expect(wrapper.find('input').exists()).toBe(false)
+		expect(wrapper.text()).not.toContain('Finish Review')
+		wrapper.unmount()
+	})
+
 	it('renders the shared report: live question bodies, own answers, strict verdicts', () => {
 		const wrapper = render()
 		const rows = wrapper.findAll('[data-testid="attempt-report-row"]')

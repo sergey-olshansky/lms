@@ -246,6 +246,11 @@ def submit_quiz(
 	attempt_pool = _validated_question_pool(
 		quiz_questions, _parse_question_pool(question_pool), credited
 	)
+	# Use the denominator's strict fallback for incomplete declarations.
+	remaining = set(quiz_questions) - set(credited)
+	limit = cint(quiz_details.limit_questions_to) or len(remaining)
+	if attempt_pool and len(attempt_pool) != min(limit, len(remaining)):
+		attempt_pool = None
 	# Owner clarification #1902: a written-solution task is answered with the
 	# submission's file bundle, not with a typed response. The record still
 	# needs one row per offered open task (the review state, the teacher's
@@ -278,16 +283,17 @@ def submit_quiz(
 		attempt_pool=attempt_pool,
 	)
 	percentage = submission.percentage or 0
-	save_progress_after_quiz(quiz_details, percentage)
+	if not is_open_ended:
+		save_progress_after_quiz(quiz_details, percentage)
 
 	_save_violation_events(submission.name, proctoring["events"])
 	_attach_answer_files(data["answer_files"], submission.name)
 
-	# The solution files the learner staged during the attempt (card #47) ride
-	# along as one bundle bound to the submission. Best effort, exactly like the
-	# violation log above: the graded attempt is already saved, and a binding
-	# hiccup must not cost the learner the attempt.
-	attachment_count = _bind_submission_attachments(quiz, submission.name)
+	# Save the work and its evidence in the same transaction. A failed bind
+	# must leave the learner's attempt and staged files available for retry.
+	from lms.lms.quiz_submission_attachments import bind_draft_attachments
+
+	attachment_count = bind_draft_attachments(quiz, frappe.session.user, submission.name)
 
 	# The attempt report email (#34) is a side effect of completion, never of
 	# grading: it rides after commit so the queued job reads a submission that
@@ -312,7 +318,7 @@ def submit_quiz(
 		"score": submission.score,
 		"score_out_of": submission.score_out_of,
 		"submission": submission.name,
-		"pass": percentage >= quiz_details.passing_percentage,
+		"pass": not is_open_ended and percentage >= quiz_details.passing_percentage,
 		"percentage": percentage,
 		"is_open_ended": is_open_ended,
 		"review_status": submission.review_status or "",
@@ -337,7 +343,7 @@ def _append_offered_open_rows(
 	duplicated. Unanswered open questions are not auto-zeroed here: a recorded
 	zero is the teacher's verdict, not the submit path's.
 	"""
-	covered = set(attempt_pool) if attempt_pool else set(quiz_questions)
+	covered = attempt_pool or list(quiz_questions)
 	submitted = {row.get("question_name") for row in results}
 	for name in covered:
 		current = quiz_questions.get(name)
@@ -355,24 +361,6 @@ def _append_offered_open_rows(
 				"graded": 0,
 			}
 		)
-
-
-def _bind_submission_attachments(quiz: str, submission: str) -> int:
-	"""Bind the member's staged solution files to the attempt that consumed them.
-
-	card #47: files are one optional bundle per submission, uploaded while the
-	attempt is being sat. Binding only stamps the submission link -- the rows,
-	their quota verdicts and their private Files already exist -- so a failure
-	here is logged and the attempt stands, with the files still listed in the
-	member's draft pane for the next try.
-	"""
-	try:
-		from lms.lms.quiz_submission_attachments import bind_draft_attachments
-
-		return bind_draft_attachments(quiz, frappe.session.user, submission)
-	except Exception:
-		frappe.log_error(title=f"Could not bind quiz submission files for {submission}")
-		return 0
 
 
 def _attach_answer_files(file_names: list[str], submission: str) -> None:
@@ -806,7 +794,7 @@ def _credited_question_rows(quiz: str, member: str) -> dict[str, dict]:
 
 	previous = frappe.get_all(
 		"LMS Quiz Submission",
-		filters={"quiz": quiz, "member": member},
+		filters={"quiz": quiz, "member": member, "review_status": ("!=", "pending_review")},
 		pluck="name",
 	)
 	if not previous:
@@ -1166,7 +1154,9 @@ def get_submission_correct_answers(submission: str) -> dict[str, list[str]]:
 		frappe.throw(_("Invalid quiz submission."), frappe.ValidationError)
 
 	submission_doc = frappe.get_doc("LMS Quiz Submission", submission)
-	if not _can_review_submission(submission_doc.quiz) and not _submission_owner_may_view_answers(
+	from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import _may_grade_submission
+
+	if not _may_grade_submission(submission_doc.quiz, submission) and not _submission_owner_may_view_answers(
 		submission_doc
 	):
 		frappe.throw(

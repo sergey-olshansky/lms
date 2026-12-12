@@ -32,6 +32,13 @@
 				align="end"
 				:placeholder="__('Filter by Course')"
 			/>
+			<Button
+				:variant="filters.review_status ? 'solid' : 'outline'"
+				:aria-pressed="!!filters.review_status"
+				@click="filters.review_status = filters.review_status ? '' : 'pending_review'"
+			>
+				{{ __('Awaiting teacher review') }}
+			</Button>
 		</template>
 
 		<template #cell="{ column, row, value }">
@@ -44,7 +51,7 @@
 			     attempts that never awaited a teacher (plain auto-checked
 			     quizzes keep their row exactly as before). -->
 			<span
-				v-else-if="column.key === 'review_status'"
+				v-else-if="column.key === 'review_status' && (value === 'pending_review' || row.reviewed_on)"
 				class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
 				:class="
 					value === 'final'
@@ -69,6 +76,7 @@
 			>
 				{{ value }}
 			</div>
+			<span v-else-if="column.key === 'review_status'">—</span>
 			<div v-else>{{ value }}</div>
 		</template>
 
@@ -115,6 +123,7 @@ const filterFields: Array<keyof QuizSubmissionFilters> = [
 	'quiz',
 	'member',
 	'course',
+	'review_status',
 ]
 const filters = ref<QuizSubmissionFilters>({ quiz: '', member: '', course: '' })
 
@@ -153,6 +162,8 @@ const submissions = createListResource<LMSQuizSubmission>({
 		'score',
 		'score_out_of',
 		'percentage',
+		'review_status',
+		'reviewed_on',
 		'course',
 		'creation',
 	],

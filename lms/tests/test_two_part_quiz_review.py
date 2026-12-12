@@ -218,6 +218,16 @@ class TestTeacherSecondPass(TwoPartQuizTestUtils):
 		self.assertEqual(row.marks, 5)
 		self.assertEqual(row.teacher_override, 0)
 
+	def test_empty_grade_and_zero_are_distinct_after_reload(self):
+		row = self.rows["Open Ended"].name
+		self._grade([{"name": row, "marks": "0", "graded": 1}])
+		self.assertTrue(frappe.db.get_value("LMS Quiz Result", row, "graded"))
+		self._grade([{"name": row, "marks": "", "graded": 0}])
+		self.assertFalse(frappe.db.get_value("LMS Quiz Result", row, "graded"))
+		for invalid in (-1, 1.5, "invalid"):
+			with self.assertRaises(frappe.ValidationError):
+				self._grade([{"name": row, "marks": invalid, "graded": 1}])
+
 	def test_teacher_cannot_award_above_the_question_maximum(self):
 		with self.assertRaises(frappe.ValidationError):
 			self._grade([{"name": self.rows["Open Ended"].name, "marks": 6, "graded": 1}])
@@ -272,7 +282,7 @@ class TestFileOnlyWrittenSolutions(TwoPartQuizTestUtils):
 	def setUp(self):
 		super().setUp()
 		self.teacher = self._create_user(
-			"two-part-author@example.com", "Au", "Thor", ["LMS Student"]
+			"two-part-author@example.com", "Au", "Thor", ["Course Creator", "LMS Student"]
 		)
 		frappe.set_user(self.teacher.email)
 		try:
@@ -294,6 +304,16 @@ class TestFileOnlyWrittenSolutions(TwoPartQuizTestUtils):
 				[self.choice.name, self.open_ended.name]
 			),
 		)
+
+	def test_shortened_pool_cannot_omit_the_written_part(self):
+		from lms.lms.doctype.lms_quiz.lms_quiz import submit_quiz
+
+		response = submit_quiz(
+			self.quiz, results=json.dumps([{"question_name": self.choice.name, "answer": ["4"]}]),
+			question_pool=json.dumps([self.choice.name]),
+		)
+		self.assertEqual(response["review_status"], "pending_review")
+		self.assertFalse(response["pass"])
 
 	def test_submit_without_typed_open_answer_still_awaits_the_teacher(self):
 		response = self._submit_without_typed_open_answer()
@@ -368,7 +388,7 @@ class TestSubmissionFileBundle(TwoPartQuizTestUtils):
 				stream=io.BytesIO(content or self.PNG_1PX), filename=name
 			)
 			previous_request = getattr(frappe.local, "request", None)
-			frappe.local.request = frappe._dict(files={"file": storage})
+			frappe.local.request = frappe._dict(headers={}, files={"file": storage})
 			try:
 				return upload_quiz_attachment(self.quiz)
 			finally:

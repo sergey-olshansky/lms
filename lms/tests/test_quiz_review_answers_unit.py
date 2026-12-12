@@ -8,7 +8,7 @@ import ast
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 
 class Row(dict):
@@ -17,6 +17,10 @@ class Row(dict):
 
 class TestQuizReviewAnswers(unittest.TestCase):
 	def setUp(self):
+		grading = SimpleNamespace(_may_grade_submission=lambda quiz, submission: self.ns["_can_review_submission"](quiz))
+		self.enterContext(patch.dict("sys.modules", {
+			"lms.lms.doctype.lms_quiz_submission.lms_quiz_submission": grading,
+		}))
 		self.frappe = SimpleNamespace(
 			session=SimpleNamespace(user="student"),
 			db=Mock(),

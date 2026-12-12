@@ -54,7 +54,7 @@ class LMSQuizSubmission(Document):
 				row.graded = 1 if row.question_name in server_carried else 0
 			elif cint(row.graded):
 				requested_manual_verdict = True
-		if requested_manual_verdict and not _may_grade_submission(self.quiz):
+		if requested_manual_verdict and not _may_grade_submission(self.quiz, self.name):
 			frappe.throw(
 				_("You are not authorized to grade this submission."),
 				frappe.PermissionError,
@@ -72,7 +72,7 @@ class LMSQuizSubmission(Document):
 		own create; afterwards only ``finalize_submission_review`` moves it, so
 		neither the member nor the flag serialization can flip it.
 		"""
-		if self.review_status == "final":
+		if not self.is_new() and self.review_status == "final":
 			return
 		if self.is_new() or not self.review_status:
 			self.review_status = (
@@ -82,7 +82,8 @@ class LMSQuizSubmission(Document):
 			)
 
 	def on_update(self):
-		self.notify_member()
+		if self.review_status != "pending_review" and not self.has_value_changed("reviewed_on"):
+			self.notify_member()
 		self.save_lesson_progress_after_grading()
 
 	def save_lesson_progress_after_grading(self):
@@ -92,7 +93,9 @@ class LMSQuizSubmission(Document):
 		submit path just made the same call on the same numbers) and for saves
 		that changed no score. The helper re-checks the threshold, the course and
 		the locked lesson itself."""
-		if self.is_new() or not self.has_value_changed("score"):
+		if self.is_new() or self.review_status == "pending_review":
+			return
+		if not self.has_value_changed("reviewed_on") and not self.has_value_changed("score"):
 			return
 		if not self.quiz:
 			return
@@ -106,7 +109,15 @@ class LMSQuizSubmission(Document):
 		)
 		if not quiz_details:
 			return
-		save_progress_after_quiz(quiz_details, self.percentage or 0)
+		if not quiz_details.lesson or not self.member:
+			return
+		actor = frappe.session.user
+		try:
+			# Course progress is scoped to the current session, even on a teacher save.
+			frappe.session.user = self.member
+			save_progress_after_quiz(quiz_details, self.percentage or 0)
+		finally:
+			frappe.session.user = actor
 
 	def validate_if_max_attempts_exceeded(self):
 		# Attempt limits price NEW submissions (D01b): grading an already saved
@@ -143,6 +154,7 @@ class LMSQuizSubmission(Document):
 				self.score += cint(row.marks)
 
 	def set_percentage(self):
+		self.percentage = 0
 		if self.score and self.score_out_of:
 			# Floored at zero, or negative marking throws the whole submission away.
 			self.percentage = max(0, (self.score / self.score_out_of) * 100)
@@ -204,13 +216,15 @@ class MaximumAttemptsExceededError(frappe.DuplicateEntryError):
 	pass
 
 
-def _may_grade_submission(quiz: str) -> bool:
+def _may_grade_submission(quiz: str, submission=None) -> bool:
 	"""Whether the session user may record manual verdicts on this quiz's
 	submissions -- the quiz review right, reused from the quiz doctype so the
 	grading flag can never be self-awarded or forged by an outsider."""
 	from lms.lms.doctype.lms_quiz.lms_quiz import _can_review_submission
 
-	return _can_review_submission(quiz)
+	from lms.lms.permissions import homework_reviewer
+
+	return _can_review_submission(quiz) or homework_reviewer(submission)
 
 
 @frappe.whitelist()
@@ -239,15 +253,18 @@ def save_submission_grades(submission: str, grades: list | None = None) -> dict:
 	if not isinstance(grades, list):
 		frappe.throw(_("Invalid grades payload."), frappe.ValidationError)
 
-	doc = frappe.get_doc("LMS Quiz Submission", submission)
+	doc = frappe.get_doc("LMS Quiz Submission", submission, for_update=True)
 	if frappe.session.user in (None, "Guest") or frappe.session.user == doc.member:
 		frappe.throw(
 			_("You are not authorized to grade this submission."), frappe.PermissionError
 		)
-	if not _may_grade_submission(doc.quiz):
+	if not _may_grade_submission(doc.quiz, doc.name):
 		frappe.throw(
 			_("You are not authorized to grade this submission."), frappe.PermissionError
 		)
+
+	if doc.review_status == "final" and any(r.question_type == "Open Ended" for r in doc.result):
+		frappe.throw(_("This review is already final."), frappe.ValidationError)
 
 	rows_by_name = {row.name: row for row in doc.result}
 	allowed_fields = {"marks", "graded", "is_correct"}
@@ -267,7 +284,12 @@ def save_submission_grades(submission: str, grades: list | None = None) -> dict:
 			)
 		touched = False
 		if "marks" in grade:
-			row.marks = grade["marks"]
+			value = grade["marks"]
+			if value in ("", None) and not cint(grade.get("graded", 1)):
+				value = 0
+			if not str(value).isascii() or not str(value).isdigit() or cint(value) > cint(row.marks_out_of):
+				frappe.throw(_("Enter a whole number between zero and the maximum mark."), frappe.ValidationError)
+			row.marks = cint(value)
 			touched = True
 		if "is_correct" in grade:
 			row.is_correct = 1 if cint(grade["is_correct"]) else 0
@@ -281,7 +303,7 @@ def save_submission_grades(submission: str, grades: list | None = None) -> dict:
 			row.teacher_override = 1
 
 	doc.save(ignore_permissions=True)
-	return {"saved": True}
+	return {"saved": True, "score": doc.score, "percentage": doc.percentage}
 
 
 @frappe.whitelist()
@@ -300,12 +322,12 @@ def finalize_submission_review(submission: str) -> dict:
 	if not isinstance(submission, str) or not submission:
 		frappe.throw(_("Invalid quiz submission."), frappe.ValidationError)
 
-	doc = frappe.get_doc("LMS Quiz Submission", submission)
+	doc = frappe.get_doc("LMS Quiz Submission", submission, for_update=True)
 	if frappe.session.user in (None, "Guest") or frappe.session.user == doc.member:
 		frappe.throw(
 			_("You are not authorized to review this submission."), frappe.PermissionError
 		)
-	if not _may_grade_submission(doc.quiz):
+	if not _may_grade_submission(doc.quiz, doc.name):
 		frappe.throw(
 			_("You are not authorized to review this submission."), frappe.PermissionError
 		)

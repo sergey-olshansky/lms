@@ -102,7 +102,10 @@ class QuizHarness(unittest.TestCase):
 		)
 		html_utils = ModuleType("frappe.utils.html_utils")
 		html_utils.sanitize_html = lambda value, **k: value
+		attachments = ModuleType("lms.lms.quiz_submission_attachments")
+		attachments.bind_draft_attachments = Mock(return_value=0)
 		for name, module in {
+			"lms.lms.quiz_submission_attachments": attachments,
 			"lms": ModuleType("lms"),
 			"lms.lms": ModuleType("lms.lms"),
 			"lms.lms.permissions": permissions,
@@ -133,6 +136,8 @@ class QuizHarness(unittest.TestCase):
 				"_credited_question_rows",
 				"merge_credited_results",
 				"_parse_question_pool",
+				"_validated_question_pool",
+				"_append_offered_open_rows",
 				"resolve_attempt_score_out_of",
 			},
 			{
@@ -278,6 +283,8 @@ class FakeSubmission:
 		self.result = []
 		self.score = 0
 		self.score_out_of = 0
+		self.review_status = "final"
+		self.flags = Row()
 		self.percentage = 0
 
 	def update(self, values):

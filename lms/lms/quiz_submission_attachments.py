@@ -60,16 +60,16 @@ def _lock_key(quiz: str, member: str) -> str:
 	return f"quiz_attachment_quota:{quiz}:{member}"
 
 
-def _may_review(quiz: str) -> bool:
+def _may_review(quiz: str, submission: str) -> bool:
 	from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import _may_grade_submission
 
-	return _may_grade_submission(quiz)
+	return _may_grade_submission(quiz, submission)
 
 
 def _submission_for_viewer(submission: str):
 	"""The submission the session user may see: its member or a quiz reviewer."""
 	doc = frappe.get_doc("LMS Quiz Submission", submission)
-	if doc.member != frappe.session.user and not _may_review(doc.quiz):
+	if doc.member != frappe.session.user and not _may_review(doc.quiz, submission):
 		frappe.throw(
 			_("You are not allowed to view the files of this submission."),
 			frappe.PermissionError,
@@ -358,7 +358,7 @@ def download_submission_archive(submission: str) -> None:
 	if not isinstance(submission, str) or not submission:
 		frappe.throw(_("Invalid quiz submission."), frappe.ValidationError)
 	doc = frappe.get_doc("LMS Quiz Submission", submission)
-	if doc.member == frappe.session.user or not _may_review(doc.quiz):
+	if doc.member == frappe.session.user or not _may_review(doc.quiz, submission):
 		frappe.throw(
 			_("You are not authorized to download this archive."), frappe.PermissionError
 		)

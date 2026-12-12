@@ -77,7 +77,10 @@ class TestQuizAttemptReport(unittest.TestCase):
 			return_value={"q1": ["First option"]}
 		)
 
+		grading = ModuleType("lms.lms.doctype.lms_quiz_submission.lms_quiz_submission")
+		grading._may_grade_submission = lambda quiz, submission: self.quiz_module._can_review_submission(quiz)
 		for name, module in {
+			grading.__name__: grading,
 			"frappe": self.frappe,
 			"frappe.utils": frappe_utils,
 			"frappe.utils.pdf": frappe_utils_pdf,
@@ -94,6 +97,8 @@ class TestQuizAttemptReport(unittest.TestCase):
 		tree = ast.parse(PATH.read_text())
 		wanted = {
 			"attempt_row_status",
+			"_effective_review_status",
+			"review_status_label",
 			"_question_live_texts",
 			"_quiz_teacher_recipients",
 			"_absolute_asset_urls",
@@ -135,6 +140,7 @@ class TestQuizAttemptReport(unittest.TestCase):
 	def submission_doc(self):
 		return SimpleNamespace(
 			name="SUBM-1",
+			review_status="pending_review",
 			quiz="quiz-1",
 			quiz_title="The Quiz",
 			member="learner@example.com",
