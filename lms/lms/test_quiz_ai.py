@@ -2,6 +2,8 @@
 
 import io
 import json
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 import frappe
@@ -14,13 +16,60 @@ from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import (
 	finalize_submission_review,
 	save_submission_grades,
 )
-from lms.lms.quiz_ai import grading
+from lms.lms.quiz_ai import grading, solve
 from lms.lms.quiz_ai.answers import matches
 from lms.lms.quiz_submission_attachments import upload_quiz_attachment
 from lms.lms.test_homework_quiz_files import HomeworkQuizFilesBase, _multipart
 
 
 class TestQuizGrading(HomeworkQuizFilesBase):
+	def test_keys_are_prepared_once_and_never_graded_by_model(self):
+		item = frappe.get_doc(dict(
+			doctype="LMS Question", question="Формула воды", type="User Input", possibility_1="H2O",
+		)).insert()
+		self.quiz.set("questions", [])
+		for name in (self.choice.name, item.name):
+			self.quiz.append("questions", {"question": name, "marks": 1})
+		self.quiz.save()
+		frappe.set_user(self.student.name)
+		with patch.object(solve.client, "ask") as model, patch.object(solve.client, "settings") as settings:
+			result = submit_quiz(self.quiz.name, results=json.dumps([
+				dict(question_name=item.name, answer=["H₂O"]),
+				dict(question_name=self.choice.name, answer=["5"]),
+			]))
+			self.assertEqual((result["score"], result["score_out_of"]), (1, 2))
+			self.assertEqual(result["review_status"], "final")
+			self.assertIsNone(result["grading"])
+			self.assertFalse(result["ai_review"])
+			model.assert_not_called()
+			settings.assert_not_called()
+
+	def test_import_preserves_printed_answers_and_reads_raster_before_solving(self):
+		tasks = [
+			dict(number=1, needs_solution=True, answer="99"),
+			dict(number=2, needs_solution=True, correct_options=[1]),
+			dict(number=3, question="3 + 4"),
+			dict(number=4, question="4 + 4", needs_solution=True),
+		]
+
+		def reply(config, prompt, data, images, **kwargs):
+			if data["number"] == 3:
+				assert prompt == solve.RASTER_PROMPT and len(images) == 2
+				return dict(number=3, kind="short", answer="7", complete=True)
+			assert data["number"] == 4 and len(images) == 1 and prompt == solve.PROMPT
+			return dict(number=4, kind="short", answer="8", complete=True)
+
+		with tempfile.TemporaryDirectory() as work:
+			crop = Path(work) / "crop.png"
+			Image.new("RGB", (50, 50), "white").save(crop)
+			with patch.object(solve.client, "ask", side_effect=reply) as model, patch.object(solve.client, "settings", return_value={}):
+				solve.solve_missing(tasks, {3: crop, 4: crop}, frappe.generate_hash(length=16), {3: crop})
+			self.assertEqual(model.call_count, 2)
+		self.assertEqual(tasks[0]["answer"], "99")
+		self.assertEqual(tasks[1]["correct_options"], [1])
+		self.assertEqual((tasks[2]["answer"], tasks[2]["solved"]), ("7", False))
+		self.assertEqual((tasks[3]["answer"], tasks[3]["solved"]), ("8", True))
+
 	def test_notation(self):
 		self.assertTrue(matches("H2SO4", "H₂SO₄"))
 		self.assertTrue(matches("−1,50", " -1.5 "))
@@ -49,6 +98,39 @@ class TestQuizGrading(HomeworkQuizFilesBase):
 			grading.run(submission)
 		return frappe.get_doc("LMS Quiz Submission", submission)
 
+	def test_default_all_on_paper_goes_directly_to_teacher(self):
+		from lms.lms.homework_api import get_homework_assignment
+
+		with patch.object(grading, "enqueue") as enqueue, patch.object(solve.client, "ask") as ask:
+			self.assertFalse(grading.enabled())
+			result = self._sheet()
+			self.assertFalse(result["ai_review"])
+			self.assertEqual(result["review_status"], "pending_review")
+			self.assertEqual([r["status"] for r in result["grading"]["rows"]], ["manual", "manual"])
+			enqueue.assert_not_called()
+			ask.assert_not_called()
+		frappe.set_user(self.teacher.name)
+		review = get_homework_assignment(self.assignment)["requirements"][0]["reviews"][0]
+		self.assertEqual(review["ai_state"], "manual")
+		files = homework_attachments.list_attachments(self.assignment)["quiz_files"]
+		self.assertTrue(files[0]["ai_manual"])
+		self.assertFalse(files[0]["ai_pending"])
+		doc = frappe.get_doc("LMS Quiz Submission", result["submission"])
+		save_submission_grades(doc.name, [{"name": r.name, "marks": r.marks_out_of} for r in doc.result])
+		finalize_submission_review(doc.name)
+		self.assertEqual(grading.status(doc.name)["score"], 7)
+
+	def test_default_mixed_attempt_preserves_direct_answer(self):
+		with patch.object(grading, "enqueue") as enqueue, patch.object(solve.client, "ask") as ask:
+			result = self._sit_quiz_with_bundle()
+			self.assertEqual(result["auto_score"], 2)
+			self.assertEqual(result["score"], 2)
+			self.assertFalse(result["ai_review"])
+			self.assertEqual([r["status"] for r in result["grading"]["rows"]], ["auto", "manual"])
+			enqueue.assert_not_called()
+			ask.assert_not_called()
+
+	@patch.object(grading, "enabled", new=lambda: True)
 	def test_all_on_paper_and_teacher_correction(self):
 		result = self._sheet()
 		self.assertEqual(result["auto_score_out_of"], 0)
@@ -68,6 +150,7 @@ class TestQuizGrading(HomeworkQuizFilesBase):
 		save_submission_grades(doc.name, [{"name": doc.result[0].name, "marks": 0}])
 		self.assertEqual(grading.status(doc.name)["score"], 2)
 
+	@patch.object(grading, "enabled", new=lambda: True)
 	def test_partial_failure_is_visible_to_both_and_can_be_closed(self):
 		frappe.set_user(self.student.name)
 		with _multipart("paper.txt", b"2. proof"):
@@ -95,6 +178,7 @@ class TestQuizGrading(HomeworkQuizFilesBase):
 		finalize_submission_review(doc.name)
 		self.assertEqual(grading.status(doc.name)["score"], 7)
 
+	@patch.object(grading, "enabled", new=lambda: True)
 	def test_deadline_and_late_result(self):
 		result = self._sheet()
 		name = result["submission"]
@@ -109,6 +193,7 @@ class TestQuizGrading(HomeworkQuizFilesBase):
 		finalize_submission_review(name)
 		self.assertEqual(grading.status(name)["score"], 0)
 
+	@patch.object(grading, "enabled", new=lambda: True)
 	def test_expired_sheet_in_homework_without_student_polling(self):
 		from lms import hooks
 		from lms.lms.homework_api import get_homework_assignment
@@ -154,4 +239,4 @@ class TestQuizGrading(HomeworkQuizFilesBase):
 			),
 		)
 		self.assertEqual(result["score"], 0)
-		self.assertEqual(result["grading"]["rows"][0]["status"], "pending")
+		self.assertEqual(result["grading"]["rows"][0]["status"], "manual")

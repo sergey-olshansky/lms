@@ -2967,10 +2967,10 @@ def import_pdf_trainer(
 		report_progress(_("Preparing question images"))
 		crops = _create_ai_task_crops(pdf_path, tasks, work_dir)
 		_verify_digitized_task_crops(tasks, crops)
-		solve_missing(tasks, crops, ai_instruction)
+		answer_crops = _create_answer_images(pdf_path, tasks, work_dir)
+		solve_missing(tasks, crops, ai_instruction, answer_crops)
 		if any(task.get("solved") for task in tasks):
 			warning = "ИИ решил задания без готовых ответов. Проверьте ключи и эталонные решения перед публикацией."
-		answer_crops = _create_answer_images(pdf_path, tasks, work_dir)
 		quiz = _create_quiz({"header": header}, source_folder, task_number_range, show_answers)
 		quiz_name = quiz.name
 		for task in tasks:
@@ -3009,7 +3009,8 @@ def import_pdf_trainer(
 				if int(task["number"]) in answer_crops:
 					answer_file = _store_answer_image(answer_crops[int(task["number"])], quiz.name, int(task["number"]))
 					created_file_names.append(answer_file.name)
-					question_data["possibility_1"] = _answer_image_html(task, answer_file.file_url)
+					# Keep the original for the answer report alongside the comparable key.
+					question_data["possibility_2"] = _answer_image_html(task, answer_file.file_url)
 			question = frappe.get_doc(question_data)
 			question.insert(ignore_permissions=True)
 			created_question_names.append(question.name)
@@ -3020,7 +3021,7 @@ def import_pdf_trainer(
 				"reference": task.get("reference") or task.get("answer") or "",
 				"unordered": int(bool(task.get("unordered"))),
 			}).insert(ignore_permissions=True)
-			if task.get("solved"):
+			if not written_solution or task.get("solved"):
 				verify_saved_key(question, task)
 			quiz.append("questions", {"question": question.name, "marks": 1})
 		report_progress(_("Saving imported trainer"), len(tasks), len(tasks))

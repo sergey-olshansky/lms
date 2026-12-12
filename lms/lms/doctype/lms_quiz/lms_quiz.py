@@ -305,7 +305,9 @@ def submit_quiz(
 
 	if attachment_count != len(files):
 		frappe.throw(_("Files changed during submission. Please try again."))
-	grading.enqueue(submission)
+	ai_review = any(row.ai_status == "pending" for row in submission.result)
+	if ai_review:
+		grading.enqueue(submission)
 
 	# The attempt report email (#34) is a side effect of completion, never of
 	# grading: it rides after commit so the queued job reads a submission that
@@ -330,7 +332,7 @@ def submit_quiz(
 		"score": submission.score,
 		"score_out_of": submission.score_out_of,
 		"submission": submission.name,
-		"ai_review": waiting,
+		"ai_review": ai_review,
 		"grading": grading.snapshot(submission) if waiting else None,
 		"pass": not waiting and percentage >= quiz_details.passing_percentage,
 		"percentage": percentage,

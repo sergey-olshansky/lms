@@ -917,7 +917,7 @@
 						{{ __('No solution files attached. You cannot add them after submitting.') }}
 					</p>
 					<p class="text-p-sm text-ink-gray-5">
-						После отправки изменить файлы нельзя. Краткие ответы проверим сразу. Проверка файлов займёт до 10 минут. Если ИИ не справится, работу проверит учитель.
+						После отправки изменить файлы нельзя. Введённые ответы и выбранные варианты проверим сразу по ключам. Развёрнутые решения и ответы только в файле проверит учитель.
 					</p>
 				</div>
 				<div class="space-y-1.5">
@@ -2205,7 +2205,7 @@ const createSubmission = (reason: SubmissionReason = 'manual'): void => {
 				// pass flag applies this quiz's configured threshold without rounding.
 				if (
 					result &&
-					!result.is_open_ended && !result.ai_review &&
+					!result.is_open_ended && result.review_status !== 'pending_review' &&
 					typeof result.pass === 'boolean'
 				) {
 					window.dispatchEvent(
@@ -2214,7 +2214,7 @@ const createSubmission = (reason: SubmissionReason = 'manual'): void => {
 						})
 					)
 				}
-				if (!result?.ai_review) markLessonProgress()
+				if (result?.review_status !== 'pending_review') markLessonProgress()
 				if (quiz.data?.max_attempts || quiz.data?.show_submission_history) attempts.reload()
 				// The attempt just spent may have credited answers; refetch so a
 				// retake offered from here asks only what remains (#32).

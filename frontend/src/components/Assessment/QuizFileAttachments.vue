@@ -100,7 +100,7 @@
 
 			<template v-if="editable">
 				<p class="px-4 pb-2 text-sm text-ink-gray-6">
-					ИИ читает фотографии, PDF и текст. Впишите номер у каждого решения. Другие форматы потребуют проверки учителем.
+					Можно приложить один лист со всеми решениями. Подпишите номер каждого задания. Если вы также ввели ответ в тесте, при проверке по ключу учитывается введённый ответ.
 				</p>
 				<div class="border-t border-outline-gray-2 px-4 py-3">
 					<!-- Single-request transport (the homework incident

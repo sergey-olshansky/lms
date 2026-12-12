@@ -15,6 +15,11 @@ from . import client
 PROMPT = """Ты проверяешь одну сданную работу. Первые student_pages изображений — работа ученика, затем только условия заданий в указанном порядке. Сопоставляй строго по номеру, не путай соседние ответы. Для short перепиши только итоговый ответ ученика (цифры соответствия подряд, без букв и разделителей), для choices — список номеров отмеченных вариантов. Не решай вместо ученика и не подставляй правильные ответы. Для written самостоятельно проверь решение, опираясь на условие и критерии, допускай равносильные решения. Вынеси accepted или rejected только при уверенной проверке с учётом всех необходимых шагов. Неясная нумерация, конфликт, отсутствие ответа или неразборчивое фото — uncertain. Для written верни краткую дословную выдержку именно из работы ученика как answer. Не включай в ответ эталон или пояснения. Формат {"results":[{"number":1,"answer":"текст ученика","verdict":"accepted|rejected|uncertain|read"}]}. Для short и choices verdict=read или uncertain."""
 
 
+def enabled():
+	"""Student submissions are private. PDF import credentials do not opt a site into AI grading."""
+	return cint(frappe.conf.get("lms_quiz_ai_grading")) == 1
+
+
 def prepare(rows, questions, pool, carried, has_files):
 	"""Typed answers take priority. Add omitted file-only answers in offered order."""
 	offered = pool or list(questions)
@@ -45,6 +50,7 @@ def prepare(rows, questions, pool, carried, has_files):
 		if questions
 		else {}
 	)
+	allow_ai = enabled()
 	for row in rows:
 		q = row["question_name"]
 		row["source_number"] = refs.get(q) or positions.get(q) or 0
@@ -54,12 +60,12 @@ def prepare(rows, questions, pool, carried, has_files):
 		typed = bool((row.get("answer") or "").strip())
 		if written or (has_files and not typed):
 			row.update(
-				marks=0, graded=0, is_correct=0, ai_status="pending" if typed or has_files else "manual"
+				marks=0, graded=0, is_correct=0, ai_status="pending" if allow_ai and (typed or has_files) else "manual"
 			)
 
 
 def enqueue(doc):
-	if frappe.flags.in_test or not any(r.ai_status == "pending" for r in doc.result):
+	if not enabled() or frappe.flags.in_test or not any(r.ai_status == "pending" for r in doc.result):
 		return
 	name = doc.name
 
@@ -90,7 +96,7 @@ def display_state(attempt):
 	History is also used during homework recomputation. Never write a
 	submission here: doing so would re-enter its own on_update hook.
 	"""
-	if attempt.ai_state == "pending" and _remaining(attempt) <= 0:
+	if attempt.ai_state == "pending" and (not enabled() or _remaining(attempt) <= 0):
 		return "manual"
 	return attempt.ai_state
 
@@ -209,7 +215,7 @@ def run(submission):
 	deadline = time.time() + _remaining(doc)
 	pool = ThreadPoolExecutor(max_workers=4)
 	try:
-		if deadline <= time.time():
+		if not enabled() or deadline <= time.time():
 			return
 		config = client.settings()
 		pages, texts = _student_pages(submission)
@@ -256,7 +262,7 @@ def _finish(name, results, completed=(), final=False):
 	doc = frappe.get_doc("LMS Quiz Submission", name, for_update=True)
 	if doc.review_status != "pending_review":
 		return doc
-	expired = _remaining(doc) <= 0
+	expired = not enabled() or _remaining(doc) <= 0
 	dirty = False
 	for row in doc.result:
 		if row.ai_status != "pending" or not (expired or final or row.name in completed):
@@ -284,6 +290,8 @@ def expire():
 	"""Reconcile abandoned jobs even when the learner closed the results page."""
 	from frappe.utils import add_to_date
 
+	if not enabled():
+		return
 	limit = add_to_date(now_datetime(), seconds=-client.TIMEOUT)
 	names = frappe.get_all(
 		"LMS Quiz Result",
@@ -302,7 +310,7 @@ def status(submission: str):
 	from lms.lms.quiz_submission_attachments import _submission_for_viewer
 
 	doc = _submission_for_viewer(submission)
-	if any(r.ai_status == "pending" for r in doc.result) and _remaining(doc) <= 0:
+	if any(r.ai_status == "pending" for r in doc.result) and (not enabled() or _remaining(doc) <= 0):
 		doc = _finish(doc.name, {}, final=True)
 	return snapshot(doc)
 

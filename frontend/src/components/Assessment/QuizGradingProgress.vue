@@ -2,7 +2,8 @@
 	<section class="my-3 space-y-3 rounded-6 border border-outline-gray-2 p-4" aria-live="polite">
 		<div class="flex flex-wrap items-center justify-between gap-2 text-sm font-medium">
 			<span v-if="offline">Работа сдана. Статус проверки недоступен.</span>
-			<span v-else-if="!state || pending" class="inline-flex items-center gap-2">
+			<span v-else-if="!state">Загружаем результат…</span>
+			<span v-else-if="pending" class="inline-flex items-center gap-2">
 				<span class="lucide-loader-circle size-4 animate-spin" aria-hidden="true" />
 				ИИ проверяет работу · до 10 минут
 			</span>

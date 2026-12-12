@@ -22,6 +22,21 @@ afterEach(() => {
 	vi.clearAllMocks()
 })
 
+it('shows manual review immediately without any spinner or polling', async () => {
+	vi.useFakeTimers()
+	const manual = {
+		...initial, rows: [initial.rows[0], { ...initial.rows[1], status: 'manual' }],
+	}
+	const wrapper = mount(QuizGradingProgress, { props: { submission: 'attempt', initial: manual } })
+	expect(wrapper.text()).toContain('1 из 2 баллов')
+	expect(wrapper.text()).toContain('Учитель должен проверить задания 29')
+	expect(wrapper.text()).not.toContain('ИИ')
+	expect(wrapper.findAll('.animate-spin')).toHaveLength(0)
+	await vi.advanceTimersByTimeAsync(601000)
+	expect(call).not.toHaveBeenCalled()
+	wrapper.unmount()
+})
+
 it('preserves automatic credit and shows only one pending spinner in the list', async () => {
 	vi.useFakeTimers()
 	vi.mocked(call).mockResolvedValueOnce(initial).mockResolvedValueOnce({

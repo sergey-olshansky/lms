@@ -321,10 +321,12 @@ class TranscriptionValidationTestCase(unittest.TestCase):
 			patch.object(importer, "_attach_source_pdf"), \
 			patch.object(importer, "_delete_files"), \
 			patch.object(importer, "_delete_questions"), \
+			patch("lms.lms.quiz_ai.solve.verify_saved_key") as verify_key, \
 			patch.object(frappe.db, "exists", return_value=None), \
 			patch.object(frappe, "delete_doc"), \
 			patch.object(frappe, "get_doc", side_effect=make_doc):
 			importer.import_pdf_trainer("uploaded-file")
+			self.assertEqual(verify_key.call_count, len(tasks))
 		return saved
 
 	def test_import_save_strips_digit_key_option_prefixes(self):
