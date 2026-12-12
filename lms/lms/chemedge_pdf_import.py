@@ -1189,8 +1189,8 @@ def _answer_marker_starts(page) -> list[dict]:
 def _raster_answer_region(pdf, answer_pages, printed_number) -> dict | None:
 	"""Resolve a task's answer band when the printed key is only a raster image.
 
-	The AI endpoint is text-only, so an answer printed purely as an embedded
-	image can never be transcribed; such a key is preserved as the image itself.
+	Keep the original image as evidence. Its transcription is taken from
+	the isolated band, independently of the text extraction of the task.
 	Accept a band only when the task's ``[N]`` marker is unique across the planned
 	answer pages and its band holds that marker plus embedded images with no
 	answer text at all. Any other layout returns ``None`` so an answer the model
@@ -1250,12 +1250,16 @@ def _verified_raster_answer(pdf_path: Path, entry, base: dict) -> dict | None:
 		return None
 
 
-def _reject_unprinted_answer(result, number):
-	"""Refuse a model answer where the PDF's answer band has no printed text."""
+def _reject_unprinted_answer(result, number, *, digitized=False):
+	"""Never use a task extractor's answer in place of the verified image."""
 	if isinstance(result.get("tasks"), list):
 		for item in result["tasks"]:
 			if isinstance(item, dict) and item.get("number") == number:
-				if str(item.get("answer") or "").strip() or item.get("options"):
+				if digitized:
+					# Full-page OCR can see a raster key. Discard its transcription
+					# and read the cropped key separately during import.
+					item.update(answer="", options=[], correct_options=[])
+				elif str(item.get("answer") or "").strip() or item.get("options") or item.get("correct_options"):
 					raise AIExtractionInvalid(_("AI returned an answer that is not printed as text in this PDF."))
 
 
@@ -1320,9 +1324,9 @@ def _extract_page_plan_tasks(pdf_path, pages, entries, candidate, accepted, inst
 								item["answer"] = base["answer"]
 					raster_answer = None if base.get("answer") else _verified_raster_answer(pdf_path, entry, base)
 					if raster_answer:
-						# A raster-only band holds no printed answer text, so any
-						# returned answer text would be invented, not copied.
-						_reject_unprinted_answer(result, number)
+						_reject_unprinted_answer(
+							result, number, digitized=raster_answer["page_number"] in (digitized_pages or {})
+						)
 					_title, extracted = _validate_ai_tasks(result, pdf_path, request[3], allow_empty_answer=bool(raster_answer) or not base.get("answer"))
 					if len(extracted) != 1 or extracted[0]["number"] != number:
 						raise AIExtractionInvalid(_("AI returned the wrong task."))
