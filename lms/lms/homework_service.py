@@ -467,7 +467,7 @@ def passed_quiz_evidence(member: str, quiz: str) -> str | None:
 		"LMS Quiz Submission",
 		filters={"quiz": quiz, "member": member},
 		fields=["name", "percentage", "passing_percentage"],
-		order_by="creation desc",
+		order_by="percentage desc, creation desc, name desc",
 	)
 	live_threshold = None
 	for row in attempts:
@@ -515,17 +515,9 @@ def _submission_awaiting_grading(submission_name: str) -> bool:
 	and the submission awaiting. Attempts recorded before the flag existed read
 	as unjudged until a grader re-opens and finalizes them: no fact of manual
 	grading is ever invented for them."""
-	rows = frappe.get_all(
-		"LMS Quiz Result",
-		filters={"parent": submission_name, "parenttype": "LMS Quiz Submission"},
-		fields=["question_type", "answer", "graded"],
-	)
-	return any(
-		row.question_type == "Open Ended"
-		and (row.answer or "").strip()
-		and not row.graded
-		for row in rows
-	)
+	from lms.lms.quiz_history import pending_grades
+
+	return bool(pending_grades([submission_name]))
 
 
 # --- Student events (spec 6.1, 6.3, 7) ------------------------------------------

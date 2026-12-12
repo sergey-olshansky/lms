@@ -91,7 +91,7 @@ vi.mock('frappe-ui', async () => {
 				resource.data = transformed == null ? raw : transformed
 			}
 
-			if (options.url === 'frappe.client.get_list' && options.transform) {
+			if (options.url === 'lms.lms.quiz_history.my_attempts' && options.transform) {
 				// The attempts list: the real transform over the mocked rows. It
 				// mutates in place and returns nothing, so rows carry the result.
 				const rows = structuredClone(resourceState.attempts)

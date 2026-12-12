@@ -58,6 +58,11 @@ export class Markdown {
 		return true
 	}
 
+	// EditorJS merges field rules with inline tool rules before saving.
+	static get sanitize() {
+		return { text: { br: true } }
+	}
+
 	static get conversionConfig() {
 		return {
 			export: 'text',

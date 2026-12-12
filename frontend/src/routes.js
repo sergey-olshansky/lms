@@ -275,7 +275,7 @@ export const routes = [
 	{
 		path: '/quiz-submission/:submission',
 		name: 'QuizSubmission',
-		component: () => import('@/pages/QuizSubmission.vue'),
+		component: () => import('@/pages/QuizSubmissionRoute.vue'),
 		props: true,
 	},
 	{

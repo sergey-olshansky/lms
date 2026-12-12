@@ -80,6 +80,7 @@ declare module 'vue' {
     HomeworkSolutionFiles: typeof import('./src/components/HomeworkSolutionFiles.vue')['default']
     HomeworkStudentPicker: typeof import('./src/components/HomeworkStudentPicker.vue')['default']
     HomeworkTeacherMaterials: typeof import('./src/components/HomeworkTeacherMaterials.vue')['default']
+    HomeworkTopicPicker: typeof import('./src/components/HomeworkTopicPicker.vue')['default']
     HomeworkTreeNodeRow: typeof import('./src/components/HomeworkTreeNodeRow.vue')['default']
     HomeworkWorkspaceTabs: typeof import('./src/components/HomeworkWorkspaceTabs.vue')['default']
     IconPicker: typeof import('./src/components/Controls/IconPicker.vue')['default']

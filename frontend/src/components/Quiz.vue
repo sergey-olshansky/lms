@@ -776,6 +776,10 @@
 					>
 						{{ __('Report') }}
 					</Button>
+					<template v-else-if="column.key === 'percentage'">
+						{{ row.pending ? __('Awaiting grading') : value }}
+						<span v-if="row.best" class="block text-xs text-ink-green-5">{{ __('Best attempt') }}</span>
+					</template>
 					<template v-else>{{ value }}</template>
 				</template>
 			</ResponsiveListView>
@@ -1086,7 +1090,7 @@ const quiz = createResource<QuizDetails>({
 		populateQuestions()
 		setupTimer()
 		restoreDraft()
-		if (quiz.data?.max_attempts) attempts.reload()
+		if (quiz.data?.max_attempts || quiz.data?.show_submission_history) attempts.reload()
 	},
 })
 
@@ -1354,29 +1358,12 @@ const shuffleArray = <T>(array: T[]): T[] => {
 }
 
 const attempts = createResource<QuizAttempt[]>({
-	url: 'frappe.client.get_list',
-	makeParams() {
-		return {
-			doctype: 'LMS Quiz Submission',
-			filters: {
-				member: user.data?.name,
-				quiz: quiz.data?.name,
-			},
-			fields: [
-				'name',
-				'creation',
-				'score',
-				'score_out_of',
-				'percentage',
-				'passing_percentage',
-			],
-			order_by: 'creation desc',
-		}
-	},
+	url: 'lms.lms.quiz_history.my_attempts',
+	makeParams: () => ({ quiz: quiz.data?.name }),
 	transform(data: QuizAttempt[]) {
 		data.forEach((submission, index) => {
 			submission.creation = timeAgo(submission.creation)
-			submission.idx = index + 1
+			submission.idx = submission.attempt_number ?? index + 1
 		})
 	},
 })
@@ -2130,7 +2117,7 @@ const createSubmission = (reason: SubmissionReason = 'manual'): void => {
 					)
 				}
 				markLessonProgress()
-				if (quiz.data && quiz.data.max_attempts) attempts.reload()
+				if (quiz.data?.max_attempts || quiz.data?.show_submission_history) attempts.reload()
 				// The attempt just spent may have credited answers; refetch so a
 				// retake offered from here asks only what remains (#32).
 				if (!props.preview) creditedQuestions.reload()
@@ -2154,7 +2141,7 @@ const createSubmission = (reason: SubmissionReason = 'manual'): void => {
 						localStorage.removeItem(submittedDraftKey)
 					} catch {}
 					resetQuiz()
-					if (quiz.data?.max_attempts) attempts.reload()
+					if (quiz.data?.max_attempts || quiz.data?.show_submission_history) attempts.reload()
 				} else {
 					// Never re-submit automatically here. A failure can land after the
 					// server already created the submission — or its response can simply

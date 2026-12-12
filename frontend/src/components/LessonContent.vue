@@ -112,6 +112,7 @@ const inlinePdf = usesWebkitPdfViewer()
 const markdown = new MarkdownIt({
 	html: true,
 	linkify: true,
+	breaks: true,
 })
 
 // The directive sanitizes at the rich level, which is where the anchor-target

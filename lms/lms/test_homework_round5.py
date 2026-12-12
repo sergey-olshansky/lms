@@ -78,6 +78,41 @@ class TestRound5GradingAndFinality(B, IntegrationTestCase):
 		frappe.set_user(self.teacher.name)
 		return frappe.get_doc("LMS Quiz Submission", name)
 
+	def test_manual_correction_reranks_attempts_without_changing_answers(self):
+		from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import save_submission_grades
+		from lms.lms.quiz_history import best_attempt, review_attempts
+
+		first = self.student_submission()
+		second = self.student_submission()
+		pending = self.student_submission()
+		# Exercise the stored snapshots of both objective question types.
+		for doc, kind in [(first, "Choices"), (second, "User Input")]:
+			for row in doc.result:
+				row.db_set("question_type", kind)
+		def grade(doc, points):
+			return save_submission_grades(doc.name, [{"name": r.name, "marks": points} for r in doc.result])
+
+		grade(first, 5)
+		grade(second, 3)
+		self.assertEqual(best_attempt(review_attempts(second.name)).name, first.name)
+		self.assertEqual(homework_service.passed_quiz_evidence(self.student.name, self.quiz.name), first.name)
+		self.assertTrue(frappe.get_doc("LMS Quiz Submission", first.name).result[0].is_correct)
+		for invalid in (-1, 6, 3.5, "invalid"):
+			with self.assertRaises(frappe.ValidationError):
+				grade(first, invalid)
+		self.assertEqual(grade(first, 0)["percentage"], 0)
+		fresh = frappe.get_doc("LMS Quiz Submission", first.name)
+		self.assertFalse(fresh.result[0].is_correct)
+		self.assertEqual(fresh.result[0].answer, first.result[0].answer)
+		attempts = review_attempts(first.name)
+		self.assertEqual(len(attempts), 3)
+		self.assertEqual(best_attempt(attempts).name, second.name)
+		self.assertTrue(next(a for a in attempts if a.name == pending.name).pending)
+		self.assertEqual(homework_service.passed_quiz_evidence(self.student.name, self.quiz.name), second.name)
+		frappe.set_user(self.student.name)
+		with self.assertRaises(frappe.PermissionError):
+			grade(second, 5)
+
 	def test_D01_teacher_grades_through_narrow_action(self):
 		from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import save_submission_grades
 

@@ -321,3 +321,19 @@ describe('pasted code language detection edge cases', () => {
 		).toBe('javascript')
 	})
 })
+
+describe('lesson line breaks', () => {
+	it('keeps Shift+Enter and plain newlines through editing and read-only display', () => {
+		expect(Markdown.sanitize.text.br).toBe(true)
+		const block = newBlock()
+		const editable = block.render()
+		editable.innerHTML = 'Строка 1<br><br>Строка 2\nСтрока 3'
+		const reader = newBlock()
+		reader.readOnly = true
+		reader.text = block.save(editable).text
+		const view = reader.render()
+		expect(view.querySelectorAll('br')).toHaveLength(2)
+		expect(view.innerHTML).toContain('Строка 2\nСтрока 3')
+		expect(view.classList.contains('ce-paragraph')).toBe(true)
+	})
+})

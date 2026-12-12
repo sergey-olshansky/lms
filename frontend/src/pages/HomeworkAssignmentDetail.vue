@@ -314,7 +314,7 @@
 						</p>
 						<div class="divide-y divide-outline-gray-1">
 							<div v-for="row in rows" :key="rowKey(row)" class="px-4 py-2">
-								<div class="flex items-start gap-3">
+								<div class="flex flex-wrap items-start gap-3">
 									<span
 										class="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-4 border"
 										:class="stateClass(row)"
@@ -331,7 +331,7 @@
 											aria-hidden="true"
 										/>
 									</span>
-									<span class="min-w-0 flex-1">
+									<span class="min-w-0 flex-1 basis-32">
 										<span
 											class="block truncate text-sm text-ink-gray-9"
 											:title="row.path"
@@ -382,21 +382,7 @@
 										}}
 									</span>
 									<router-link
-										v-if="
-											detail.data.viewer_can_teach &&
-											row.attempts_exhausted &&
-											row.latest_submission
-										"
-										:to="{
-											name: 'QuizSubmission',
-											params: { submission: row.latest_submission },
-										}"
-										class="shrink-0 text-xs text-ink-gray-5 underline"
-									>
-										{{ __('Review latest attempt') }}
-									</router-link>
-									<router-link
-										v-if="row.route && row.status !== 'Unavailable'"
+										v-if="row.route && row.status !== 'Unavailable' && !(row.quiz && detail.data.viewer_can_teach)"
 										:to="rowRoute(row.route)"
 										class="shrink-0 text-xs text-ink-gray-5 underline"
 										:data-testid="`open-material-${row.lesson || row.quiz}`"
@@ -404,7 +390,7 @@
 										{{ __('Open') }}
 									</router-link>
 									<router-link
-										v-if="row.quiz"
+										v-if="row.quiz && (!detail.data.viewer_can_teach || row.review_submission)"
 										:to="attemptRoute(row)"
 										class="shrink-0 text-xs text-ink-gray-5 underline"
 										:data-testid="`attempt-${row.quiz}`"
@@ -487,7 +473,7 @@
 										<div
 											v-for="quiz in quizzesOf(row)"
 											:key="rowKey(quiz)"
-											class="flex items-start gap-3 px-2 py-1.5"
+											class="flex flex-wrap items-start gap-3 px-2 py-1.5"
 										>
 											<span
 												class="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-4 border text-[10px]"
@@ -506,7 +492,7 @@
 												/>
 											</span>
 											<span
-												class="min-w-0 flex-1 truncate text-xs text-ink-gray-7"
+												class="min-w-0 flex-1 basis-32 truncate text-xs text-ink-gray-7"
 												:title="quiz.path"
 											>
 												{{ quiz.label }}
@@ -518,7 +504,7 @@
 												{{ quiz.state_label }}
 											</span>
 											<router-link
-												v-if="quiz.quiz"
+												v-if="quiz.quiz && (!detail.data.viewer_can_teach || quiz.review_submission)"
 												:to="attemptRoute(quiz)"
 												class="shrink-0 text-[10px] text-ink-gray-5 underline"
 												:data-testid="`attempt-${quiz.quiz}`"
@@ -977,21 +963,32 @@ const folderImageRoute = (row, image) => ({
 	query: { hw: props.assignmentID, image: image.name },
 })
 
-// B11: the quiz link is ADDRESSABLE. A confirmed row carries its proof -- the
-// very submission that earned the pass, which may not be the newest attempt --
-// so the link opens that attempt's own report on the quiz page. An unfinished
-// row still links to a fresh attempt of the quiz itself.
-const attemptRoute = (row) => ({
-	name: 'QuizPage',
-	params: { quizID: row.quiz },
-	query: {
-		hw: props.assignmentID,
-		...(isDone(row) && row.proof_name ? { submission: row.proof_name } : {}),
-	},
-})
+// A teacher reviews the best graded attempt or the latest pending attempt.
+// Students keep the direct report link for the attempt that earned credit.
+const attemptRoute = (row) => {
+	if (detail.data.viewer_can_teach) {
+		return {
+			name: 'QuizSubmission',
+			params: { submission: row.review_submission },
+		}
+	}
+	return {
+		name: 'QuizPage',
+		params: { quizID: row.quiz },
+		query: {
+			hw: props.assignmentID,
+			...(isDone(row) && row.proof_name ? { submission: row.proof_name } : {}),
+		},
+	}
+}
 
-const attemptLinkLabel = (row) =>
-	isDone(row) && row.proof_name ? __('Report') : __('Attempt')
+const attemptLinkLabel = (row) => {
+	if (!detail.data.viewer_can_teach) {
+		return isDone(row) && row.proof_name ? __('Report') : __('Attempt')
+	}
+	const label = __('Attempts ({0})').format(String(row.attempts_used))
+	return row.best_percentage == null ? label : label + ' · ' + row.best_percentage + '%'
+}
 
 const continueWorking = () => {
 	const target = detail.data?.continue_target

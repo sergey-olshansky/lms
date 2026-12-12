@@ -7,16 +7,17 @@
 	>
 		<template #default>
 			<div v-if="open" class="space-y-4 text-base">
-				<div class="flex items-end gap-2">
+				<div class="flex flex-wrap items-end gap-2">
 					<FormControl
 						type="text"
 						v-model="newTitle"
 						:placeholder="__('New group title')"
 						:aria-label="__('New group title')"
-						class="flex-1"
+						class="min-w-0 basis-full sm:flex-1"
 					/>
 					<Select
 						v-model="newParent"
+						class="min-w-0 flex-1"
 						:options="parentOptions"
 						:placeholder="__('No parent')"
 					/>
@@ -27,7 +28,7 @@
 				<p class="text-sm text-ink-gray-5">
 					{{
 						__(
-							'Groups nest two levels deep: a subgroup cannot contain another group.'
+							'Groups nest two levels deep: a subgroup cannot contain another group.',
 						)
 					}}
 				</p>
@@ -44,17 +45,18 @@
 					<div
 						v-for="group in groups.data || []"
 						:key="group.name"
-						class="flex items-center gap-2 px-3 py-2"
+						class="flex flex-wrap items-center gap-2 px-3 py-2"
 					>
 						<template v-if="editing === group.name">
 							<FormControl
 								type="text"
 								v-model="editTitle"
-								class="flex-1"
+								class="min-w-0 basis-full sm:flex-1"
 								:aria-label="__('Title')"
 							/>
 							<Select
 								v-model="editParent"
+								class="min-w-0 flex-1"
 								:options="parentOptionsFor(group)"
 								:placeholder="__('No parent')"
 							/>
@@ -72,12 +74,22 @@
 							>
 								{{ group.path }}
 							</span>
-							<Button size="sm" variant="ghost" @click="startEdit(group)">
+							<Button
+								size="sm"
+								variant="ghost"
+								:aria-label="__('Edit')"
+								@click="startEdit(group)"
+							>
 								<template #icon>
 									<span class="lucide-pencil size-4" aria-hidden="true" />
 								</template>
 							</Button>
-							<Button size="sm" variant="ghost" @click="remove(group)">
+							<Button
+								size="sm"
+								variant="ghost"
+								:aria-label="__('Delete')"
+								@click="remove(group)"
+							>
 								<template #icon>
 									<span class="lucide-trash-2 size-4" aria-hidden="true" />
 								</template>
@@ -112,7 +124,7 @@ watch(
 	() => props.open,
 	(isOpen) => {
 		if (isOpen) groups.reload()
-	}
+	},
 )
 
 const newTitle = ref('')
@@ -124,7 +136,7 @@ const editParent = ref('')
 // A subgroup can only be filed under a first-level group; root groups are the
 // only valid parents, and the select for editing excludes the group itself.
 const rootGroups = computed(() =>
-	(groups.data || []).filter((group) => !group.parent_group)
+	(groups.data || []).filter((group) => !group.parent_group),
 )
 
 const parentOptions = computed(() => [
@@ -140,7 +152,7 @@ const parentOptionsFor = (group) =>
 
 const create = async () => {
 	try {
-		await call('lms.lms.homework_api.save_homework_group', {
+		const created = await call('lms.lms.homework_api.save_homework_group', {
 			title: newTitle.value,
 			parent_group: newParent.value || null,
 		})
@@ -148,7 +160,7 @@ const create = async () => {
 		newParent.value = ''
 		toast.success(__('Group created'))
 		groups.reload()
-		emit('changed')
+		emit('changed', created.name)
 	} catch (err) {
 		toast.error(resourceErrorMessage(err, __('Error')))
 	}

@@ -253,17 +253,18 @@ describe('Quiz submission review', () => {
 	it('keeps the grader hand: pending marks editable, verdicts strict', async () => {
 		const wrapper = render()
 		const inputs = wrapper.findAll('input[type="number"]')
-		// Only the open-ended answer awaits a grade; the checked ones are
-		// figures, not fields.
-		expect(inputs).toHaveLength(1)
-		await inputs[0].setValue('2')
+		expect(inputs).toHaveLength(3)
+		await inputs[1].setValue('1')
+		await inputs[2].setValue('2')
+		expect(state.result[1].is_correct).toBe(1)
 		expect(state.result[2].marks).toBe('2')
 		// D01: the typed verdict commits through the narrow grading action
 		// once the debounced save fires on unmount.
 		wrapper.unmount()
 		expect(state.grades?.submission).toBe('SUBM-1')
 		expect(state.grades?.grades).toEqual([
-			{ name: state.result[2].name, marks: '2', graded: 1 },
+			{ name: state.result[1].name, marks: 1, graded: 1 },
+			{ name: state.result[2].name, marks: 2, graded: 1 },
 		])
 	})
 
@@ -273,12 +274,12 @@ describe('Quiz submission review', () => {
 	it('keeps the marks input after the first grading keystroke', async () => {
 		const { nextTick } = await import('vue')
 		const wrapper = render()
-		const input = wrapper.find('input[type="number"]')
+		const input = wrapper.findAll('input[type="number"]')[2]
 		await input.setValue('1')
 		await nextTick()
 		expect(wrapper.find('input[type="number"]').exists()).toBe(true)
 		// A full-mark verdict recorded: still editable, not frozen static.
-		await wrapper.find('input[type="number"]').setValue('15')
+		await input.setValue('3')
 		await nextTick()
 		expect(wrapper.find('input[type="number"]').exists()).toBe(true)
 		wrapper.unmount()

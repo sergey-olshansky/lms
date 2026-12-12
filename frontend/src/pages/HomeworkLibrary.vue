@@ -4,6 +4,7 @@
 		:title="__('Homework templates ({0})').format(String(total))"
 		layout="list"
 		:columns="columns"
+		:list-options="{ selectable: true, showTooltip: false }"
 		:rows="rows"
 		:total-count="total"
 		:loading="library.loading"
@@ -27,13 +28,13 @@
 				:student="selectedStudent"
 			/>
 			<div class="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
-				<p class="max-w-xl text-sm text-ink-gray-6">
-					{{
-						__(
-							'Collect materials from courses, then assign the homework to a student. You can reuse the same template for different students.'
-						)
-					}}
-				</p>
+				<HomeworkTopicPicker
+					ref="filterPicker"
+					v-model="topic"
+					filter
+					class="w-full sm:w-96"
+					@changed="resetAndReload"
+				/>
 				<HomeworkStudentPicker
 					v-model="selectedStudent"
 					label="Student for assignment"
@@ -43,6 +44,11 @@
 			</div>
 		</template>
 
+		<template #selection-actions="{ selections, unselectAll }">
+			<Button variant="solid" @click="startMove([...selections], unselectAll)">
+				{{ __('Move to folder') }}
+			</Button>
+		</template>
 		<template #filters>
 			<FormControl
 				type="text"
@@ -60,10 +66,10 @@
 			<div class="px-5 py-10 text-center text-sm text-ink-gray-6">
 				<p>
 					{{
-						search || archivedOnly
+						search || archivedOnly || topic
 							? __('No homework matches these filters.')
 							: __(
-									'Create your first template: choose materials from courses, then assign the homework to a student.'
+									'Create your first template: choose materials from courses, then assign the homework to a student.',
 								)
 					}}
 				</p>
@@ -87,6 +93,14 @@
 				>
 					{{ row.title }}
 				</button>
+				<p
+					v-if="row.group_title"
+					class="mt-1 break-words text-xs text-ink-blue-6"
+				>
+					<span class="lucide-folder mr-1 inline-block size-3" />{{
+						row.group_title
+					}}
+				</p>
 				<p v-if="row.has_materials" class="mt-1 text-xs text-ink-gray-5">
 					{{ compositionLabel(row) }}
 				</p>
@@ -128,6 +142,24 @@
 		</template>
 	</ListPage>
 
+	<Dialog v-model:open="moveOpen" :title="__('Move to folder')">
+		<template #default>
+			<p class="mb-3 text-sm text-ink-gray-6">
+				{{ __('Selected templates: {0}').format(String(moving.length)) }}
+			</p>
+			<HomeworkTopicPicker
+				v-if="moveOpen"
+				v-model="destination"
+				@changed="filterPicker?.reload()"
+			/>
+		</template>
+		<template #actions>
+			<Button @click="moveOpen = false">{{ __('Cancel') }}</Button>
+			<Button variant="solid" :loading="saving" @click="moveTemplates">{{
+				destination ? __('Move') : __('Remove from folder')
+			}}</Button>
+		</template>
+	</Dialog>
 	<router-view @created="resetAndReload" />
 
 	<HomeworkAssignDialog
@@ -143,6 +175,7 @@
 <script setup>
 import {
 	Button,
+	Dialog,
 	Dropdown,
 	FormControl,
 	createResource,
@@ -151,6 +184,7 @@ import {
 } from 'frappe-ui'
 import { computed, inject, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import HomeworkTopicPicker from '@/components/HomeworkTopicPicker.vue'
 import ListPage from '@/components/Layouts/pages/ListPage.vue'
 import BooleanSwitch from '@/components/Controls/BooleanSwitch.vue'
 import HomeworkAssignDialog from '@/components/Modals/HomeworkAssignDialog.vue'
@@ -163,8 +197,43 @@ import { downloadViaAnchor } from '@/utils/download'
 const router = useRouter()
 const user = inject('$user')
 
+const topic = ref(String(router.currentRoute.value.query.group || ''))
+const filterPicker = ref(null)
+const moveOpen = ref(false)
+const moving = ref([])
+const destination = ref('')
+const saving = ref(false)
+let clearSelection
+const startMove = (names, clear) => {
+	moving.value = names
+	destination.value = ''
+	clearSelection = clear
+	moveOpen.value = true
+}
+const moveTemplates = async () => {
+	if (saving.value) return
+	saving.value = true
+	try {
+		await callAction('lms.lms.homework_api.move_homework_templates', {
+			names: moving.value,
+			group: destination.value || null,
+		})
+		moveOpen.value = false
+		clearSelection?.()
+		filterPicker.value?.reload()
+		toast.success(__('Templates moved'))
+		resetAndReload()
+	} catch (err) {
+		toast.error(resourceErrorMessage(err, __('Error')))
+	} finally {
+		saving.value = false
+	}
+}
+
 const search = ref('')
-const archivedOnly = ref(false)
+const archivedOnly = ref(
+	String(router.currentRoute.value.query.archived || '') === '1',
+)
 const rows = ref([])
 const total = ref(0)
 const offset = ref(0)
@@ -183,9 +252,11 @@ onMounted(() => {
 	reload()
 })
 
-watch([search, archivedOnly], () => {
+watch([search, archivedOnly, topic], () => {
 	router.replace({
 		query: {
+			...router.currentRoute.value.query,
+			group: topic.value || undefined,
 			title: search.value || undefined,
 			archived: archivedOnly.value ? 1 : undefined,
 		},
@@ -203,7 +274,7 @@ const library = createResource({
 	url: 'lms.lms.homework_api.get_homework_library',
 	makeParams: () => ({
 		search: search.value,
-		group: null,
+		group: topic.value || null,
 		archived: archivedOnly.value,
 		limit: pageLength.value,
 		offset: rows.value.length,
@@ -272,13 +343,16 @@ const openForm = (homeworkID) => {
 		homeworkID === 'new'
 			? {
 					name: 'HomeworkNew',
-					query: { student: selectedStudent.value || undefined },
+					query: {
+						group: topic.value || undefined,
+						student: selectedStudent.value || undefined,
+					},
 				}
 			: {
 					name: 'HomeworkEdit',
 					params: { homeworkID },
 					query: { student: selectedStudent.value || undefined },
-				}
+				},
 	)
 }
 
@@ -288,6 +362,11 @@ const rowMenu = (row) =>
 			label: __('Edit'),
 			icon: 'lucide-pencil',
 			onClick: () => openForm(row.name),
+		},
+		{
+			label: __('Move to folder'),
+			icon: 'lucide-folder-input',
+			onClick: () => startMove([row.name]),
 		},
 		{
 			// E02: the composition as a PDF with real links to every material.
@@ -318,8 +397,8 @@ const rowMenu = (row) =>
 const downloadTemplatePdf = (row) => {
 	downloadViaAnchor(
 		`/api/method/lms.lms.homework_pdf.download_homework_template_pdf?name=${encodeURIComponent(
-			row.name
-		)}`
+			row.name,
+		)}`,
 	)
 }
 

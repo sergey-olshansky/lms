@@ -21,7 +21,7 @@ import Quiz from '@/components/Quiz.vue'
 
 const QUIZ_URL = 'lms.lms.utils.get_quiz_with_questions'
 const SUBMIT_URL = 'lms.lms.doctype.lms_quiz.lms_quiz.submit_quiz'
-const ATTEMPTS_URL = 'frappe.client.get_list'
+const ATTEMPTS_URL = 'lms.lms.quiz_history.my_attempts'
 
 const submitSpy = vi.fn()
 const abortSpy = vi.fn()

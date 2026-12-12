@@ -80,3 +80,21 @@ class TestHomeworkGroups(BaseTestUtils, IntegrationTestCase):
 		root = self._group("Lonely")
 		frappe.delete_doc("LMS Homework Group", root.name)
 		self.assertFalse(frappe.db.exists("LMS Homework Group", root.name))
+
+	def test_move_templates_together_and_remove_from_topic(self):
+		from lms.lms.homework_api import get_homework_library, move_homework_templates
+
+		topic = self._group("Solutions", parent=self._group("Chemistry").name)
+		names = [
+			frappe.get_doc({"doctype": "LMS Homework", "title": title, "days": 7}).insert().name
+			for title in ("Theory", "Practice")
+		]
+		move_homework_templates(names, topic.name)
+		rows = get_homework_library(group=topic.name)["rows"]
+		self.assertCountEqual([row.name for row in rows], names)
+		self.assertEqual(rows[0].group_title, "Chemistry / Solutions")
+		move_homework_templates(names)
+		self.assertEqual(get_homework_library(group=topic.name)["total"], 0)
+		frappe.set_user(self.other_teacher.email)
+		with self.assertRaises(frappe.PermissionError):
+			move_homework_templates(names, self._group("Foreign").name)

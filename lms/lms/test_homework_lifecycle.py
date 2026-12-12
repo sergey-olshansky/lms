@@ -372,6 +372,37 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 		self.assertEqual(row.proof_type, "LMS Quiz Submission")
 		self.assertTrue(frappe.db.exists("LMS Quiz Submission", row.proof_name))
 
+	def test_filing_a_template_keeps_issued_work_and_reviews_the_best_attempt(self):
+		from lms.lms.api import get_course_quiz_progress
+		from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import save_submission_grades
+		from lms.lms.quiz_history import review_attempts
+
+		self._enroll(self.student)
+		template = self._template("Filing", [self.lesson_quiz])
+		name = self._assign(template, self.student, "key-filing")["name"]
+		before = [row.name for row in self._requirements(name)]
+		group = homework_api.save_homework_group(title="Practice")
+		homework_api.move_homework_templates([template], group["name"])
+		self.assertEqual([row.name for row in self._requirements(name)], before)
+		self._submit(self.student, correct=False)
+		self._submit(self.student, correct=False)
+
+		def quiz_row():
+			rows = homework_api.get_homework_assignment(name)["requirements"]
+			return next(r for r in rows if r.get("quiz") == self.quiz.name)
+
+		current = quiz_row()
+		self.assertEqual(current["attempts_used"], 2)
+		attempts = review_attempts(current["review_submission"])
+		first = frappe.get_doc("LMS Quiz Submission", attempts[-1].name)
+		save_submission_grades(first.name, [
+			{"name": r.name, "marks": r.marks_out_of} for r in first.result
+		])
+		self.assertEqual(quiz_row()["review_submission"], first.name)
+		self.assertEqual(quiz_row()["best_percentage"], 100)
+		progress = get_course_quiz_progress(self.course.name, self.student.email)
+		self.assertEqual(next(r for r in progress if r["quiz"] == self.quiz.name)["name"], first.name)
+
 	def test_later_failure_keeps_earlier_pass(self):
 		self._enroll(self.student)
 		template = self._template("Keep pass", [self.lesson_quiz])

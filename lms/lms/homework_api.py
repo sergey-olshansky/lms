@@ -90,6 +90,27 @@ def delete_homework_group(name: str) -> dict:
 	return {"deleted": True}
 
 
+@frappe.whitelist(methods=["POST"])
+def move_homework_templates(names: list[str], group: str | None = None) -> dict:
+	"""Validate the entire selection before moving it. Issued copies stay untouched."""
+	if not names or not isinstance(names, list) or not all(isinstance(n, str) and n for n in names):
+		frappe.throw(_("Select homework templates."))
+	if group:
+		frappe.get_doc("LMS Homework Group", group, for_update=True).check_permission("read")
+	templates = []
+	for name in sorted(set(names)):
+		doc = frappe.get_doc("LMS Homework", name, for_update=True)
+		doc.check_permission("write")
+		if doc.owner != frappe.session.user and not _is_privileged():
+			frappe.throw(_("Not permitted"), frappe.PermissionError)
+		doc.group = group or None
+		doc.validate_group()
+		templates.append(doc)
+	for doc in templates:
+		doc.db_set("group", doc.group)
+	return {"moved": len(templates)}
+
+
 # --- Library of compilations (spec 3.1, 3.3, 8.1) -------------------------------
 
 
@@ -1123,52 +1144,31 @@ def _student_cannot_view_course_reason(course: str, student: str) -> str | None:
 
 
 def _stamped_quiz_attempt_states(doc, formatted_rows: list) -> None:
-	"""U02: for every UNFINISHED quiz row, whether the member has spent all their
-	attempts -- the reason a card can be stuck in In Progress through no fault of
-	composition. The limit is read from the quiz's own setting and never widened
-	here; the teacher gets the number and the latest attempt's name so the
-	existing report/review mechanism is one click away. Exhaustion is NOT a
-	refusal to grade: an ungraded open answer stays "Awaiting grading" and the
-	grading action remains available whatever this flag says."""
-	unfinished = [
-		row
-		for row in formatted_rows
-		if row.get("requirement_type") == "Pass Quiz"
-		and row.get("quiz")
-		and row.get("status") not in ("Completed", "Completed Earlier")
-	]
-	if not unfinished:
+	"""Send one review target per test, including completed and unlimited tests."""
+	from lms.lms.quiz_history import best_attempt, history
+
+	rows = [r for r in formatted_rows if r.get("requirement_type") == "Pass Quiz" and r.get("quiz")]
+	if not rows:
 		return
+	quizzes = list({r["quiz"] for r in rows})
 	limits = {
-		quiz.name: cint(quiz.max_attempts)
-		for quiz in frappe.get_all(
-			"LMS Quiz",
-			filters={"name": ("in", {row["quiz"] for row in unfinished})},
-			fields=["name", "max_attempts"],
-		)
+		q.name: cint(q.max_attempts)
+		for q in frappe.get_all("LMS Quiz", filters={"name": ("in", quizzes)}, fields=["name", "max_attempts"])
 	}
-	history: dict[str, list[str]] = {}
-	for submission in frappe.get_all(
-		"LMS Quiz Submission",
-		filters={
-			"quiz": ("in", {row["quiz"] for row in unfinished}),
-			"member": doc.student,
-		},
-		fields=["name", "quiz"],
-		order_by="creation asc",
-	):
-		history.setdefault(submission.quiz, []).append(submission.name)
-	for row in unfinished:
-		max_attempts = limits.get(row["quiz"], 0)
-		if max_attempts <= 0:
-			continue
-		attempts = history.get(row["quiz"]) or []
-		row["attempts_max"] = max_attempts
+	by_quiz = history(doc.student, quizzes)
+	for row in rows:
+		attempts = by_quiz.get(row["quiz"], [])
+		limit = limits.get(row["quiz"], 0)
+		row["attempts_max"] = limit
 		row["attempts_used"] = len(attempts)
-		if len(attempts) >= max_attempts:
+		if attempts:
+			best = best_attempt(attempts)
+			row["latest_submission"] = attempts[0].name
+			row["review_submission"] = (best or attempts[0]).name
+			if best:
+				row["best_percentage"] = best.percentage
+		if limit > 0 and len(attempts) >= limit and row.get("status") not in ("Completed", "Completed Earlier"):
 			row["attempts_exhausted"] = True
-			if attempts:
-				row["latest_submission"] = attempts[-1]
 
 
 def format_requirement(row, frozen: bool = False) -> dict:
