@@ -35,7 +35,7 @@
 						<button v-if="photos.length > 1" type="button" :aria-label="__('Previous image')" @click="step(-1)">←</button>
 						<span>{{ index + 1 }} / {{ photos.length }}</span>
 						<button v-if="photos.length > 1" type="button" :aria-label="__('Next image')" @click="step(1)">→</button>
-						<a :href="safeUrl(current.file_url)" target="_blank" rel="noopener" class="underline" :data-testid="scope + '-photo-open'">{{ __('Open in new tab') }}</a>
+						<a :href="safeUrl(current.file_url)" v-external class="underline" :data-testid="scope + '-photo-open'">{{ __('Open in new tab') }}</a>
 						<button type="button" :data-testid="scope + '-photo-close'" @click="close">{{ __('Close') }}</button>
 					</div>
 				</div>

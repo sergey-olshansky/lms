@@ -118,8 +118,8 @@ onUnmounted(() => {
 </script>
 <style scoped>
 .best-result {
-	background: #e2f5ef;
-	color: #075e53;
-	border-color: #79c5ae;
+	background: var(--surface-green-2);
+	color: var(--ink-green-7);
+	border-color: var(--outline-green-3);
 }
 </style>

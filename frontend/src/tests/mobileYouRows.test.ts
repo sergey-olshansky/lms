@@ -97,6 +97,7 @@ describe('destinations', () => {
 			'Programming Exercises',
 			'Jobs',
 			'Statistics',
+			'Certifications',
 			'Contact Us',
 		])
 	})
@@ -264,13 +265,12 @@ describe('every icon the page can draw', () => {
 	// empty list. The profile row is absent by design: it draws an avatar.
 	it('emits an icon for every row that has one', () => {
 		expect(emitted).toEqual([
-			'lucide-route',
 			'lucide-users',
 			'lucide-circle-help',
-			'lucide-pencil',
 			'lucide-code',
 			'lucide-briefcase',
 			'lucide-trending-up',
+			'lucide-graduation-cap',
 			'lucide-mail',
 			'lucide-bell',
 			'lucide-log-out',

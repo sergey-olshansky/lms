@@ -119,7 +119,7 @@
 						>
 					</div>
 					<div
-						class="rounded-6 border-l-4 border-teal-600 bg-surface-gray-1 p-4 text-sm leading-5 text-ink-gray-7"
+						class="rounded-6 border-l-4 border-outline-teal-5 bg-surface-gray-1 p-4 text-sm leading-5 text-ink-gray-7"
 						data-testid="homework-next-step"
 					>
 						<p class="font-medium">
@@ -178,7 +178,7 @@
 							{{ __('Teacher materials') }}
 							<a
 								v-if="!detail.data.cancelled"
-								:href="'/api/method/lms.lms.homework_attachments.download_material_archive?assignment=' + encodeURIComponent(detail.data.name)"
+								:href="safeUrl('/api/method/lms.lms.homework_attachments.download_material_archive?assignment=' + encodeURIComponent(detail.data.name))"
 								class="file-download"
 								data-testid="material-archive-download"
 								download
@@ -1252,13 +1252,13 @@ usePageMeta(() => ({ title: __('Homework workspace') }))
 <style>
 [data-testid="homework-detail"] .file-download {
 	display:inline-flex; align-items:center; justify-content:center; gap:6px; flex-shrink:0;
-	background:#e2f5f4;color:#075e64!important;border-radius:8px;
+	background:var(--surface-teal-2);color:var(--ink-teal-7)!important;border-radius:8px;
 	font-size:14px;font-weight:600;min-height:38px;padding:8px 12px;text-decoration:none!important;
 }
-[data-testid="homework-detail"] .file-download:hover {background:#caf0ed}
+[data-testid="homework-detail"] .file-download:hover {background:var(--surface-teal-3)}
 [data-testid="homework-detail"] .upload-dock{position:sticky;bottom:0;z-index:5;display:flex;justify-content:center;padding:10px 0 max(10px,env(safe-area-inset-bottom));background:var(--surface-base);border-top:1px solid var(--outline-gray-2)}
-.upload-dock button{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:14px 12px;background:#007885;border-radius:12px;color:white;font-size:16px;font-weight:600}
-.upload-dock button:hover{background:#005e67}
+.upload-dock button{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:14px 12px;background:var(--surface-teal-8);border-radius:12px;color:var(--ink-base);font-size:16px;font-weight:600}
+.upload-dock button:hover{background:var(--surface-teal-9)}
 .upload-dock button:disabled{opacity:.6}
-[data-testid="homework-detail"] [data-testid="homework-solution-files"]{border:2px solid #65bbb5;border-radius:14px}
+[data-testid="homework-detail"] [data-testid="homework-solution-files"]{border:2px solid var(--outline-teal-4);border-radius:14px}
 </style>

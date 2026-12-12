@@ -877,16 +877,16 @@ usePageMeta(() => ({ title: __('Homework workspace') }))
 		box-shadow 0.15s;
 }
 .student-card:hover {
-	border-color: #128592;
-	box-shadow: 0 3px 12px #174c5512;
+	border-color: var(--outline-teal-5);
+	box-shadow: 0 3px 12px var(--surface-alpha-gray-2);
 }
 .person-initial {
 	display: grid;
 	place-items: center;
 	width: 38px;
 	height: 38px;
-	background: #d9f3f1;
-	color: #115e59;
+	background: var(--surface-teal-2);
+	color: var(--ink-teal-7);
 	font-weight: 600;
 	border-radius: 50%;
 }
@@ -897,18 +897,18 @@ usePageMeta(() => ({ title: __('Homework workspace') }))
 	align-items: start;
 }
 .board-column {
-	--tone: #64748b;
+	--tone: var(--ink-gray-5);
 	border-top: 3px solid var(--tone);
 	background: color-mix(in srgb, var(--tone) 7%, var(--surface-base));
 }
 .board-column[data-status='In Progress'] {
-	--tone: #2779ca;
+	--tone: var(--surface-blue-7);
 }
 .board-column[data-status='Review'] {
-	--tone: #d58313;
+	--tone: var(--surface-orange-7);
 }
 .board-column[data-status='Done'] {
-	--tone: #138374;
+	--tone: var(--surface-teal-7);
 }
 .card-progress {
 	background: var(--tone);

@@ -425,7 +425,7 @@ let sharedPdfWorker = null
 }
 .pdf-heading{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:10px;background:var(--surface-base);font-weight:600;font-size:14px}
 .pdf-heading span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pdf-download{display:inline-flex;align-items:center;gap:6px;flex-shrink:0;padding:10px 14px;border-radius:8px;background:#007885;color:white!important;text-decoration:none!important}
+.pdf-download{display:inline-flex;align-items:center;gap:6px;flex-shrink:0;padding:10px 14px;border-radius:8px;background:var(--surface-teal-8);color:var(--ink-base)!important;text-decoration:none!important}
 .pdf-toolbar {
 	flex-wrap:wrap;
 	display: flex;
