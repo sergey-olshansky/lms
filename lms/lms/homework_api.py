@@ -1378,8 +1378,8 @@ def get_folder_homework_state(folder: str) -> dict:
 
 
 @frappe.whitelist()
-def accept_homework(assignment: str, comment: str | None = None) -> dict:
-	return homework_service.accept(assignment, comment)
+def accept_homework(assignment: str, comment: str | None = None, accept_anyway: int = 0) -> dict:
+	return homework_service.accept(assignment, comment, accept_anyway=accept_anyway == 1)
 
 
 @frappe.whitelist()
