@@ -595,6 +595,7 @@ const getSidebarItems = (forMobile = false) => {
 					},
 					activeFor: [
 						'Quizzes',
+						'QuizManagement',
 						'QuizForm',
 						'NewQuiz',
 						'QuizPage',

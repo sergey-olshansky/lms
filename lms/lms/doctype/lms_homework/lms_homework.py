@@ -89,7 +89,7 @@ class LMSHomework(Document):
 		proves existence, never belonging -- and the resolved course must be one
 		the session user may pick from, exactly like ``canonicalize_selection``.
 		Runs for the named API and for direct document writes alike."""
-		from lms.lms.homework_sources import _canonical_item, can_source_from
+		from lms.lms.homework_sources import _canonical_item, can_source_item
 
 		canonical = _canonical_item(row.source_type, row.get(SOURCE_FIELDS[row.source_type]))
 		resolved_course = canonical["course"]
@@ -100,7 +100,7 @@ class LMSHomework(Document):
 				),
 				frappe.ValidationError,
 			)
-		if not can_source_from(resolved_course):
+		if not can_source_item(canonical):
 			frappe.throw(
 				_("You cannot pick materials from the course {0}.").format(
 					frappe.bold(resolved_course)

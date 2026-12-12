@@ -1,0 +1,78 @@
+{
+ "doctype": "DocType",
+ "name": "LMS Test Placement",
+ "module": "LMS",
+ "autoname": "hash",
+ "creation": "2026-12-13 00:00:00.000000",
+ "modified": "2026-12-13 00:02:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "engine": "InnoDB",
+ "field_order": [
+  "quiz",
+  "test_group",
+  "pair_key",
+  "manual",
+  "task_number",
+  "rule_version",
+  "migration_run"
+ ],
+ "fields": [
+  {
+   "fieldname": "quiz",
+   "fieldtype": "Link",
+   "label": "Quiz",
+   "options": "LMS Quiz",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "test_group",
+   "fieldtype": "Link",
+   "label": "Test Group",
+   "options": "LMS Test Group",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "pair_key",
+   "fieldtype": "Data",
+   "label": "Pair Key",
+   "unique": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "manual",
+   "fieldtype": "Check",
+   "label": "Manual"
+  },
+  {
+   "fieldname": "task_number",
+   "fieldtype": "Int",
+   "label": "Task Number"
+  },
+  {
+   "fieldname": "rule_version",
+   "fieldtype": "Data",
+   "label": "Rule version",
+   "read_only": 1
+  },
+  {
+   "fieldname": "migration_run",
+   "fieldtype": "Data",
+   "label": "Migration run",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "track_changes": 0,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "links": [],
+ "states": []
+}

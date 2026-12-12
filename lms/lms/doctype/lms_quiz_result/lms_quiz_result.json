@@ -15,7 +15,10 @@
   "marks_out_of",
   "graded",
   "is_correct",
-  "teacher_override"
+  "teacher_override",
+  "quiz_position",
+  "teacher_note",
+  "solution_fragment"
  ],
  "fields": [
   {
@@ -86,12 +89,30 @@
    "label": "Teacher Override",
    "read_only": 1,
    "description": "Card #47: the teacher's second pass overrode the automatic verdict of this row (marks and/or is_correct). Untouched auto rows keep their preliminary marks unchanged."
+  },
+  {
+   "fieldname": "quiz_position",
+   "label": "Position in Test",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "teacher_note",
+   "fieldtype": "Small Text",
+   "label": "Teacher feedback",
+   "read_only": 1
+  },
+  {
+   "fieldname": "solution_fragment",
+   "fieldtype": "Small Text",
+   "label": "Solution fragment",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2024-10-07 17:28:38.597472",
+ "modified": "2026-12-13 00:02:00.000000",
  "modified_by": "Administrator",
  "module": "LMS",
  "name": "LMS Quiz Result",

@@ -23,4 +23,8 @@ export interface LMSQuizResult {
 	marks_out_of?: number
 	/**	Graded : Check	*/
 	graded?: 0 | 1
+	teacher_override?: 0 | 1
+	quiz_position?: number
+	teacher_note?: string
+	solution_fragment?: string
 }

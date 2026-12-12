@@ -387,6 +387,8 @@ frappe.connect()
 frappe.enqueue = lambda *args, **kwargs: None
 frappe.set_user({self.student.name!r})
 from lms.lms import homework_attachments
+# Scale the race fixture down to avoid sending 100 MiB per round.
+homework_attachments.ATTACHMENT_QUOTA_BYTES = 20 * 1024 * 1024
 size = {size_mb} * 1024 * 1024
 try:
     f = frappe.new_doc("File")

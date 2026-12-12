@@ -227,6 +227,13 @@
 						@blur="createIfNamed"
 						@keydown.enter.prevent="createIfNamed"
 					/>
+					<Button
+						v-if="doc.name && !readOnlyMode"
+						variant="outline"
+						@click="router.push({ name: 'Quizzes', query: { arrange: doc.name } })"
+					>
+						Группы теста
+					</Button>
 					<FormControl
 						type="number"
 						v-model="doc.max_attempts"

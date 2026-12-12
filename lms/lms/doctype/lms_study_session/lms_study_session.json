@@ -1,0 +1,70 @@
+{
+ "doctype": "DocType",
+ "name": "LMS Study Session",
+ "module": "LMS",
+ "autoname": "hash",
+ "creation": "2026-12-13 00:00:00.000000",
+ "modified": "2026-12-13 00:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "engine": "InnoDB",
+ "field_order": [
+  "student",
+  "teacher",
+  "title",
+  "lesson_date",
+  "starts_at",
+  "weekdays"
+ ],
+ "fields": [
+  {
+   "fieldname": "student",
+   "fieldtype": "Link",
+   "label": "Student",
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "teacher",
+   "fieldtype": "Link",
+   "label": "Teacher",
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "reqd": 1
+  },
+  {
+   "fieldname": "lesson_date",
+   "fieldtype": "Date",
+   "label": "Lesson Date",
+   "reqd": 1
+  },
+  {
+   "fieldname": "starts_at",
+   "fieldtype": "Time",
+   "label": "Starts At",
+   "reqd": 1
+  },
+  {
+   "fieldname": "weekdays",
+   "fieldtype": "Data",
+   "label": "Weekdays"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "track_changes": 0,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "links": [],
+ "states": []
+}

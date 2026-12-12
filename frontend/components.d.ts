@@ -12,6 +12,7 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AddressModal: typeof import('./src/components/Settings/Transactions/AddressModal.vue')['default']
+    AnswerFragment: typeof import('./src/components/Study/AnswerFragment.vue')['default']
     AppSidebar: typeof import('./src/components/Sidebar/AppSidebar.vue')['default']
     AssessmentBlock: typeof import('./src/components/Assessment/AssessmentBlock.vue')['default']
     AssessmentBlockPreview: typeof import('./src/components/Assessment/AssessmentBlockPreview.vue')['default']
@@ -28,6 +29,7 @@ declare module 'vue' {
     Categories: typeof import('./src/components/Settings/Categories.vue')['default']
     CertificationLinks: typeof import('./src/components/CertificationLinks.vue')['default']
     ChannelView: typeof import('./src/components/Settings/Raven/ChannelView.vue')['default']
+    CheckLabel: typeof import('./src/components/Study/CheckLabel.vue')['default']
     ChildTable: typeof import('./src/components/Controls/ChildTable.vue')['default']
     ClearableCombobox: typeof import('./src/components/Controls/ClearableCombobox.vue')['default']
     CollapsibleSection: typeof import('./src/components/CollapsibleSection.vue')['default']
@@ -169,6 +171,7 @@ declare module 'vue' {
     RuleCondition: typeof import('./src/components/Settings/Raven/RuleCondition.vue')['default']
     RuleConditionField: typeof import('./src/components/Settings/Raven/RuleConditionField.vue')['default']
     RuleConditions: typeof import('./src/components/Settings/Raven/RuleConditions.vue')['default']
+    ScoreGrid: typeof import('./src/components/Study/ScoreGrid.vue')['default']
     SectionFormModal: typeof import('./src/components/Modals/SectionFormModal.vue')['default']
     SectionRow: typeof import('./src/components/SectionRow.vue')['default']
     Select: typeof import('./src/components/Controls/Select.vue')['default']
@@ -193,6 +196,7 @@ declare module 'vue' {
     SkeletonLoader: typeof import('./src/components/SkeletonLoader.vue')['default']
     SolutionBatchUploader: typeof import('./src/components/SolutionBatchUploader.vue')['default']
     StudentLessonSidebar: typeof import('./src/components/StudentLessonSidebar.vue')['default']
+    StudyDialog: typeof import('./src/components/Study/StudyDialog.vue')['default']
     SubmissionsPage: typeof import('./src/components/Submissions/SubmissionsPage.vue')['default']
     TabbedDetailPage: typeof import('./src/components/Layouts/pages/TabbedDetailPage.vue')['default']
     ToggleFilter: typeof import('./src/components/Controls/ToggleFilter.vue')['default']

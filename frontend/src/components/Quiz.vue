@@ -653,6 +653,7 @@
 								{{ reviewStatusLabel(resultReviewStatus) }}
 							</span>
 						</div>
+						<p v-else class="text-sm text-ink-blue-6">Проверено автоматически</p>
 						<div class="flex items-start gap-2">
 							<span
 								class="lucide-check-circle mt-0.5 size-4 shrink-0 text-ink-gray-6"

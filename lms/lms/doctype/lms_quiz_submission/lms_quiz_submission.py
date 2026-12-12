@@ -95,7 +95,7 @@ class LMSQuizSubmission(Document):
 		submit path just made the same call on the same numbers) and for saves
 		that changed no score. The helper re-checks the threshold, the course and
 		the locked lesson itself."""
-		if self.is_new() or self.review_status == "pending_review":
+		if not self.get_doc_before_save() or self.review_status == "pending_review":
 			return
 		if not self.has_value_changed("reviewed_on") and not self.has_value_changed("score"):
 			return
@@ -223,7 +223,6 @@ def _may_grade_submission(quiz: str, submission=None) -> bool:
 	submissions -- the quiz review right, reused from the quiz doctype so the
 	grading flag can never be self-awarded or forged by an outsider."""
 	from lms.lms.doctype.lms_quiz.lms_quiz import _can_review_submission
-
 	from lms.lms.permissions import homework_reviewer
 
 	return _can_review_submission(quiz) or homework_reviewer(submission)
@@ -296,6 +295,12 @@ def save_submission_grades(submission: str, grades: list | None = None) -> dict:
 			row.is_correct = int(marks == cint(row.marks_out_of))
 		row.marks = marks
 
+	# Correct an inherited pending state on an objective-only snapshot.
+	# There is no written part to finalise, so it must participate in ranking.
+	if not any(r.question_type == "Open Ended" for r in doc.result):
+		doc.review_status = "final"
+		doc.reviewed_by = frappe.session.user
+		doc.reviewed_on = frappe.utils.now_datetime()
 	doc.save(ignore_permissions=True)
 	return {"saved": True, "score": doc.score, "percentage": doc.percentage}
 
@@ -348,3 +353,72 @@ def finalize_submission_review(submission: str) -> dict:
 	doc.save(ignore_permissions=True)
 	doc.notify_member_review_finalized()
 	return {"finalized": True, "review_status": "final"}
+
+def _review_target(submission, row_name):
+	doc = frappe.get_doc("LMS Quiz Submission", submission, for_update=True)
+	if frappe.session.user in (None, "Guest", doc.member) or not _may_grade_submission(doc.quiz, doc.name):
+		frappe.throw(_("Not permitted"), frappe.PermissionError)
+	row = next((r for r in doc.result if r.name == row_name), None)
+	if row is None:
+		frappe.throw(_("Invalid question."))
+	return doc, row
+
+
+@frappe.whitelist(methods=["POST"])
+def save_fragment(submission: str, row_name: str, attachment: str, box: list, note: str = ""):
+	"""Keep a reference to the original private file, never a new public copy."""
+	import json
+
+	doc, row = _review_target(submission, row_name)
+	if row.question_type != "Open Ended" or len(note) > 500:
+		frappe.throw(_("Invalid question or feedback."))
+	fragment = ""
+	if attachment or box:
+		filename = frappe.db.get_value(
+			"LMS Quiz Submission Attachment", {"name": attachment, "submission": doc.name}, "file_name"
+		)
+		if not filename or not filename.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+			frappe.throw(_("Invalid attachment."))
+		if (
+			len(box) != 4
+			or any(type(n) is not int or not 0 <= n <= 10000 for n in box)
+			or min(box[2:]) < 50
+			or box[0] + box[2] > 10000
+			or box[1] + box[3] > 10000
+		):
+			frappe.throw(_("Invalid selection."))
+		fragment = json.dumps({"attachment": attachment, "box": box})
+	row.solution_fragment = fragment
+	row.teacher_note = note.strip()
+	doc.save(ignore_permissions=True)
+	return {"solution_fragment": row.solution_fragment, "teacher_note": row.teacher_note}
+
+
+@frappe.whitelist(methods=["POST"])
+def correct_grade(submission: str, row_name: str, points: int, previous: int, note: str):
+	"""Explicit correction of one published mark, with an audit trail."""
+	doc, row = _review_target(submission, row_name)
+	if (
+		doc.review_status != "final"
+		or (row.question_type == "Open Ended" and not row.graded)
+		or type(points) is not int
+		or not 0 <= points <= cint(row.marks_out_of)
+		or previous != cint(row.marks)
+		or previous == points
+		or not note.strip()
+		or len(note) > 500
+	):
+		frappe.throw(_("Check the current marks and give a reason for the change."))
+	row.marks = points
+	row.teacher_override = 1
+	row.graded = 1
+	row.is_correct = int(points == cint(row.marks_out_of))
+	row.teacher_note = note.strip()
+	doc.reviewed_by = frappe.session.user
+	doc.reviewed_on = frappe.utils.now_datetime()
+	doc.save(ignore_permissions=True)
+	doc.add_comment(
+		"Edit", _("Question {0} · {1} → {2}").format(row.quiz_position or row.idx, previous, points)
+	)
+	doc.notify_member_review_finalized()
+	return {"score": doc.score}

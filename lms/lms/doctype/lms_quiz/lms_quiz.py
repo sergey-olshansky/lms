@@ -196,6 +196,9 @@ def submit_quiz(
 	if not isinstance(results, list):
 		frappe.throw(_("Invalid quiz results submitted."), frappe.ValidationError)
 	_validate_quiz_results(results)
+	# Clients supply only answers. In particular grading flags, child row IDs,
+	# marks, position and the identity of the reviewer are never inputs.
+	results = [{"question_name":r["question_name"],"answer":r.get("answer")} for r in results]
 
 	quiz_details = frappe.db.get_value(
 		"LMS Quiz",
@@ -259,6 +262,8 @@ def submit_quiz(
 	# grading list and the denominator all read the rows), so the server adds
 	# the rows the client no longer sends.
 	_append_offered_open_rows(quiz_questions, data["results"], review_pool)
+	for result in data["results"]:
+		result["quiz_position"] = cint(quiz_questions.get(result["question_name"],{}).get("idx"))
 	is_open_ended = any(
 		row.get("question_type") == "Open Ended" for row in data["results"]
 	)
@@ -760,7 +765,7 @@ def _quiz_question_rows(quiz: str) -> dict[str, dict]:
 	rows = frappe.get_all(
 		"LMS Quiz Question",
 		filters={"parent": quiz, "parenttype": "LMS Quiz"},
-		fields=["question", "question_detail", "marks", "type"],
+		fields=["question", "question_detail", "marks", "type", "idx"],
 	)
 	if not rows:
 		return {}

@@ -2028,6 +2028,9 @@ def get_ordered_lesson_rows(course: str) -> list:
 	).run(as_dict=True)
 
 	root_names = [c.chapter_name for c in root_chapters]
+	# A directly linked quiz can be graded before the outline has any roots.
+	if not root_names:
+		return []
 	root_idx = {c.chapter_name: c.chapter_idx for c in root_chapters}
 	section_rows = get_outline_sections(root_names)
 

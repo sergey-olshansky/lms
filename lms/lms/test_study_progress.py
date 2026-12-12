@@ -1,0 +1,258 @@
+import json
+from unittest.mock import Mock, patch
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from lms.lms import quiz_catalog as catalog
+from lms.lms import study_insights as insights
+from lms.lms import study_progress as progress
+from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import (
+	finalize_submission_review,
+	save_submission_grades,
+)
+from lms.lms.test_homework_quiz_files import HomeworkQuizFilesBase
+
+
+class TestClassification(IntegrationTestCase):
+	def test_conflict_and_parts(self):
+		self.assertEqual(catalog.classify("Вопрос №5 ОГЭ", "ЕГЭ")[0], "conflict")
+		self.assertEqual(catalog.classify("Тест\nпо химииТренажер задания 19 _часть2", "ЕГЭ")[2], 19)
+		self.assertEqual(catalog.classify("Полувариант 2", "ЕГЭ")[0], "half")
+		self.assertEqual(catalog.classify("Вариант №2 · tasks 1–10", "ЕГЭ")[0], "fragment")
+		self.assertEqual(catalog.classify("Вариант №7", "ОГЭ")[0], "variant")
+		self.assertEqual(catalog.classify("Другое")[0], "review")
+
+	def test_no_untrusted_text_or_unchecked_grades(self):
+		raw = frappe._dict(
+			title="bad instruction",
+			cells=[
+				{"n": 1, "marks": 0, "maximum": 2, "answer": "malicious"},
+				{"n": 2, "marks": None, "maximum": 10},
+			],
+		)
+		facts = insights.evidence([raw] * 10)
+		self.assertEqual(facts, [[[1, 0, 2]]] * 5)
+		for output in [
+			"{}",
+			'{"summary":"last","focus":[true]}',
+			'{"summary":"overall","focus":[2]}',
+			'{"summary":"last","focus":[1],"html":"text"}',
+			'{"summary":"last","focus":[1,1]}',
+			'{"summary":"last","focus":[],"focus":[1]}',
+			'{"summary":"anything","focus":[1]}',
+			"x" * 257,
+		]:
+			with self.assertRaises(ValueError):
+				insights._validated(output, facts)
+		chat = Mock()
+		chat.side_effect = ["invalid", '{"summary":"last","focus":[1]}']
+		self.assertEqual(insights._rank(facts, chat)["focus"], [1])
+		self.assertEqual(chat.call_count, 2)
+
+
+class TestStudyProgress(HomeworkQuizFilesBase):
+	def test_grades_are_scoped_and_ungraded_does_not_count(self):
+		sub = self._sit_quiz_with_bundle()["submission"]
+		frappe.set_user(self.student.name)
+		first = progress.progress()["attempts"][0]
+		self.assertEqual((first.score, first.maximum, first.method), (2, 2, "pending"))
+		self.assertEqual({r["method"] for r in first.cells}, {"auto", "pending"})
+		self.assertNotIn("answer", json.dumps(first.cells))
+		for fn in (progress.progress, progress.homework_history, progress.sessions):
+			with self.assertRaises(frappe.PermissionError):
+				fn(member=self.outsider.name)
+		for fn in (progress.roster, catalog.library):
+			with self.assertRaises(frappe.PermissionError):
+				fn()
+		with self.assertRaises(frappe.PermissionError):
+			catalog.save_group("My group")
+		frappe.set_user(self.teacher.name)
+		self.assertEqual(progress.progress(self.student.name)["homework"]["issued"], 1)
+		self.assertIn(self.student.name, [r.name for r in progress.roster(search="Qz")["students"]])
+		doc = frappe.get_doc("LMS Quiz Submission", sub)
+		written = next(r for r in doc.result if r.question_type == "Open Ended")
+		save_submission_grades(sub, [{"name": written.name, "marks": 0, "graded": 1}])
+		finalize_submission_review(sub)
+		second = progress.progress(self.student.name)["attempts"][0]
+		self.assertEqual((second.score, second.maximum, second.method), (2, 7, "teacher"))
+		self.assertEqual(second.checked, 2)
+		self.assertEqual(progress.progress(self.student.name)["summary"]["focus"], [2])
+
+	def test_teacher_move_survives_repeat_and_unauthorized_writes(self):
+		frappe.set_user("Administrator")
+		q = self.quiz.name
+		key = catalog.save_group("Моя группа " + frappe.generate_hash(6))
+		extra = catalog.save_group("Вторая " + frappe.generate_hash(length=6))
+		catalog.regroup([q], [key, extra], 1, 21)
+		catalog.regroup([q], [key], 1, 21)
+		catalog.organize(self.quiz)
+		catalog.organize(self.quiz)
+		row = next(r for r in catalog.library()["quizzes"] if r.name == q)
+		self.assertEqual(row.groups, [key])
+		self.assertEqual(row.task_number, 21)
+		self.assertEqual(row.size, 2)
+		frappe.set_user(self.outsider.name)
+		with self.assertRaises(frappe.PermissionError):
+			catalog.regroup([q], [key], 1)
+
+	def test_direct_issue_and_idempotency(self):
+		frappe.set_user("Administrator")
+		q = self.quiz.name
+		key = catalog.save_group("Выдача " + frappe.generate_hash(6))
+		catalog.regroup([q], [key], 1)
+		args = dict(
+			quiz=q,
+			student=self.outsider.name,
+			due=frappe.utils.add_days(frappe.utils.today(), 3),
+			request_id=frappe.generate_hash(length=24),
+			note="реши",
+		)
+		assign = catalog.assign(**args)
+		self.assertTrue(assign["created"])
+		self.assertEqual(catalog.assign(**args)["name"], assign["name"])
+		args["request_id"] = frappe.generate_hash(length=24)
+		self.assertTrue(catalog.assign(**args)["already_active"])
+		frappe.set_user(self.outsider.name)
+		self.assertEqual(progress.homework_history()[0].name, assign["name"])
+		with self.assertRaises(frappe.PermissionError):
+			catalog.assign(**args)
+
+	def test_separate_schedule(self):
+		frappe.set_user(self.teacher.name)
+		args = dict(
+			member=self.student.name,
+			title="Химия",
+			lesson_date="2027-01-02",
+			starts_at="14:15",
+			weekdays=[1, 3],
+		)
+		name = progress.save_session(**args)
+		frappe.set_user(self.student.name)
+		self.assertEqual(progress.sessions()[0].name, name)
+		with self.assertRaises(frappe.PermissionError):
+			progress.save_session(**args)
+		frappe.set_user(self.teacher.name)
+		progress.remove_session(name, self.student.name)
+		self.assertEqual(progress.sessions(self.student.name), [])
+
+	def test_fragment_and_corrected_final_are_scoped_to_attempt(self):
+		from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import correct_grade, save_fragment
+		from lms.lms.quiz_submission_attachments import get_submission_attachments
+
+		sub = self._sit_quiz_with_bundle()["submission"]
+		frappe.set_user(self.teacher.name)
+		doc = frappe.get_doc("LMS Quiz Submission", sub)
+		written = next(r for r in doc.result if r.question_type == "Open Ended")
+		file = get_submission_attachments(sub)["rows"][0]["name"]
+		args = dict(
+			submission=sub,
+			row_name=written.name,
+			attachment=file,
+			box=[1, 500, 700, 400],
+			note="Есть неточность",
+		)
+		change = dict(submission=sub, row_name=written.name, points=4, previous=3, note="Учтён второй способ")
+		frappe.set_user(self.student.name)
+		with self.assertRaises(frappe.PermissionError):
+			save_fragment(**args)
+		with self.assertRaises(frappe.PermissionError):
+			correct_grade(**change)
+		frappe.set_user(self.teacher.name)
+		for bad in (
+			{"box": [0, 0, 500, 999999]},
+			{"box": [0, 0, 500, True]},
+			{"attachment": "elsewhere"},
+			{"row_name": "unknown"},
+		):
+			with self.assertRaises(frappe.ValidationError):
+				save_fragment(**{**args, **bad})
+		self.assertEqual(json.loads(save_fragment(**args)["solution_fragment"])["box"], args["box"])
+		save_submission_grades(sub, [{"name": written.name, "marks": 3, "graded": 1}])
+		with self.assertRaises(frappe.ValidationError):
+			correct_grade(**change)
+		finalize_submission_review(sub)
+		with self.assertRaises(frappe.ValidationError):
+			correct_grade(**{**change, "points": 6})
+		self.assertEqual(correct_grade(**change)["score"], 6)
+		with self.assertRaises(frappe.ValidationError):
+			correct_grade(**change)
+		frappe.set_user(self.student.name)
+		row = progress.progress()["attempts"][0]
+		self.assertEqual(row.score, 6)
+		self.assertEqual(row.cells[1]["note"], change["note"])
+		self.assertNotIn(file, json.dumps(row.cells))
+
+	def test_standalone_quiz_and_untrusted_result_properties(self):
+		from lms.lms.doctype.lms_quiz.lms_quiz import submit_quiz
+
+		frappe.set_user(self.teacher.name)
+		q = frappe.new_doc("LMS Quiz")
+		q.update({"title": "ОГЭ задание 7 " + frappe.generate_hash(length=8), "passing_percentage": 50})
+		q.append("questions", {"question": self.choice.name, "marks": 1})
+		q.save()
+		catalog.assign(
+			quiz=q.name,
+			student=self.student.name,
+			due=frappe.utils.add_days(frappe.utils.today(), 3),
+			request_id=frappe.generate_hash(length=24),
+		)
+		frappe.set_user(self.student.name)
+		res = submit_quiz(
+			q.name,
+			results=json.dumps(
+				[
+					{
+						"question_name": self.choice.name,
+						"answer": ["5"],
+						"marks": 999,
+						"teacher_override": 1,
+						"teacher_note": "fake",
+						"solution_fragment": "fake",
+						"quiz_position": 10,
+					}
+				]
+			),
+			question_pool=json.dumps([self.choice.name]),
+		)
+		r = progress.progress()["attempts"][0]
+		self.assertEqual(r.name, res["submission"])
+		self.assertEqual((r.score, r.maximum, r.method), (0, 1, "auto"))
+		self.assertEqual((r.cells[0]["n"], r.cells[0]["note"]), (1, ""))
+
+	def test_advice_only_sends_numeric_evidence_and_discards_invalid_plans(self):
+		sub = self._sit_quiz_with_bundle()["submission"]
+		frappe.set_user(self.teacher.name)
+		written = next(
+			r for r in frappe.get_doc("LMS Quiz Submission", sub).result if r.question_type == "Open Ended"
+		)
+		with patch("frappe.enqueue") as queue:
+			save_submission_grades(sub, [{"name": written.name, "marks": 1, "graded": 1}])
+		self.assertTrue(
+			any(
+				c.args and c.args[0] == "lms.lms.study_insights.refresh" and c.kwargs["enqueue_after_commit"]
+				for c in queue.call_args_list
+			)
+		)
+		opts = {"api_key": "test", "url": "https://example.invalid", "model": "stub"}
+		with (
+			patch("requests.post") as post,
+			patch.object(frappe.db, "rollback"),
+			patch.object(frappe.db, "commit"),
+		):
+			reply = post.return_value.json
+			reply.return_value = {"choices": [{"message": {"content": '{"focus":[1],"summary":"overall"}'}}]}
+			insights._refresh_group(self.student.name, "", opts)
+			self.assertEqual(post.call_count, 2)
+			self.assertFalse(progress.progress(self.student.name)["summary"]["assisted"])
+			sent = post.call_args.kwargs["json"]["messages"][1]["content"]
+			self.assertEqual(json.loads(sent), [[[1, 2, 2], [2, 1, 5]]])
+			reply.return_value = {"choices": [{"message": {"content": '{"focus":[2],"summary":"last"}'}}]}
+			insights._refresh_group(self.student.name, "", opts)
+			self.assertTrue(progress.progress(self.student.name)["summary"]["assisted"])
+			insights._refresh_group(self.student.name, "", opts)
+			self.assertEqual(post.call_count, 3)
+		save_submission_grades(sub, [{"name": written.name, "marks": 5, "graded": 1}])
+		updated = progress.progress(self.student.name)["summary"]
+		self.assertFalse(updated["assisted"])
+		self.assertEqual(updated["focus"], [])

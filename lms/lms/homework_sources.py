@@ -80,6 +80,29 @@ def can_source_from(course: str) -> bool:
 	return bool(can_modify_course(course))
 
 
+def can_source_item(item: dict) -> bool:
+	if item["course"]:
+		return can_source_from(item["course"])
+	if item.get("source_type") != "Quiz" or not item.get("quiz"):
+		return False
+	return _standalone_quiz_author(item["quiz"])
+
+
+def _standalone_quiz_author(name: str) -> bool:
+	# A lesson or batch link must never turn into a way around its access checks.
+	row = frappe.db.get_value("LMS Quiz", name, ["owner", "lesson", "course"], as_dict=True)
+	if not row or row.lesson or row.course or _course_of_placed("LMS Quiz", name):
+		return False
+	if frappe.db.exists("LMS Assessment", {"assessment_type": "LMS Quiz", "assessment_name": name}):
+		return False
+	roles = frappe.get_roles()
+	return (
+		is_site_administrator()
+		or "Moderator" in roles
+		or ("Course Creator" in roles and row.owner == frappe.session.user)
+	)
+
+
 def get_course_source_tree(course: str) -> dict:
 	"""One course's structure for the material picker, on task #28's real tree.
 
@@ -354,7 +377,7 @@ def canonicalize_selection(selection: list[dict]) -> list[dict]:
 		# B01: canonicalizing a material the session teacher cannot source from
 		# would hand them a foreign course's title and path -- the access check
 		# belongs to the resolution itself, not only to the later issue step.
-		if not can_source_from(item["course"]):
+		if not can_source_item(item):
 			frappe.throw(
 				_("You cannot pick materials from the course {0}.").format(
 					frappe.bold(item["course"])
@@ -405,7 +428,7 @@ def _canonical_item(source_type: str, name: str) -> dict:
 		if not row:
 			frappe.throw(_("Quiz {0} no longer exists.").format(frappe.bold(name)))
 		course = row.course or _course_of_placed("LMS Quiz", name)
-		if not course:
+		if not course and not _standalone_quiz_author(name):
 			frappe.throw(_("Quiz {0} is not reachable from any course.").format(frappe.bold(row.title)))
 		return {
 			"source_type": source_type,
@@ -850,7 +873,7 @@ def _narrow_grant_mode(assessment_type: str, name: str, student: str) -> bool:
 		assessment_type, name
 	)
 	if not course:
-		return False
+		return assessment_type == "LMS Quiz" and _standalone_quiz_author(name)
 	return can_source_from(course) and not get_membership(course, student)
 
 

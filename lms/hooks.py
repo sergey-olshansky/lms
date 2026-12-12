@@ -194,7 +194,11 @@ doc_events = {
 	# own children, and Document.update_child_table db_updates every submitted row by
 	# name with no ownership check. A save of the thief's own quiz naming a foreign row
 	# is checked for `write` on the destination only, and reaches the child gate never.
-	"LMS Quiz": {"validate": CHILD_ROW_MOVE_GATE},
+	"LMS Quiz": {
+		"validate": CHILD_ROW_MOVE_GATE,
+		"on_update": "lms.lms.quiz_catalog.organize",
+		"on_trash": "lms.lms.quiz_catalog.remove_placements",
+	},
 	"LMS Programming Exercise": {"validate": CHILD_ROW_MOVE_GATE},
 	"LMS Assignment": {"validate": CHILD_ROW_MOVE_GATE},
 	# Task #35: every saved quiz submission (first attempt or a re-graded open
@@ -203,9 +207,10 @@ doc_events = {
 	# half rides after_delete: on_trash fires before the row leaves the database,
 	# so the recalculation would still see the passing proof it must lose.
 	"LMS Quiz Submission": {
-		"on_update": "lms.lms.homework_service.on_quiz_submission_update",
-		"after_delete": "lms.lms.homework_service.on_quiz_submission_delete",
+		"on_update": ["lms.lms.homework_service.on_quiz_submission_update", "lms.lms.study_insights.on_review"],
+		"after_delete": ["lms.lms.homework_service.on_quiz_submission_delete", "lms.lms.study_insights.on_review"],
 	},
+	"LMS Homework Assignment": {"on_update": "lms.lms.study_insights.on_review"},
 	# Task #41: every Course Folder write from any writer -- a Desk edit of its
 	# images table, a rename -- and the folder's own deletion bring the homework
 	# cards carrying it back in step (denominator, statuses, counters,

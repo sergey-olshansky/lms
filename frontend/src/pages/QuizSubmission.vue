@@ -148,8 +148,13 @@
 						v-if="hasOpenQuestions"
 						:submission="props.submission"
 						can-archive
+						@state="files = $event.rows || []"
 						class="mb-4"
 					/>
+					<AnswerFragment v-if="hasOpenQuestions && !isOwnSubmission" :key="props.submission" :submission="props.submission" :files="files" :rows="openRows" />
+					<p v-if="!hasOpenQuestions" class="mb-3 text-sm text-ink-gray-7">
+						{{ overrideCount ? 'Проверено учителем' : 'Проверено автоматически' }}
+					</p>
 					<!-- #1904-A: the bundle is one set of files for the whole test;
 					     the teacher matches it to the written-solution tasks and
 					     records each task's marks below. -->
@@ -611,6 +616,7 @@ import PageBody from '@/components/Layouts/pages/PageBody.vue'
 import HeaderButton from '@/components/HeaderButton.vue'
 import ShortcutTooltip from '@/components/ShortcutTooltip.vue'
 import QuizAttemptReport from '@/components/Assessment/QuizAttemptReport.vue'
+import AnswerFragment from '@/components/Study/AnswerFragment.vue'
 import QuizFileAttachments from '@/components/Assessment/QuizFileAttachments.vue'
 import {
 	useKeyboardShortcuts,
@@ -818,6 +824,7 @@ const attemptHistory = createResource({
 // The review state resolves the way the server's report renderer does: the
 // stored status first, an honest derivation from the rows for attempts sat
 // before the field existed. Null when the attempt never awaited a teacher.
+const files = ref([])
 const reviewStatus = computed(() => submissionReviewStatus(submissionDetails.doc))
 
 const finishing = ref(false)

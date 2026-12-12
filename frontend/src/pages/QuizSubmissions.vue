@@ -47,9 +47,6 @@
 				{{ (row as { score_out_of: number }).score_out_of }}
 			</span>
 			<span v-else-if="column.key === 'percentage'">{{ value }}%</span>
-			<!-- Card #47: the two-part attempt's review state. Empty for
-			     attempts that never awaited a teacher (plain auto-checked
-			     quizzes keep their row exactly as before). -->
 			<span
 				v-else-if="column.key === 'review_status' && (value === 'pending_review' || row.reviewed_on)"
 				class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
@@ -76,7 +73,7 @@
 			>
 				{{ value }}
 			</div>
-			<span v-else-if="column.key === 'review_status'">—</span>
+			<span v-else-if="column.key === 'review_status'" class="text-ink-blue-6">Проверено автоматически</span>
 			<div v-else>{{ value }}</div>
 		</template>
 
