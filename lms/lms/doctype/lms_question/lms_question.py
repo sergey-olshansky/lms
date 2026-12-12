@@ -18,6 +18,9 @@ QUESTION_POSSIBILITY_FIELDS = [f"possibility_{i}" for i in range(1, 11)]
 
 
 class LMSQuestion(AuthoredDocument, Document):
+	def on_trash(self):
+		frappe.db.delete("LMS Quiz Reference", {"question": self.name})
+
 	def validate(self):
 		validate_correct_answers(self)
 		update_question_title(self)

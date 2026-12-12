@@ -87,6 +87,7 @@ class TestRound5GradingAndFinality(B, IntegrationTestCase):
 		pending = self.student_submission()
 		# Exercise the stored snapshots of both objective question types.
 		for doc, kind in [(first, "Choices"), (second, "User Input")]:
+			doc.db_set("review_status", "final")
 			for row in doc.result:
 				row.db_set("question_type", kind)
 		def grade(doc, points):
@@ -187,7 +188,17 @@ class TestRound5GradingAndFinality(B, IntegrationTestCase):
 		first = self.student_submission()
 		frappe.set_user(self.teacher.name)
 		row = first.result[0]
-		save_submission_grades(submission=first.name, grades=[{"name": row.name, "marks": 5, "graded": 1}])
+		from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import finalize_submission_review
+		from lms.lms.doctype.lms_quiz.lms_quiz import get_quiz_credited_questions
+
+		save_submission_grades(submission=first.name, grades=[
+			{"name": row.name, "marks": 5, "graded": 1},
+			{"name": first.result[1].name, "marks": 0, "graded": 1},
+		])
+		frappe.set_user(self.student.name)
+		self.assertNotIn(row.question_name, get_quiz_credited_questions(self.quiz.name))
+		frappe.set_user(self.teacher.name)
+		finalize_submission_review(first.name)
 
 		frappe.set_user(self.student.name)
 		submit_quiz(

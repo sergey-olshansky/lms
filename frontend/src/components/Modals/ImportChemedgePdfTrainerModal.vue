@@ -1,14 +1,26 @@
 <template>
 	<Dialog
 		v-model:open="show"
-		title="Import PDF Trainer"
+		:title="
+			isProcessing
+				? __('Processing PDF')
+				: showSummary
+					? __('Import results')
+					: __('Import PDF Trainer')
+		"
 		size="lg"
 		:actions="dialogActions"
 	>
 		<div v-if="showSummary" class="space-y-4 text-base">
 			<div class="space-y-1">
-				<p>PDF processing complete.</p>
-				<p class="text-ink-gray-6">{{ completedCount }} imported.</p>
+				<p>{{ __('Imported files') }} · {{ completedCount }} / {{ files.length }}</p>
+				<p v-if="completedCount" class="text-ink-gray-6">
+					{{
+						__(
+							'AI may supply missing answers. Check the questions and answers before publishing.',
+						)
+					}}
+				</p>
 			</div>
 			<div class="max-h-64 space-y-2 overflow-y-auto">
 				<div
@@ -25,52 +37,67 @@
 						size="sm"
 						@click="openQuiz(file.result)"
 					>
-						Open
+						{{ __('Open') }}
 					</Button>
-					<p v-if="file.result?.warning" role="alert" class="w-full rounded bg-surface-amber-1 p-2 text-sm text-ink-amber-7">
+					<p
+						v-if="file.result?.warning"
+						role="alert"
+						class="w-full rounded bg-surface-amber-1 p-2 text-sm text-ink-amber-7"
+					>
 						{{ file.result.warning }}
 					</p>
 					<p v-if="file.error" class="w-full text-xs text-ink-red-5">
 						{{ file.error }}
 					</p>
-					<Button v-if="file.status === 'error'" variant="outline" :disabled="isProcessing" @click="retryImport(file)">
+					<Button
+						v-if="file.status === 'error'"
+						variant="outline"
+						:disabled="isProcessing"
+						@click="retryImport(file)"
+					>
 						{{ __('Retry import') }}
 					</Button>
 				</div>
 			</div>
 		</div>
-		<div v-else class="space-y-4 text-base">
-			<p class="text-ink-gray-6">
-				Upload Chemedge PDFs or trainers with bracketed task numbers and an answer
-				section at the end, including Stepenin OGE/EGE PDFs. The imported quizzes
-				will have two attempts, an 85% passing score, and one mark per question.
-			</p>
-			<Checkbox
-				label="Show correct answers"
-				:model-value="showAnswers"
-				:disabled="isProcessing"
-				@update:model-value="(checked) => (showAnswers = !!checked)"
-			/>
-			<div class="rounded bg-surface-blue-1 p-3 text-sm text-ink-gray-7">
-				{{ __('Every PDF is reviewed by AI for complete questions and the presence of answers. If needed, Z.AI plans the required pages and extracts each task separately. Answer correctness is not checked. If AI is unavailable, recognised PDFs are imported by the standard parser with a warning.') }}
+		<div v-else-if="isProcessing" class="space-y-3 text-sm" role="status">
+			<div class="flex items-center gap-2">
+				<span class="lucide-file-text size-5 shrink-0 text-ink-gray-6" />
+				<span class="min-w-0 flex-1 truncate text-base" :title="activeFile?.file_name">
+					{{ activeFile?.file_name }}
+				</span>
+				<span v-if="files.length > 1" class="text-ink-gray-6">
+					{{ __('File') }} {{ processedCount + 1 }} / {{ files.length }}
+				</span>
 			</div>
-			<div class="space-y-1">
-				<label class="text-xs text-ink-gray-6" for="ai-instruction">
-					{{ __('Extra instruction for AI (optional)') }}
-				</label>
-				<textarea
-					id="ai-instruction"
-					v-model="aiInstruction"
-					maxlength="1000"
-					rows="3"
-					:disabled="isProcessing"
-					class="w-full rounded border border-outline-gray-2 px-3 py-2 text-sm"
-					:placeholder="__('For example: preserve answer choices and chemical notation')"
-				/>
-				<p class="text-end text-xs text-ink-gray-5">{{ aiInstruction.length }}/1000</p>
+			<div class="flex items-center justify-between gap-2 text-ink-gray-6">
+				<span class="break-words">{{
+					cancelling ? __('Cancelling…') : progressText || __('Processing…')
+				}}</span>
+				<span v-if="stage.total" class="shrink-0 tabular-nums"
+					>{{ stage.done }} / {{ stage.total }}</span
+				>
 			</div>
 			<div
-				class="rounded border border-dashed border-outline-gray-3 p-4 text-center"
+				role="progressbar"
+				:aria-label="__('Processing PDF')"
+				:aria-valuenow="stage.total ? stage.done : undefined"
+				:aria-valuemax="stage.total || undefined"
+				class="h-1.5 overflow-hidden rounded-full bg-surface-gray-2"
+			>
+				<div
+					class="h-full rounded-full bg-current text-ink-green-3"
+					:class="{ 'pending-progress': !stage.total }"
+					:style="
+						stage.total ? { width: (100 * stage.done) / stage.total + '%' } : undefined
+					"
+				/>
+			</div>
+		</div>
+		<div v-else class="space-y-4 text-sm">
+			<div
+				class="rounded-6 border border-dashed border-outline-gray-3 px-3 text-center"
+				:class="files.length ? 'py-3' : 'py-6'"
 				@dragover.prevent
 				@drop.prevent="onDrop"
 			>
@@ -91,89 +118,119 @@
 					multiple="multiple"
 					@change="onDirectorySelection"
 				/>
+				<p v-if="!files.length" class="mb-3 text-base text-ink-gray-7">
+					{{ __('Drop PDFs here or choose files') }}
+				</p>
 				<div class="flex flex-wrap justify-center gap-2">
-					<Button :loading="uploading" @click="openFileSelector">
-						{{ uploading ? `Uploading ${uploadProgress}%` : 'Add PDFs' }}
-					</Button>
 					<Button
-						variant="outline"
-						:disabled="uploading"
-						@click="openDirectorySelector"
+						:variant="files.length ? 'subtle' : 'solid'"
+						:loading="uploading"
+						@click="openFileSelector"
 					>
-						Select PDF folder
+						{{ uploading ? __('Uploading') + ' ' + uploadProgress + '%' : __('Add PDFs') }}
+					</Button>
+					<Button variant="outline" :disabled="uploading" @click="openDirectorySelector">
+						{{ __('Select folder') }}
 					</Button>
 				</div>
-				<p class="mt-2 text-sm text-ink-gray-6">
-					Add files in multiple selections, or select a folder to add PDFs from
-					it and its nested folders.
-				</p>
 			</div>
-			<div v-if="files.length" class="space-y-2">
-				<div
-					v-for="file in files"
-					:key="file.id"
-					class="flex flex-wrap items-center gap-2 rounded border p-2"
-				>
-					<span class="lucide-file-text size-5 text-ink-gray-6" />
-					<span class="min-w-0 flex-1 truncate">{{ file.file_name }}</span>
-					<span class="text-xs text-ink-gray-6">{{
-						statusLabel(file.status)
-					}}</span>
-					<Button
-						variant="ghost"
-						theme="red"
-						:disabled="isProcessing"
-						@click="removeFile(file.id)"
+			<p v-if="uploadError" role="alert" class="text-ink-red-5">{{ uploadError }}</p>
+			<ul v-if="files.length" class="max-h-64 divide-y overflow-y-auto">
+				<li v-for="file in files" :key="file.id" class="py-2">
+					<div class="flex items-center gap-2">
+						<span class="lucide-file-text size-4 shrink-0 text-ink-gray-6" />
+						<span class="min-w-0 flex-1 truncate text-base" :title="file.file_name">{{
+							file.file_name
+						}}</span>
+						<Button variant="ghost" size="sm" @click="removeFile(file.id)">
+							{{ __('Remove') }}
+						</Button>
+					</div>
+					<details class="ms-6 text-ink-gray-6">
+						<summary class="cursor-pointer py-1">
+							{{
+								file.first_task_number === '' && file.last_task_number === ''
+									? __('All tasks')
+									: __('Task numbers') +
+										' ' +
+										(file.first_task_number || '…') +
+										'–' +
+										(file.last_task_number || '…')
+							}}
+						</summary>
+						<div class="flex flex-wrap gap-3 py-2">
+							<label class="flex items-center gap-2">
+								{{ __('First task') }}
+								<input
+									:id="`first-task-${file.id}`"
+									v-model="file.first_task_number"
+									type="number"
+									min="1"
+									max="9999"
+									step="1"
+									class="w-20 rounded border border-outline-gray-2 px-2 py-1"
+								/>
+							</label>
+							<label class="flex items-center gap-2">
+								{{ __('Last task') }}
+								<input
+									:id="`last-task-${file.id}`"
+									v-model="file.last_task_number"
+									type="number"
+									min="1"
+									max="9999"
+									step="1"
+									class="w-20 rounded border border-outline-gray-2 px-2 py-1"
+								/>
+							</label>
+						</div>
+						<p class="text-xs">{{ __('Leave both fields empty to import all tasks.') }}</p>
+					</details>
+					<p
+						v-if="file.error && validateTaskRange(file)"
+						role="alert"
+						class="mt-1 text-ink-red-5"
 					>
-						Remove
-					</Button>
-					<div class="flex w-full flex-wrap items-center gap-2">
-						<label
-							class="text-xs text-ink-gray-6"
-							:for="`first-task-${file.id}`"
-						>
-							First task №
-						</label>
-						<input
-							:id="`first-task-${file.id}`"
-							v-model="file.first_task_number"
-							type="number"
-							min="1"
-							max="9999"
-							step="1"
-							:disabled="isProcessing"
-							class="w-24 rounded border border-outline-gray-2 px-2 py-1 text-sm"
+						{{ validateTaskRange(file) }}
+					</p>
+				</li>
+			</ul>
+			<details class="border-t pt-3">
+				<summary class="cursor-pointer text-ink-gray-7">
+					{{ __('Import settings') }}
+					<span v-if="showAnswers || aiInstruction" class="text-ink-gray-6">
+						· {{ __('Custom') }}</span
+					>
+				</summary>
+				<div class="mt-3 space-y-3">
+					<p class="text-ink-gray-6">
+						{{ __('2 attempts · 85% to pass · 1 point per question') }}
+					</p>
+					<Checkbox
+						:label="__('Show correct answers')"
+						:model-value="showAnswers"
+						@update:model-value="(checked) => (showAnswers = !!checked)"
+					/>
+					<div class="space-y-1">
+						<label for="ai-instruction">{{
+							__('Extra instruction for AI (optional)')
+						}}</label>
+						<textarea
+							id="ai-instruction"
+							v-model="aiInstruction"
+							maxlength="1000"
+							rows="2"
+							class="w-full rounded border border-outline-gray-2 px-3 py-2"
+							:placeholder="
+								__('For example: preserve answer choices and chemical notation')
+							"
 						/>
-						<label
-							class="text-xs text-ink-gray-6"
-							:for="`last-task-${file.id}`"
-						>
-							Last task №
-						</label>
-						<input
-							:id="`last-task-${file.id}`"
-							v-model="file.last_task_number"
-							type="number"
-							min="1"
-							max="9999"
-							step="1"
-							:disabled="isProcessing"
-							class="w-24 rounded border border-outline-gray-2 px-2 py-1 text-sm"
-						/>
-						<span class="text-xs text-ink-gray-5">
-							Empty = import the full PDF
-						</span>
+						<p v-if="aiInstruction" class="text-end text-xs text-ink-gray-5">
+							{{ aiInstruction.length }}/1000
+						</p>
 					</div>
 				</div>
-			</div>
-			<p v-if="uploadError" class="text-sm text-ink-red-5">{{ uploadError }}</p>
-			<div
-				v-if="isProcessing"
-				class="rounded bg-surface-gray-2 p-3 text-sm text-ink-gray-6"
-			>
-				Processing {{ processedCount }} of {{ files.length }}…
-				<p v-if="progressText" class="mt-1">{{ progressText }}</p>
-			</div>
+			</details>
 		</div>
 	</Dialog>
 </template>
@@ -193,7 +250,7 @@ import type { SessionUser } from '@/types'
 
 type UploadedFile = { name: string; file_name: string }
 type ImportResult = { quiz: string; title: string; question_count: number; used_ai?: boolean; warning?: string }
-type ImportJobStatus = { status: 'queued' | 'processing' | 'cancelling' | 'cancelled' | 'done' | 'error'; message?: string; result?: ImportResult; error?: string }
+type ImportJobStatus = { completed?: number; total?: number; status: 'queued' | 'processing' | 'cancelling' | 'cancelled' | 'done' | 'error'; message?: string; result?: ImportResult; error?: string }
 type ImportStatus = 'uploaded' | 'processing' | 'success' | 'error' | 'cancelled'
 type ImportFile = UploadedFile & {
 	id: number
@@ -214,6 +271,7 @@ const files = ref<ImportFile[]>([])
 const uploadError = ref('')
 const isProcessing = ref(false)
 const progressText = ref('')
+const stage = ref({done: 0, total: 0})
 const showAnswers = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 const directoryInput = ref<HTMLInputElement | null>(null)
@@ -267,27 +325,26 @@ async function refreshImportSession() {
 	;(window as Window & { csrf_token: string }).csrf_token = session.csrf_token
 }
 
-const importActions = computed(() => [
+const importActions = computed(() => files.value.length ? [
 	{
-		label: 'Import all',
+		label: __('Import all'),
 		variant: 'solid',
-		disabled: !files.value.length || isProcessing.value,
-		loading: isProcessing.value,
+		disabled: uploading.value,
 		onClick: importPdfs,
 	},
-])
+] : [])
 
 const dialogActions = computed(() => isProcessing.value ? [
-	{ label: cancelling.value ? 'Cancelling…' : 'Cancel import', variant: 'outline', disabled: cancelling.value, onClick: cancelCurrentImport },
+	{ label: cancelling.value ? __('Cancelling…') : __('Cancel import'), variant: 'outline', disabled: cancelling.value, onClick: cancelCurrentImport },
 ] : showSummary.value ? successActions.value : importActions.value)
 
 const successActions = computed(() => [
 	{
-		label: 'Close',
+		label: __('Close'),
 		onClick: closeAndReset,
 	},
 	{
-		label: 'Import more PDFs',
+		label: __('Import more PDFs'),
 		variant: 'solid',
 		onClick: resetImports,
 	},
@@ -307,6 +364,13 @@ const showSummary = computed(
 const completedCount = computed(
 	() => files.value.filter((file) => file.status === 'success').length
 )
+const activeFile = computed(() =>
+	files.value.find((file) => file.status === 'processing')
+)
+watch(activeFile, () => {
+	progressText.value = ''
+	stage.value = { done: 0, total: 0 }
+})
 const processedCount = computed(
 	() =>
 		files.value.filter(
@@ -355,6 +419,7 @@ async function onDrop(event: DragEvent) {
 }
 
 async function uploadSelectedFiles(fileList: FileList | null) {
+	if (uploading.value || isProcessing.value) return
 	const selectedFiles = Array.from(fileList || [])
 	const filesWithinDepthLimit = selectedFiles.filter(
 		(file) => relativeFolderDepth(file) <= 3
@@ -429,7 +494,13 @@ function onUploadFailure(error: { messages?: string[]; message?: string }) {
 }
 
 async function importPdfs() {
-	if (isProcessing.value) return
+	if (isProcessing.value || uploading.value) return
+	const invalid = files.value.find((file) => file.status === 'uploaded' && validateTaskRange(file))
+	if (invalid) {
+		invalid.error = validateTaskRange(invalid)
+		toast.error(`${invalid.file_name}: ${invalid.error}`)
+		return
+	}
 	isProcessing.value = true
 	cancelRequested.value = false
 	cancelling.value = false
@@ -437,13 +508,6 @@ async function importPdfs() {
 	for (const file of files.value) {
 		if (cancelRequested.value) break
 		if (file.status !== 'uploaded') continue
-		const rangeError = validateTaskRange(file)
-		if (rangeError) {
-			file.status = 'error'
-			file.error = rangeError
-			toast.error(`${file.file_name}: ${rangeError}`)
-			continue
-		}
 		file.status = 'processing'
 		try {
 			await refreshImportSession()
@@ -466,7 +530,7 @@ async function importPdfs() {
 			if (detached) return
 			if (cancelRequested.value || getErrorMessage(error, '').includes('cancelled')) {
 				file.status = 'cancelled'
-				file.error = 'Import cancelled'
+				file.error = ''
 			} else {
 				file.status = 'error'
 				file.error = getErrorMessage(error, 'PDF import failed')
@@ -513,7 +577,7 @@ async function cancelCurrentImport() {
 		try { await cancelJob.submit({ job_id: active.job_id }) }
 		catch (error) { toast.error(getErrorMessage(error, 'Could not cancel import')); cancelRequested.value = false; cancelling.value = false; return }
 	} else {
-		files.value.filter((file) => file.status === 'uploaded').forEach((file) => { file.status = 'cancelled'; file.error = 'Import cancelled' })
+		files.value.filter((file) => file.status === 'uploaded').forEach((file) => { file.status = 'cancelled'; file.error = '' })
 	}
 }
 
@@ -532,7 +596,8 @@ async function waitForImport(jobId: string): Promise<ImportResult> {
 			continue
 		}
 		if (detached) throw new Error('Import monitoring paused')
-		progressText.value = state.message || ''
+		progressText.value = state.message ? __(state.message) : ''
+		stage.value = { done: state.completed || 0, total: state.total || 0 }
 		if (state.status === 'done' && state.result) return state.result
 		if (state.status === 'error') throw new Error(state.error || 'AI review failed')
 		if (state.status === 'cancelled') throw new Error('Import cancelled')
@@ -552,12 +617,12 @@ function validateTaskRange(file: ImportFile) {
 	const last = String(file.last_task_number ?? '').trim()
 	if (!first && !last) return ''
 	if (!first || !last) {
-		return 'Fill in both the first and the last task number, or leave both empty'
+		return __('Fill in both the first and the last task number, or leave both empty')
 	}
 	const firstNumber = Number(first)
 	const lastNumber = Number(last)
 	if (!Number.isInteger(firstNumber) || !Number.isInteger(lastNumber)) {
-		return 'Task numbers must be whole numbers'
+		return __('Task numbers must be whole numbers')
 	}
 	if (
 		firstNumber < 1 ||
@@ -565,10 +630,10 @@ function validateTaskRange(file: ImportFile) {
 		firstNumber > 9999 ||
 		lastNumber > 9999
 	) {
-		return 'Task numbers must be between 1 and 9999'
+		return __('Task numbers must be between 1 and 9999')
 	}
 	if (firstNumber > lastNumber) {
-		return 'The first task number must not be greater than the last task number'
+		return __('The first task number must not be greater than the last task number')
 	}
 	return ''
 }
@@ -591,11 +656,11 @@ function openQuiz(result: ImportResult) {
 
 function statusLabel(status: ImportStatus) {
 	return {
-		uploaded: 'Ready',
-		processing: 'Processing…',
-		success: 'Done',
-		error: 'Error',
-		cancelled: 'Cancelled',
+		uploaded: __('Ready'),
+		processing: __('Processing…'),
+		success: __('Done'),
+		error: __('Error'),
+		cancelled: __('Cancelled'),
 	}[status]
 }
 
@@ -619,3 +684,21 @@ function getErrorMessage(error: unknown, fallback: string) {
 	return value?.messages?.[0] || value?.message || fallback
 }
 </script>
+
+<style scoped>
+.pending-progress {
+	width: 35%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.pending-progress {
+		animation: scan 1.4s ease-in-out infinite alternate;
+	}
+}
+
+@keyframes scan {
+	to {
+		transform: translateX(185%);
+	}
+}
+</style>

@@ -502,22 +502,35 @@ def quiz_awaiting_grading(member: str, quiz: str) -> bool:
 
 
 def _submission_awaiting_grading(submission_name: str) -> bool:
-	"""One submission: does any answered open-ended question still lack a
-	recorded verdict?
+	"""One submission: does its written-solution part still lack a verdict?
 
-	The signal is the explicit ``graded`` flag on the row (C01), not the marks
-	value and not ``modified_by``. ``marks`` is an Int field whose serialization
-	stores a missing value as 0, so an untouched answer and a final zero are
-	numerically identical in the database; the flag is what the grading page
-	writes when a verdict -- any verdict: full, partial, or a deliberate 0 -- is
-	entered, and what the controller lets only a permitted grader set. A
-	1-second autosave that graded one answer of two leaves the other unflagged
-	and the submission awaiting. Attempts recorded before the flag existed read
-	as unjudged until a grader re-opens and finalizes them: no fact of manual
-	grading is ever invented for them."""
-	from lms.lms.quiz_history import pending_grades
+	The authoritative signal is the attempt-level ``review_status`` (card #47):
+	any attempt with an open question is ``pending_review`` from the moment it
+	is sat until ``finalize_submission_review`` freezes it — with or without
+	typed text, because since owner clarification #1902 the open part is
+	answered by the submission's file bundle, whose rows carry empty answers.
+	Attempts old enough to predate the column derive the state honestly from
+	their rows: an open answer that carries content and no recorded verdict
+	still awaits one.
 
-	return bool(pending_grades([submission_name]))
+	The per-row signal stays the explicit ``graded`` flag (C01), not the marks
+	value: ``marks`` is an Int field whose serialization stores a missing value
+	as 0, so an untouched answer and a final zero are numerically identical in
+	the database. """
+	status = frappe.db.get_value("LMS Quiz Submission", submission_name, "review_status")
+	if status in ("pending_review", "final"):
+		return status == "pending_review"
+	rows = frappe.get_all(
+		"LMS Quiz Result",
+		filters={"parent": submission_name, "parenttype": "LMS Quiz Submission"},
+		fields=["question_type", "answer", "graded"],
+	)
+	return any(
+		row.question_type == "Open Ended"
+		and (row.answer or "").strip()
+		and not row.graded
+		for row in rows
+	)
 
 
 # --- Student events (spec 6.1, 6.3, 7) ------------------------------------------

@@ -47,8 +47,10 @@ one streamed zip of the assignment's solution attachments, entry-named
 
 from __future__ import annotations
 
+import io
 import mimetypes
 import os
+import re
 import shutil
 import tempfile
 import zipfile
@@ -180,6 +182,9 @@ def list_attachments(assignment: str) -> dict:
 		"quota": state["quota"],
 		"remaining": state["remaining"],
 		"can_upload": doc.student == frappe.session.user and _student_editable(doc),
+		# #1904-B: the file bundles of the assignment's written-solution quizzes
+		# ride as their OWN section, never mixed into the common solution rows.
+		"quiz_files": _quiz_bundle_sections(doc),
 	}
 
 
@@ -660,3 +665,137 @@ def _verify_bytes(extension: str, content: bytes) -> None:
 			frappe.throw(_("The file content does not match an RTF document."))
 		return
 	# .txt/.csv: the text contract -- accepted as text, no container to check.
+
+
+# --- Written-solution quiz bundles in the homework context (#1904-B) ------------
+
+
+def _required_quizzes(assignment: str) -> list[str]:
+	"""A single handwritten bundle can also cover a purely objective quiz."""
+	names = frappe.get_all(
+		"LMS Homework Requirement",
+		filters={"parent": assignment, "parenttype": "LMS Homework Assignment", "requirement_type": "Pass Quiz"},
+		pluck="quiz",
+	)
+	return list(dict.fromkeys(q for q in names if q))
+
+
+def _quiz_bundle_sections(doc) -> list[dict]:
+	"""Every submitted bundle keeps its attempt number, even after a retake."""
+	from lms.lms.quiz_history import history
+
+	sections = []
+	for quiz, attempts in history(doc.student, _required_quizzes(doc.name)).items():
+		for attempt in attempts:
+			if doc.assigned_at and attempt.creation < doc.assigned_at:
+				continue
+			rows = frappe.get_all(
+				"LMS Quiz Submission Attachment",
+				filters={"submission": attempt.name, "member": doc.student, "quiz": quiz},
+				fields=["name", "file_name", "file_size", "uploaded_at"],
+				order_by="creation asc",
+			)
+			if not rows:
+				continue
+			sections.append({
+				"quiz": quiz, "quiz_title": attempt.quiz_title or quiz,
+				"submission": attempt.name, "attempt_number": attempt.attempt_number,
+				"ai_manual": attempt.ai_manual, "ai_pending": attempt.ai_pending, "rows": rows,
+			})
+	return sections
+
+
+@frappe.whitelist()
+def download_quiz_bundle_file(assignment: str, attachment: str) -> None:
+	"""One quiz-bundle file through the homework's own viewer authority.
+
+	The quiz files belong to the quiz submission, whose file permission knows
+	the submission's member and the QUIZ's reviewers -- the homework's teacher
+	need not be either. This endpoint closes that gap narrowly: the caller
+	must be the assignment's student or teacher, and the file must be part of
+	the student's own bundle on a quiz this very assignment requires.
+	"""
+	doc = _assignment_for_student(assignment)
+	row = frappe.db.get_value(
+		"LMS Quiz Submission Attachment",
+		attachment,
+		["name", "submission", "member", "file", "file_name"],
+		as_dict=True,
+	)
+	if not row or row.member != doc.student:
+		frappe.throw(_("You are not authorized to download this file."), frappe.PermissionError)
+	attempt = frappe.db.get_value("LMS Quiz Submission", row.submission, ["quiz", "member", "creation"], as_dict=True) if row.submission else None
+	if (not attempt or attempt.member != doc.student or attempt.quiz not in _required_quizzes(assignment)
+		or (doc.assigned_at and attempt.creation < doc.assigned_at)):
+		frappe.throw(_("You are not authorized to download this file."), frappe.PermissionError)
+
+	file_doc = frappe.get_doc("File", row.file)
+	content = file_doc.get_content()
+	if isinstance(content, str):
+		content = content.encode("utf-8", "surrogateescape")
+	frappe.local.response["filename"] = get_safe_file_name(
+		row.file_name or file_doc.file_name or "file"
+	)
+	frappe.local.response["filecontent"] = content
+	frappe.local.response["type"] = "download"
+
+
+@frappe.whitelist()
+def download_assignment_archive(assignment: str) -> None:
+	"""The teacher's one-click export of the WHOLE work (#1904-B): the common
+	solution files plus every required quiz's bundle, each quiz in its own
+	folder so the test's files never blend into the homework's own files.
+	Teacher-only: the student keeps per-file links for both sections."""
+	doc = _assignment_for_student(assignment)
+	if not _teacher_of(doc):
+		frappe.throw(
+			_("You are not authorized to download this archive."), frappe.PermissionError
+		)
+
+	def _read(file_name: str) -> bytes | None:
+		try:
+			file_doc = frappe.get_doc("File", file_name)
+			content = file_doc.get_content()
+			return content.encode("utf-8", "surrogateescape") if isinstance(content, str) else content
+		except Exception:
+			frappe.log_error(
+				title=f"Could not read homework archive file {file_name} for {assignment}"
+			)
+			return None
+
+	buffer = io.BytesIO()
+	seen: set[str] = set()
+
+	def _write(folder: str, file_name: str, content: bytes) -> None:
+		name = f"{folder}/{get_safe_file_name(file_name or 'file')}"
+		index = 2
+		base = name
+		while name in seen:
+			root, ext = os.path.splitext(base)
+			name = f"{root}-{index}{ext}"
+			index += 1
+		seen.add(name)
+		archive.writestr(name, content)
+
+	with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
+		for row in _quota_state(assignment)["rows"]:
+			content = _read(row.file) if row.file else None
+			if content is None:
+				continue
+			_write("solution", row.file_name, content)
+		for section in _quiz_bundle_sections(doc):
+			folder = f"quiz-{re.sub(r'[^A-Za-z0-9._-]+', '-', section['quiz_title']).strip('-') or section['quiz']}"
+			folder += f"/attempt-{section['attempt_number']}"
+			for row in section["rows"]:
+				attachment = frappe.db.get_value(
+					"LMS Quiz Submission Attachment", row["name"], "file"
+				)
+				content = _read(attachment) if attachment else None
+				if content is None:
+					continue
+				_write(folder, row["file_name"], content)
+
+	safe = re.sub(r"[^A-Za-z0-9._-]+", "-", str(assignment)).strip("-") or "assignment"
+	frappe.local.response["filename"] = f"homework-files-{safe}.zip"
+	frappe.local.response["filecontent"] = buffer.getvalue()
+	frappe.local.response["type"] = "download"

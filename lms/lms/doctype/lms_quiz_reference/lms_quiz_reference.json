@@ -1,0 +1,50 @@
+{
+ "doctype": "DocType",
+ "name": "LMS Quiz Reference",
+ "autoname": "field:question",
+ "module": "LMS",
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "question",
+   "fieldtype": "Data",
+   "label": "Question",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "source_number",
+   "fieldtype": "Int",
+   "label": "Source Number"
+  },
+  {
+   "fieldname": "source_image",
+   "fieldtype": "Data",
+   "label": "Source Image"
+  },
+  {
+   "fieldname": "reference",
+   "fieldtype": "Long Text",
+   "label": "Reference"
+  },
+  {
+   "fieldname": "unordered",
+   "fieldtype": "Check",
+   "label": "Unordered"
+  }
+ ],
+ "field_order": [
+  "question",
+  "source_number",
+  "source_image",
+  "reference",
+  "unordered"
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "modified": "2026-12-13 12:00:00.000000"
+}

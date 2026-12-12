@@ -31,7 +31,9 @@
 					:class="{ 'best-result': a.best }"
 				>
 					{{ __('Attempt {0}').format(String(a.attempt_number)) }} ·
-					{{ a.pending ? __('Awaiting grading') : a.percentage + '%' }}
+					{{ a.pending ? a.score + ' / ' + a.score_out_of : a.percentage + '%' }}
+					<b v-if="a.ai_manual" class="block text-ink-orange-6">Сдано · обязательна проверка учителем</b>
+					<span v-else-if="a.pending" class="block">{{ a.ai_pending ? 'Проверяет ИИ' : __('Awaiting grading') }}</span>
 					<b v-if="a.best" class="block text-xs">{{ __('Best attempt') }}</b>
 				</router-link>
 				<span

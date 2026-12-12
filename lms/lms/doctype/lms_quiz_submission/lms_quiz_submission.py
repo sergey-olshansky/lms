@@ -15,7 +15,11 @@ class LMSQuizSubmission(Document):
 		self.validate_if_max_attempts_exceeded()
 		self.sanitize_result_html()
 		self.validate_marks()
-		self.validate_grading_flags()
+		if not self.flags.get("server_grading"):
+			self.validate_grading_flags()
+		self.set_review_status()
+		states = {row.ai_status for row in self.result if row.ai_status}
+		self.ai_state = "manual" if "manual" in states else "pending" if "pending" in states else "done" if states else ""
 		# Historical summary-only attempts have no answer rows to recompute.
 		if self.result:
 			self.set_percentage()
@@ -46,6 +50,13 @@ class LMSQuizSubmission(Document):
 		server_carried = self.flags.get("carried_graded_questions") or frozenset()
 		requested_manual_verdict = False
 		for row in self.result:
+			if row.ai_status in ("manual", "pending"):
+				if grader_save and cint(row.graded):
+					requested_manual_verdict = True
+					row.ai_status = "reviewed"
+				else:
+					row.graded = 0
+				continue
 			if row.question_type != "Open Ended":
 				row.graded = 1
 				continue
@@ -55,14 +66,64 @@ class LMSQuizSubmission(Document):
 				row.graded = 1 if row.question_name in server_carried else 0
 			elif cint(row.graded):
 				requested_manual_verdict = True
-		if requested_manual_verdict and not _may_grade_submission(self.quiz):
+		if requested_manual_verdict and not _may_grade_submission(self.quiz, self.name):
 			frappe.throw(
 				_("You are not authorized to grade this submission."),
 				frappe.PermissionError,
 			)
 
+	def set_review_status(self):
+		"""Block progress until every deferred question has a confirmed grade.
+
+		The worker can finish a fully checked attempt. Any uncertain answer
+		keeps it preliminary until a teacher explicitly completes the review.
+		"""
+		if not self.is_new() and self.review_status == "final":
+			return
+		if self.is_new() or not self.review_status:
+			self.review_status = (
+				"pending_review"
+				if any(row.ai_status in ("pending", "manual") or (row.question_type == "Open Ended" and not row.graded) for row in self.result)
+				else "final"
+			)
+
 	def on_update(self):
-		self.notify_member()
+		if self.review_status != "pending_review" and not self.has_value_changed("reviewed_on"):
+			self.notify_member()
+		self.save_lesson_progress_after_grading()
+
+	def save_lesson_progress_after_grading(self):
+		"""Card #47: a two-part attempt can only clear the passing threshold after
+		the teacher's marks land, so a grading save must retry the lesson write
+		the submit path already made. Skipped for the member's own create (the
+		submit path just made the same call on the same numbers) and for saves
+		that changed no score. The helper re-checks the threshold, the course and
+		the locked lesson itself."""
+		if self.is_new() or self.review_status == "pending_review":
+			return
+		if not any(self.has_value_changed(field) for field in ("reviewed_on", "score", "review_status")):
+			return
+		if not self.quiz:
+			return
+		from lms.lms.doctype.lms_quiz.lms_quiz import save_progress_after_quiz
+
+		quiz_details = frappe.db.get_value(
+			"LMS Quiz",
+			self.quiz,
+			["name", "title", "total_marks", "passing_percentage", "lesson", "course"],
+			as_dict=True,
+		)
+		if not quiz_details:
+			return
+		if not quiz_details.lesson or not self.member:
+			return
+		actor = frappe.session.user
+		try:
+			# Course progress is scoped to the current session, even on a teacher save.
+			frappe.session.user = self.member
+			save_progress_after_quiz(quiz_details, self.percentage or 0)
+		finally:
+			frappe.session.user = actor
 
 	def validate_if_max_attempts_exceeded(self):
 		# Attempt limits price NEW submissions (D01b): grading an already saved
@@ -125,23 +186,56 @@ class LMSQuizSubmission(Document):
 
 			make_notification_logs(notification, [self.member])
 
+	def notify_member_review_finalized(self):
+		"""Card #47: the learner's explicit "your teacher has checked this" signal.
+
+		Fires once, from finalize_submission_review -- unlike the score-change
+		note above, which fires on every grading keystroke batch that moved the
+		score -- so "the review is finished" never reads as just another mark
+		update. The final figures are quoted from the doc the controller just
+		recomputed."""
+		notification = frappe._dict(
+			{
+				"subject": _("Your teacher has finished reviewing the quiz {0}").format(
+					frappe.bold(self.quiz_title)
+				),
+				"email_content": _(
+					"The review of your submission for the quiz {0} is complete. Your final score is {1} out of {2} ({3}%)."
+				).format(
+					frappe.bold(self.quiz_title),
+					frappe.bold(self.score),
+					self.score_out_of,
+					self.percentage,
+				),
+				"document_type": self.doctype,
+				"document_name": self.name,
+				"for_user": self.member,
+				"from_user": frappe.session.user,
+				"type": "Alert",
+				"link": "",
+			}
+		)
+		make_notification_logs(notification, [self.member])
+
 
 class MaximumAttemptsExceededError(frappe.DuplicateEntryError):
 	pass
 
 
-def _may_grade_submission(quiz: str) -> bool:
+def _may_grade_submission(quiz: str, submission=None) -> bool:
 	"""Whether the session user may record manual verdicts on this quiz's
 	submissions -- the quiz review right, reused from the quiz doctype so the
 	grading flag can never be self-awarded or forged by an outsider."""
 	from lms.lms.doctype.lms_quiz.lms_quiz import _can_review_submission
 
-	return _can_review_submission(quiz)
+	from lms.lms.permissions import homework_reviewer
+
+	return _can_review_submission(quiz) or homework_reviewer(submission)
 
 
 @frappe.whitelist()
 def save_submission_grades(submission: str, grades: list | None = None) -> dict:
-	"""The narrow grading action the review page uses (task #35, D01).
+	"""The narrow grading action the review page uses (task #35, D01; card #47).
 
 	Plain Course Creators hold no write on this doctype -- the standard
 	``frappe.client.set_value`` transport of ``createDocumentResource.save``
@@ -163,10 +257,13 @@ def save_submission_grades(submission: str, grades: list | None = None) -> dict:
 		frappe.throw(
 			_("You are not authorized to grade this submission."), frappe.PermissionError
 		)
-	if not _may_grade_submission(doc.quiz):
+	if not _may_grade_submission(doc.quiz, doc.name):
 		frappe.throw(
 			_("You are not authorized to grade this submission."), frappe.PermissionError
 		)
+
+	if doc.review_status == "final" and (doc.reviewed_on or (any(r.question_type == "Open Ended" for r in doc.result) and not any(r.ai_status for r in doc.result))):
+		frappe.throw(_("This review is already final."), frappe.ValidationError)
 
 	rows_by_name = {row.name: row for row in doc.result}
 	allowed_fields = {"marks", "graded"}
@@ -176,7 +273,7 @@ def save_submission_grades(submission: str, grades: list | None = None) -> dict:
 		row = rows_by_name.get(grade.get("name"))
 		if row is None:
 			frappe.throw(_("This submission does not have the question being graded."), frappe.ValidationError)
-		if not (row.answer or "").strip():
+		if not row.ai_status and row.question_type != "Open Ended" and not (row.answer or "").strip():
 			frappe.throw(_("Cannot grade an unanswered question."))
 		unknown = set(grade) - allowed_fields - {"name"}
 		if unknown:
@@ -187,6 +284,8 @@ def save_submission_grades(submission: str, grades: list | None = None) -> dict:
 				frappe.ValidationError,
 			)
 		marks = grade.get("marks")
+		if marks in ("", None) and not cint(grade.get("graded", 1)):
+			marks = 0
 		if isinstance(marks, str) and len(marks) <= 10 and marks.isascii() and marks.isdigit():
 			marks = int(marks)
 		if type(marks) is not int or not 0 <= marks <= cint(row.marks_out_of):
@@ -197,8 +296,65 @@ def save_submission_grades(submission: str, grades: list | None = None) -> dict:
 				marks = 0
 		else:
 			row.graded = 1
+			row.teacher_override = 1
+			row.is_correct = int(marks == cint(row.marks_out_of))
+		if row.ai_status:
+			row.ai_status = "reviewed" if row.graded else "manual"
+			row.teacher_override = 1
 			row.is_correct = int(marks == cint(row.marks_out_of))
 		row.marks = marks
 
+	if doc.review_status == "final" and any(r.ai_status for r in doc.result) and not all(r.graded for r in doc.result):
+		doc.review_status = "pending_review"
 	doc.save(ignore_permissions=True)
 	return {"saved": True, "score": doc.score, "percentage": doc.percentage}
+
+
+@frappe.whitelist()
+def finalize_submission_review(submission: str) -> dict:
+	"""Finish the teacher's second pass (card #47): the attempt becomes ``final``.
+
+	Only a reviewer of THIS quiz (never the member who sat it) may finish the
+	review. Every open-answer row must already carry an explicit verdict -- a
+	recorded 0 included -- because a finalized attempt promises the learner that
+	nothing is still waiting for a human. Objective rows are not required to be
+	touched: the owner's rule is that untouched automation keeps its preliminary
+	marks. Idempotent for an already-final attempt. The score/percentage the
+	controller recomputes on save already include the open part's marks in both
+	numerator and denominator, which is the aggregation the owner chose.
+	"""
+	if not isinstance(submission, str) or not submission:
+		frappe.throw(_("Invalid quiz submission."), frappe.ValidationError)
+
+	doc = frappe.get_doc("LMS Quiz Submission", submission, for_update=True)
+	if frappe.session.user in (None, "Guest") or frappe.session.user == doc.member:
+		frappe.throw(
+			_("You are not authorized to review this submission."), frappe.PermissionError
+		)
+	if not _may_grade_submission(doc.quiz, doc.name):
+		frappe.throw(
+			_("You are not authorized to review this submission."), frappe.PermissionError
+		)
+
+	if doc.review_status == "final":
+		return {"finalized": True, "review_status": "final"}
+
+	ungraded = [
+		row.idx
+		for row in doc.result
+		if (row.question_type == "Open Ended" or row.ai_status) and not cint(row.graded)
+	]
+	if ungraded:
+		frappe.throw(
+			_("Grade every written-solution question before finishing the review (question numbers: {0}). A recorded zero is allowed.").format(
+				frappe.bold(", ".join(str(idx) for idx in ungraded))
+			),
+			frappe.ValidationError,
+		)
+
+	doc.review_status = "final"
+	doc.reviewed_by = frappe.session.user
+	doc.reviewed_on = frappe.utils.now_datetime()
+	doc.save(ignore_permissions=True)
+	doc.notify_member_review_finalized()
+	return {"finalized": True, "review_status": "final"}

@@ -298,6 +298,9 @@ const MANIFEST: Record<string, Privacy[]> = {
 	'components/Courses/CourseThumbnailField.vue': ['public', 'public'],
 	// Deliberately not readable by other users.
 	'components/Assignment.vue': ['private', 'private', 'private'],
+	// Card #47: a quiz submission's solution files — private by design, exactly
+	// like the homework solutions they are patterned on.
+	'components/Assessment/QuizFileAttachments.vue': ['private'],
 	'components/Modals/JobApplicationModal.vue': ['private'],
 	'pages/Forms/ChapterForm.vue': ['private'],
 	'components/Notes/Notes.vue': ['private'],
@@ -314,7 +317,9 @@ const MANIFEST: Record<string, Privacy[]> = {
 	'components/ContactUsEmail.vue': ['undeclared'],
 	'components/DiscussionReplies.vue': ['undeclared', 'undeclared'],
 	'components/Modals/DiscussionModal.vue': ['undeclared'],
-	'components/Quiz.vue': ['undeclared'],
+	// #1902 removed Quiz.vue's free-text RichTextEditor entirely (a written-
+	// solution task answers with the submission's file bundle now), so the
+	// file no longer hosts any uploader tag.
 	'components/Quiz/QuestionEditor.vue': ['undeclared'],
 	// SettingsFields draws its upload field ahead of its richtext field in
 	// document order, but openingTags groups matches by tag marker first, and

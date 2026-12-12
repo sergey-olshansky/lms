@@ -188,6 +188,13 @@ class TestRasterAnswerValidation(unittest.TestCase):
 		_reject_unprinted_answer(self.result(), 14)
 		_reject_unprinted_answer({"tasks": [{**self.result()["tasks"][0], "answer": "24"}]}, 15)
 
+	def test_full_page_ocr_does_not_override_or_block_cropped_key(self):
+		result = self.result()
+		result["tasks"][0].update(answer="42", options=["42", "0042"], correct_options=[1])
+		_reject_unprinted_answer(result, 14, digitized=True)
+		_, tasks = _validate_ai_tasks(result, Path("trainer.pdf"), self.candidate(), allow_empty_answer=True)
+		self.assertEqual((tasks[0]["answer"], tasks[0]["options"], tasks[0]["correct_options"]), ("", [], []))
+
 
 class TestRasterAnswerArtifacts(unittest.TestCase):
 	def test_answer_image_html_is_sanitized(self):

@@ -709,6 +709,7 @@ def get_quiz_progress(lesson):
 				"quiz": quiz,
 				"member": frappe.session.user,
 				"percentage": [">=", passing_percentage],
+				"review_status": ["!=", "pending_review"],
 			},
 		):
 			return False

@@ -32,6 +32,13 @@
 				align="end"
 				:placeholder="__('Filter by Course')"
 			/>
+			<Button
+				:variant="filters.review_status ? 'solid' : 'outline'"
+				:aria-pressed="!!filters.review_status"
+				@click="filters.review_status = filters.review_status ? '' : 'pending_review'"
+			>
+				{{ __('Awaiting teacher review') }}
+			</Button>
 		</template>
 
 		<template #cell="{ column, row, value }">
@@ -40,12 +47,36 @@
 				{{ (row as { score_out_of: number }).score_out_of }}
 			</span>
 			<span v-else-if="column.key === 'percentage'">{{ value }}%</span>
+			<!-- Card #47: the two-part attempt's review state. Empty for
+			     attempts that never awaited a teacher (plain auto-checked
+			     quizzes keep their row exactly as before). -->
+			<span
+				v-else-if="column.key === 'review_status' && (value === 'pending_review' || row.reviewed_on || row.ai_state)"
+				class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+				:class="
+					value === 'final'
+						? 'bg-surface-green-6 text-ink-green-1'
+						: 'bg-surface-amber-1 text-ink-amber-6'
+				"
+			>
+				<span
+					class="me-1 size-3"
+					:class="value === 'final' ? 'lucide-check-check' : 'lucide-clock'"
+					aria-hidden="true"
+				/>
+				{{
+					row.ai_state === 'manual' ? 'Сдано · проверить вручную' : row.ai_state === 'pending' ? 'Проверяет ИИ' : value === 'final'
+						? (row.reviewed_on ? __('Checked by teacher') : 'Проверено')
+						: __('Awaiting teacher review')
+				}}
+			</span>
 			<div
 				v-else-if="column.key === 'creation'"
 				class="text-sm text-ink-gray-5"
 			>
 				{{ value }}
 			</div>
+			<span v-else-if="column.key === 'review_status'">—</span>
 			<div v-else>{{ value }}</div>
 		</template>
 
@@ -92,6 +123,7 @@ const filterFields: Array<keyof QuizSubmissionFilters> = [
 	'quiz',
 	'member',
 	'course',
+	'review_status',
 ]
 const filters = ref<QuizSubmissionFilters>({ quiz: '', member: '', course: '' })
 
@@ -130,6 +162,9 @@ const submissions = createListResource<LMSQuizSubmission>({
 		'score',
 		'score_out_of',
 		'percentage',
+		'review_status',
+		'reviewed_on',
+		'ai_state',
 		'course',
 		'creation',
 	],
@@ -226,6 +261,13 @@ const columns = computed<ListColumn[]>(() => [
 		width: 0.5,
 		align: 'center',
 		icon: 'lucide-percent',
+	},
+	{
+		label: __('Review'),
+		key: 'review_status',
+		width: 1,
+		align: 'center',
+		icon: 'lucide-clipboard-check',
 	},
 	{
 		label: __('Submitted On'),

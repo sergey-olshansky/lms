@@ -1,4 +1,42 @@
-import type { QuizAttemptRowStatus, QuizQuestionType } from '@/types/quiz'
+import type {
+	QuizAttemptRowStatus,
+	QuizQuestionType,
+	QuizReviewStatus,
+	QuizResultRow,
+} from '@/types/quiz'
+
+// Card #47: the attempt's place in the two-pass review, resolved the way the
+// server's report renderer resolves it. A stored status wins; attempts sat
+// before the field existed derive it honestly from their rows (an open
+// answer without a recorded verdict still awaits one); an attempt with no
+// open-answer question never awaited anyone, so it has no chip to show.
+export const submissionReviewStatus = (
+	doc: { review_status?: string | null; result?: QuizResultRow[] } | null | undefined
+): QuizReviewStatus | null => {
+	if (!doc) return null
+	const rows = doc.result || []
+	const openRows = rows.filter((row) => row.question_type == 'Open Ended' || row.ai_status)
+	if (!openRows.length) return null
+	if (doc.review_status === 'pending_review' || doc.review_status === 'final') {
+		return doc.review_status
+	}
+	return openRows.every((row) => row.graded) ? 'final' : 'pending_review'
+}
+
+// The chip label carries the state in words, so the colour is never the only
+// cue — the same wording the PDF/email header line uses (#33/#34).
+export const reviewStatusLabel = (status: QuizReviewStatus): string =>
+	status === 'final'
+		? __('Checked by teacher')
+		: __('Awaiting teacher review')
+
+// The one-line banner under the chip on the learner's result screen: the
+// preliminary figure is explicitly preliminary, and the teacher's pass is
+// what makes it final.
+export const reviewStatusBanner = (status: QuizReviewStatus): string =>
+	status === 'final'
+		? __('Your teacher has checked this submission. The result is final.')
+		: __('Preliminary result — the written-solution part awaits your teacher\u2019s review.')
 
 // The quiz card's header line, shared by the learner card and the lesson
 // editor's preview so the two always agree.
@@ -10,7 +48,7 @@ export const formatQuizSubtitle = (
 	if (types.length && types.every((type) => type == 'Choices')) {
 		parts.push(__('Multiple choice'))
 	} else if (types.length && types.every((type) => type != 'Choices')) {
-		parts.push(__('Open ended'))
+		parts.push(__('Written solution'))
 	}
 	const count = types.length
 	parts.push(`${count} ${count == 1 ? __('question') : __('questions')}`)
@@ -35,21 +73,21 @@ export const attemptsAllowedLabel = (maxAttempts: number): string =>
 // The verdict of one graded row of a submission's result table, as the
 // post-submit attempt summary shows it (#27). The order matters:
 //
-// - An open-ended answer that actually carries content has no verdict until an
-// instructor grades it, so it must read as pending review, never as
-// incorrect, even though the server stores `is_correct = 0` at submit time.
+// - An open-ended task is answered by the submission's file bundle (#1902),
+// so its row may carry an empty answer and still await the teacher —
+// without a recorded verdict it reads as pending review, never as skipped.
 // - A RECORDED verdict (`graded`, task #35 D03) is final whatever the marks:
 // full marks read correct, a deliberate zero or partial grade read incorrect
 // — a finished judgement is never "awaiting review".
 // - A pre-flag record already sitting at full marks is the "credited" reading
 // once a full-mark answer is carried into a retake (#32): the marks speak.
-// - An empty answer is a skipped question whatever its type — the server
-// normalises skipped answers to "", and a blank open-ended answer has nothing
-// to review, so "pending" would promise a review of nothing.
+// - An empty answer on any other type is a skipped question — the server
+// normalises skipped answers to "".
 // - Only then does the stored binary verdict decide correct vs incorrect.
 //
 // The answer is the learner's own response; nothing here can see the key.
 export const attemptRowStatus = (row: {
+	ai_status?: string
 	question_type?: QuizQuestionType | string | null
 	answer?: string | null
 	is_correct?: 0 | 1 | boolean | null
@@ -58,7 +96,7 @@ export const attemptRowStatus = (row: {
 	graded?: 0 | 1 | boolean | null
 }): QuizAttemptRowStatus => {
 	const answered = !!(row.answer ?? '').trim()
-	if (row.question_type == 'Open Ended' && answered) {
+	if (row.question_type == 'Open Ended' || row.ai_status) {
 		const marks = row.marks ?? 0
 		const marksOutOf = row.marks_out_of ?? 0
 		if (row.graded) {

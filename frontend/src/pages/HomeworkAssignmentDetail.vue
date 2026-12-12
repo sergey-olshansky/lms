@@ -417,7 +417,7 @@
 										{{ __('Open') }}
 									</router-link>
 									<router-link
-										v-if="row.quiz && (!detail.data.viewer_can_teach || row.review_submission)"
+										v-if="row.quiz && (!detail.data.viewer_can_teach || (row.review_submission && !row.reviews?.length))"
 										:to="attemptRoute(row)"
 										class="shrink-0 text-xs text-ink-gray-5 underline"
 										:data-testid="`attempt-${row.quiz}`"
@@ -425,6 +425,11 @@
 										{{ attemptLinkLabel(row) }}
 									</router-link>
 								</div>
+								<HomeworkQuizReviews
+									v-if="detail.data.viewer_can_teach && row.reviews?.length"
+									:reviews="row.reviews"
+									:assignment="props.assignmentID"
+								/>
 
 									<!-- Task #41 (Sergey #1521): the folder group expands to one
 							sub-row per CURRENT image; opening the gallery lightbox on
@@ -531,13 +536,18 @@
 												{{ quiz.state_label }}
 											</span>
 											<router-link
-												v-if="quiz.quiz && (!detail.data.viewer_can_teach || quiz.review_submission)"
+												v-if="quiz.quiz && (!detail.data.viewer_can_teach || (quiz.review_submission && !quiz.reviews?.length))"
 												:to="attemptRoute(quiz)"
 												class="shrink-0 text-[10px] text-ink-gray-5 underline"
 												:data-testid="`attempt-${quiz.quiz}`"
 											>
 												{{ attemptLinkLabel(quiz) }}
 											</router-link>
+											<HomeworkQuizReviews
+												v-if="detail.data.viewer_can_teach && quiz.reviews?.length"
+												:reviews="quiz.reviews"
+												:assignment="props.assignmentID"
+											/>
 										</div>
 									</div>
 								</div>
@@ -701,6 +711,7 @@ import {
 	toast,
 } from 'frappe-ui'
 import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
+import HomeworkQuizReviews from '@/components/HomeworkQuizReviews.vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
 import { usePageMeta } from 'frappe-ui'
@@ -834,7 +845,7 @@ onMounted(async () => {
 const quizzesOf = (lessonRow) =>
 	(detail.data?.requirements || []).filter(
 		(row) =>
-			row.requirement_type === 'Pass Quiz' && row.lesson === lessonRow.lesson
+			lessonRow.lesson && row.requirement_type === 'Pass Quiz' && row.lesson === lessonRow.lesson
 	)
 
 const expandedQuizLessons = ref(new Set())
@@ -931,6 +942,13 @@ const rowKey = (row) =>
 		.filter(Boolean)
 		.join(':')
 
+watch(() => detail.data?.requirements, (rows) => {
+	if (!detail.data?.viewer_can_teach || !rows) return
+	expandedQuizLessons.value = new Set(rows.filter(row =>
+		quizzesOf(row).some(quiz => quiz.reviews?.some(review => review.pending))
+	).map(rowKey))
+}, { immediate: true })
+
 // R18: a detail left open goes stale while the other side works; a controlled
 // refetch on visibility/focus keeps it current, with listeners cleaned up.
 const refetchIfVisible = () => {
@@ -1015,6 +1033,7 @@ const attemptRoute = (row) => {
 		return {
 			name: 'QuizSubmission',
 			params: { submission: row.review_submission },
+			query: { hw: props.assignmentID },
 		}
 	}
 	return {

@@ -1125,7 +1125,35 @@ def get_homework_assignment(name: str) -> dict:
 			if blocked:
 				formatted["blocked_reason"] = blocked
 	_stamped_quiz_attempt_states(doc, payload["requirements"])
+	if payload["viewer_can_teach"] and not doc.cancelled and doc.student != frappe.session.user:
+		_attach_quiz_reviews(doc, payload["requirements"])
 	return payload
+
+
+def _attach_quiz_reviews(doc, rows):
+	"""Show all waiting attempts, even if a different attempt earned credit."""
+	from lms.lms.quiz_ai.grading import display_state
+
+	quizzes = {row["quiz"] for row in rows if row["quiz"] and row["status"] != "Unavailable"}
+	if not quizzes:
+		return
+	history = {}
+	for attempt in frappe.get_all(
+		"LMS Quiz Submission",
+		filters={"member": doc.student, "quiz": ("in", list(quizzes)), "creation": (">=", doc.assigned_at)},
+		fields=["name", "quiz", "review_status", "score", "score_out_of", "ai_state", "creation"],
+		order_by="creation asc, name asc",
+	):
+		attempts = history.setdefault(attempt.quiz, [])
+		attempts.append({
+			"submission": attempt.name, "number": len(attempts) + 1,
+			"pending": attempt.review_status == "pending_review", "ai_state": display_state(attempt),
+			"score": attempt.score, "maximum": attempt.score_out_of,
+		})
+	for row in rows:
+		attempts = history.get(row["quiz"], [])
+		row["reviews"] = [a for a in reversed(attempts) if a["pending"] or a is attempts[-1]
+			or a["submission"] == row["proof_name"]]
 
 
 def _student_cannot_view_course_reason(course: str, student: str) -> str | None:
@@ -1565,6 +1593,9 @@ def get_homework_overview(
 		)
 		by_assignment: dict[str, list[str]] = {row.name: [] for row in rows}
 		cancelled_by_name = {row.name: bool(row.cancelled) for row in rows}
+		waiting = {r.parent for r in requirements if r.status == "Awaiting Grading" and r.quiz}
+		for row in rows:
+			row["awaiting_quiz_review"] = row.name in waiting and not row.cancelled_flag
 		for requirement in requirements:
 			formatted = format_requirement(
 				requirement, frozen=cancelled_by_name.get(requirement.parent, False)

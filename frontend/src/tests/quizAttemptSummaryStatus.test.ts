@@ -154,17 +154,20 @@ describe('attemptRowStatus', () => {
 		).toBe('correct')
 	})
 
-	it('marks a blank open-ended question skipped — nothing to review', () => {
+	it('marks a blank open-ended task pending — the answer is the file bundle (#1902)', () => {
+		// The free-text field is gone: an open row with an empty answer is a
+		// written-solution task answered by the submission's file bundle, so
+		// it still awaits the teacher — never read as skipped.
 		expect(
 			attemptRowStatus({
 				question_type: 'Open Ended',
 				answer: '',
 				is_correct: 0,
 			})
-		).toBe('skipped')
+		).toBe('pending')
 		expect(
 			attemptRowStatus({ question_type: 'Open Ended', answer: ' ', is_correct: 0 })
-		).toBe('skipped')
+		).toBe('pending')
 	})
 })
 

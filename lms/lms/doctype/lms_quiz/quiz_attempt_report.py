@@ -41,21 +41,23 @@ def attempt_row_status(row) -> str:
 
 	Same order of questions as the frontend's ``attemptRowStatus``:
 
-	- An open-ended answer that carries content and no recorded verdict has no
-	  verdict yet — read as pending review, never as incorrect.
+	- An open-ended task is answered by the submission's file bundle (owner
+	  clarification #1902), so its row may carry an empty answer and still be
+	  awaiting the teacher: without a recorded verdict it reads as pending
+	  review, never as incorrect and never as skipped.
 	- A RECORDED verdict (``graded``, task #35 D03) is final whatever the
 	  marks: full marks read correct, a deliberate zero or a partial grade read
 	  incorrect — a finished judgement is never "awaiting review".
 	- A pre-flag record already sitting at full marks is the "credited" reading
 	  (#32): no manual grade is invented for it, the marks themselves speak.
-	- An empty answer is a skipped question whatever its type.
+	- An empty answer on any other type is a skipped question.
 	- Only then does the stored binary verdict decide correct vs incorrect.
 	"""
 	from frappe.utils import cint
 
 	answer = row.get("answer") if hasattr(row, "get") else None
 	answered = bool((answer or "").strip())
-	if row.get("question_type") == "Open Ended" and answered:
+	if row.get("question_type") == "Open Ended" or row.get("ai_status"):
 		marks_out_of = cint(row.get("marks_out_of"))
 		if cint(row.get("graded")):
 			return "correct" if cint(row.get("marks")) >= marks_out_of else "incorrect"
@@ -149,6 +151,33 @@ def _inline_private_images(html: str) -> str:
 	)
 
 
+def _effective_review_status(doc) -> str | None:
+	"""Card #47: the attempt's place in the two-pass review, or None when
+	nothing about the attempt ever awaits a human (no open-answer question).
+
+	Submissions created after #47 carry the stored ``review_status``; older
+	rows derive it honestly from their rows -- an open answer without a
+	recorded verdict still awaits one, all-graded reads finished -- so reports
+	and emails never show a chip a legacy attempt did not earn."""
+	from frappe.utils import cint
+
+	rows = list(doc.result or [])
+	if not any(row.get("question_type") == "Open Ended" or row.get("ai_status") for row in rows):
+		return None
+	if doc.review_status in ("pending_review", "final"):
+		return doc.review_status
+	open_rows = [row for row in rows if row.get("question_type") == "Open Ended"]
+	all_graded = all(cint(row.get("graded")) for row in open_rows)
+	return "final" if all_graded else "pending_review"
+
+
+def review_status_label(status: str) -> str:
+	"""The one wording every surface (report HTML, PDF, email) shares (#47)."""
+	if status == "final":
+		return _("Checked by teacher")
+	return _("Preliminary result — awaiting teacher review")
+
+
 def render_attempt_report_html(doc, correct_answers: dict[str, list[str]] | None = None) -> str:
 	"""The attempt report as one standalone HTML document.
 
@@ -217,6 +246,21 @@ def render_attempt_report_html(doc, correct_answers: dict[str, list[str]] | None
 	]
 	if cint(doc.violation_count):
 		meta += ["&middot;", _("Violations"), str(doc.violation_count)]
+
+	# Card #47: the two-part attempt's review state rides the header of every
+	# report surface (#27 modal reads the same field, #33 PDF, #34 email), so a
+	# learner can never mistake the preliminary auto score for the final one
+	# nor miss that the teacher has finished checking.
+	status = _effective_review_status(doc)
+	if status:
+		label = review_status_label(status)
+		if getattr(doc, "ai_state", "") == "pending":
+			label = "Проверяет ИИ"
+		elif getattr(doc, "ai_state", "") == "manual":
+			label = "Работа сдана. Учитель должен завершить проверку."
+		elif getattr(doc, "ai_state", "") == "done" and not getattr(doc, "reviewed_on", None):
+			label = "Проверено" if status == "final" else "Ожидает подтверждения учителя"
+		meta += ["&middot;", _("Status"), label]
 
 	if skipped:
 		parts.append(
@@ -288,13 +332,13 @@ def download_attempt_report_pdf(submission: str) -> None:
 	The same renderer the completion email (#34) attaches; staff review rights
 	(``_can_review_submission``) gate both the document and its answer keys.
 	"""
-	from lms.lms.doctype.lms_quiz.lms_quiz import _can_review_submission
+	from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import _may_grade_submission
 
 	if not isinstance(submission, str) or not submission:
 		frappe.throw(_("Invalid quiz submission."), frappe.ValidationError)
 
 	doc = frappe.get_doc("LMS Quiz Submission", submission)
-	if not _can_review_submission(doc.quiz):
+	if not _may_grade_submission(doc.quiz, doc.name):
 		frappe.throw(
 			_("You are not authorized to view this attempt report."), frappe.PermissionError
 		)
@@ -419,12 +463,22 @@ def send_attempt_report_email(submission_name: str) -> None:
 	subject = _("New attempt report: {0} — {1}").format(doc.quiz_title, doc.member_name)
 	# The SPA page the teacher grades on, absolute so it survives any mail client.
 	link = get_url() + get_lms_route(f"quiz-submission/{doc.name}")
+	# Card #47: a two-part attempt's automatic score is preliminary by design;
+	# the email says so in words, so the teacher reading only the mail knows the
+	# open part still needs their second pass.
+	status_sentence = ""
+	review_status = _effective_review_status(doc)
+	if review_status == "pending_review":
+		status_sentence = (
+			f"<p><em>{_('The result is preliminary: the written-solution part awaits your review.')}</em></p>"
+		)
 	content = (
 		f"<p>{_('A quiz attempt has been submitted.')}</p>"
 		f"<p>{_('Quiz')}: {frappe.bold(doc.quiz_title)}<br>"
 		f"{_('Member')}: {frappe.bold(doc.member_name)}<br>"
 		f"{_('Score')}: {doc.score} / {doc.score_out_of} ({doc.percentage}%)</p>"
-		f"<p><a href='{link}'>{_('Open the attempt report')}</a></p>"
+		+ status_sentence
+		+ f"<p><a href='{link}'>{_('Open the attempt report')}</a></p>"
 	)
 	try:
 		frappe.sendmail(

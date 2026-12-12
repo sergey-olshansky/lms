@@ -14,6 +14,7 @@ from frappe.tests import IntegrationTestCase
 
 from lms.lms import homework_api, homework_service, homework_sources
 from lms.lms.doctype.lms_quiz.lms_quiz import submit_quiz
+from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import finalize_submission_review
 from lms.lms.test_helpers import BaseTestUtils
 
 QUIZ_BLOCK = '{{"blocks": [{{"type": "quiz", "data": {{"quiz": "{0}"}}}}]}}'
@@ -661,6 +662,8 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 		# DocPerms grant no submission write to plain teachers on this stack;
 		# the controller remains the authority on who may record a verdict (C01).
 		submission_doc.save(ignore_permissions=True)
+		self.assertTrue(homework_service._submission_awaiting_grading(submission_doc.name))
+		finalize_submission_review(submission_doc.name)
 
 		doc = frappe.get_doc("LMS Homework Assignment", name)
 		row = next(row for row in doc.requirements if row.requirement_type == "Pass Quiz")
@@ -760,6 +763,8 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 		# DocPerms grant no submission write to plain teachers on this stack;
 		# the controller remains the authority on who may record a verdict.
 		submission_doc.save(ignore_permissions=True)
+		self.assertTrue(homework_service._submission_awaiting_grading(submission_doc.name))
+		finalize_submission_review(submission_doc.name)
 
 		doc = frappe.get_doc("LMS Homework Assignment", name)
 		open_row = next(row for row in doc.requirements if row.quiz == open_quiz.name)
@@ -1220,6 +1225,8 @@ class TestHomeworkRound2(BaseTestUtils, IntegrationTestCase):
 		open_rows[1].marks = 0
 		open_rows[1].graded = 1
 		submission.save(ignore_permissions=True)
+		self.assertIsNone(homework_service.passed_quiz_evidence(self.student.email, quiz.name))
+		finalize_submission_review(submission.name)
 
 		doc = frappe.get_doc("LMS Homework Assignment", name)
 		row = next(row for row in doc.requirements if row.requirement_type == "Pass Quiz")
@@ -1283,7 +1290,7 @@ class TestHomeworkRound2(BaseTestUtils, IntegrationTestCase):
 					"score_out_of": 10,
 					"percentage": percentage,
 					"passing_percentage": 70,
-					"result": [],
+					"result": [{"question_type": "Choices", "marks": round(percentage / 10), "marks_out_of": 10}],
 				}
 			)
 			doc.insert(ignore_permissions=True)

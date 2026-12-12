@@ -259,6 +259,71 @@ describe('HomeworkSolutionFiles (card #45 batch + archive)', () => {
 	})
 })
 
+describe('HomeworkSolutionFiles quiz bundles (#1904-B)', () => {
+	const bundlePayload = () => ({
+		...state.listPayload,
+		quiz_files: [
+			{
+				quiz: 'QUIZ-9',
+				quiz_title: 'Written solutions test',
+				submission: 'SUBM-9',
+				rows: [
+					{
+						name: 'att-9',
+						file_name: 'solution.png',
+						file_size: 2048,
+						uploaded_at: '2026-11-17 10:00:00',
+					},
+				],
+			},
+		],
+	})
+
+	beforeEach(() => {
+		state.listPayload.quiz_files = []
+	})
+
+	it('renders each quiz bundle as its own labeled section beside the common files', async () => {
+		state.listPayload.quiz_files = bundlePayload().quiz_files
+		const wrapper = await render()
+		expect(wrapper.find('[data-testid="quiz-bundle-QUIZ-9"]').exists()).toBe(true)
+		expect(wrapper.text()).toContain('Quiz files')
+		expect(wrapper.text()).toContain('Written solutions test')
+		const link = wrapper.find('[data-testid="quiz-bundle-download-att-9"]')
+		expect(link.exists()).toBe(true)
+		expect(link.attributes('href')).toContain(
+			'lms.lms.homework_attachments.download_quiz_bundle_file'
+		)
+		expect(link.attributes('href')).toContain('assignment=hw-1')
+		expect(link.attributes('href')).toContain('attachment=att-9')
+		wrapper.unmount()
+	})
+
+	it('keeps the bundle sections away from the common solution rows', async () => {
+		state.listPayload.quiz_files = bundlePayload().quiz_files
+		const wrapper = await render()
+		expect(wrapper.find('[data-testid="solution-file-row-1"]').exists()).toBe(true)
+		// The quiz file rides only its own block, never the common list.
+		expect(wrapper.find('[data-testid="solution-file-att-9"]').exists()).toBe(false)
+		wrapper.unmount()
+	})
+
+	it('offers the combined ZIP export to the teacher alone', async () => {
+		state.listPayload.quiz_files = bundlePayload().quiz_files
+		const teacher = await mount(Panel, {
+			props: { detail: { data: { name: 'hw-1', viewer_can_teach: true } } },
+			global: { mocks: { __: (s: string) => s } },
+		})
+		await flushPromises()
+		expect(teacher.find('[data-testid="assignment-archive-button"]').exists()).toBe(true)
+		teacher.unmount()
+
+		const student = await render()
+		expect(student.find('[data-testid="assignment-archive-button"]').exists()).toBe(false)
+		student.unmount()
+	})
+})
+
 describe('HomeworkSolutionFiles (teacher gallery + archive, card #45)', () => {
 	beforeEach(() => {
 		state.listPayload = teacherPayload()

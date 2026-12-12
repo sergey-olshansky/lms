@@ -1,3 +1,4 @@
+import { reactive } from 'vue'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import QuizSubmission from '@/pages/QuizSubmission.vue'
@@ -17,6 +18,8 @@ const state = vi.hoisted(() => ({
 	docExtras: {} as Record<string, unknown>,
 	// What the narrow grading action (D01) was last called with.
 	grades: null as any,
+	finish: vi.fn(),
+	pendingSave: null as any,
 	push: vi.fn(),
 	open: vi.fn(),
 }))
@@ -56,11 +59,13 @@ vi.mock('frappe-ui', () => {
 			const resource = {
 				submit: vi.fn((params: any, handlers: any = {}) => {
 					state.grades = params
-					handlers.onSuccess?.()
+					if (state.pendingSave) state.pendingSave.resolve = handlers.onSuccess
+					else handlers.onSuccess?.()
 				}),
 			}
 			return resource
 		}
+		if (options.url.endsWith('finalize_submission_review')) return { submit: state.finish }
 		// The violation log and the member image are sidebar furniture; their
 		// empty shapes are all the report path needs from them.
 		return { data: [], loading: false, error: null, fetch: vi.fn() }
@@ -95,6 +100,12 @@ vi.mock('frappe-ui', () => {
 		Button: { template: '<button type="button"><slot /></button>' },
 		Breadcrumbs: { template: '<nav />' },
 		Popover: { template: '<div><slot /></div>' },
+		// Card #47: the finish-review confirmation rides the same frappe-ui
+		// Dialog the app uses everywhere; the suite never opens it.
+		Dialog: {
+			props: ['open', 'title', 'actions'],
+			template: '<div v-if="open"><slot /><button id="confirm" @click="actions[1].onClick()">Confirm</button></div>',
+		},
 		Skeleton: { template: '<div><slot /></div>' },
 		Avatar: {
 			props: ['label'],
@@ -104,7 +115,7 @@ vi.mock('frappe-ui', () => {
 		toast: { error: vi.fn() },
 	}
 })
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: state.push }) }))
+vi.mock('vue-router', () => ({ onBeforeRouteLeave: vi.fn(), useRouter: () => ({ push: state.push }) }))
 vi.mock('@/stores/session', () => ({ sessionStore: () => ({ brand: {} }) }))
 vi.mock('@/composables/useKeyboardShortcuts', () => ({
 	useKeyboardShortcuts: vi.fn(),
@@ -126,6 +137,11 @@ vi.mock('@/components/HeaderButton.vue', () => ({
 		template:
 			'<button type="button" data-testid="header-button" @click="$emit(\'click\')">{{ label }}</button>',
 	},
+}))
+// Card #47: the solution-files pane is sidebar furniture for this suite -
+// its own upload flow is covered by its own component contract elsewhere.
+vi.mock('@/components/Assessment/QuizFileAttachments.vue', () => ({
+	default: { template: '<div data-testid="quiz-files-stub" />' },
 }))
 vi.mock('@/components/ShortcutTooltip.vue', () => ({
 	default: { template: '<span><slot /></span>' },
@@ -217,15 +233,40 @@ beforeEach(() => {
 	state.keys = { data: { q1: ['21'], q2: ['right'] }, loading: false, error: null }
 	state.quizQuestions = liveQuestions()
 	state.liveQuestionsParams = []
-	state.result = gradedRows()
-	state.docExtras = {}
+	state.result = reactive(gradedRows())
+	state.docExtras = { review_status: 'pending_review' }
 	state.grades = null
+	state.pendingSave = null
+	state.finish.mockReset()
 	state.push.mockReset()
 	state.open.mockReset()
 	vi.stubGlobal('open', state.open)
 })
 
 describe('Quiz submission review', () => {
+	it('waits for a saved zero before finalizing and displays a blank ungraded mark', async () => {
+		const wrapper = render()
+		const field = wrapper.findAll('input')[2]
+		expect(field.element.value).toBe('')
+		await field.setValue('0')
+		state.pendingSave = {}
+		await wrapper.findAll('button').find(b => b.text() === 'Finish Review')!.trigger('click')
+		await wrapper.get('#confirm').trigger('click')
+		expect(state.finish).not.toHaveBeenCalled()
+		expect(state.grades.grades[0]).toMatchObject({ marks: 0, graded: 1 })
+		state.pendingSave.resolve()
+		await vi.waitFor(() => expect(state.finish).toHaveBeenCalledTimes(1))
+		wrapper.unmount()
+	})
+
+	it('opens a finalized attempt read-only', () => {
+		state.docExtras.review_status = 'final'
+		const wrapper = render()
+		expect(wrapper.find('input').exists()).toBe(false)
+		expect(wrapper.text()).not.toContain('Finish Review')
+		wrapper.unmount()
+	})
+
 	it('renders the shared report: live question bodies, own answers, strict verdicts', () => {
 		const wrapper = render()
 		const rows = wrapper.findAll('[data-testid="attempt-report-row"]')
@@ -247,24 +288,37 @@ describe('Quiz submission review', () => {
 		expect(wrapper.find('[data-testid="attempt-report-skipped"]').text()).toContain(
 			'1 skipped questions are not included in this report.'
 		)
+		// #1904-A: the review says in words that the teacher matches the
+		// attached bundle to the part-2 tasks and records each task's marks.
+		expect(wrapper.find('[data-testid="quiz-review-files-match-note"]').exists()).toBe(true)
 		wrapper.unmount()
 	})
 
-	it('keeps the grader hand: pending marks editable, verdicts strict', async () => {
+	it('keeps the grader hand: every row editable, verdicts strict', async () => {
 		const wrapper = render()
 		const inputs = wrapper.findAll('input[type="number"]')
+		// Card #47: a two-part attempt gives the reviewer a field on EVERY
+		// row — the two auto-checked figures of part 1 included, because the
+		// second pass may correct any score, not only the open answer's.
 		expect(inputs).toHaveLength(3)
-		await inputs[1].setValue('1')
+		// #1902/#1904-A: each field is capped at its own question's maximum
+		// (0..marks_out_of) — the server re-validates the same bound.
+		expect(inputs.map((input) => input.attributes('max'))).toEqual(['2', '1', '3'])
+		// The open-ended row is part 2's only row; its typed verdict keeps
+		// the task #35 contract (a typed value IS the verdict, 0 included).
 		await inputs[2].setValue('2')
-		expect(state.result[1].is_correct).toBe(1)
 		expect(state.result[2].marks).toBe('2')
-		// D01: the typed verdict commits through the narrow grading action
-		// once the debounced save fires on unmount.
+		// An auto row's edit is the teacher's override (card #47): the payload
+		// carries the re-derived verdict with it, full marks reading correct.
+		await inputs[1].setValue('1')
+		expect(state.result[1].marks).toBe('1')
+		// D01: the typed verdicts commit through the narrow grading action
+		// once the debounced save fires on unmount — in the order typed.
 		wrapper.unmount()
 		expect(state.grades?.submission).toBe('SUBM-1')
 		expect(state.grades?.grades).toEqual([
-			{ name: state.result[1].name, marks: 1, graded: 1 },
 			{ name: state.result[2].name, marks: 2, graded: 1 },
+			{ name: state.result[1].name, marks: 1, graded: 1 },
 		])
 	})
 

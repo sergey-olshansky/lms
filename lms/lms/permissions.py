@@ -1208,6 +1208,46 @@ def _assessment_submission_query_conditions(doctype: str, user: str | None = Non
 	return _render(condition)
 
 
+def homework_reviewer(submission, user=None) -> bool:
+	"""Only the assigned teacher, for work submitted during a non-recalled assignment."""
+	user = user or frappe.session.user
+	if not submission or not user or user == "Guest":
+		return False
+	attempt = frappe.db.get_value("LMS Quiz Submission", submission, ["member", "quiz", "creation"], as_dict=True)
+	if not attempt or attempt.member == user:
+		return False
+	assignments = frappe.get_all(
+		"LMS Homework Assignment",
+		filters={"teacher": user, "student": attempt.member, "cancelled": 0,
+			"assigned_at": ("<=", attempt.creation)},
+		pluck="name",
+	)
+	return bool(assignments and frappe.db.exists("LMS Homework Requirement", {
+		"parenttype": "LMS Homework Assignment", "parent": ("in", assignments),
+		"requirement_type": "Pass Quiz", "quiz": attempt.quiz,
+	}))
+
+
+def quiz_attachment_has_permission(doc, ptype="read", user=None):
+	user = user or frappe.session.user
+	if _is_unrestricted(user):
+		return True
+	if ptype != "read" or not doc.name:
+		return False
+	row = frappe.db.get_value(doc.doctype, doc.name, ["member", "quiz", "submission"], as_dict=True)
+	return bool(row and (row.member == user or (row.submission and (
+		can_administer_assessment("LMS Quiz", row.quiz, user=user)
+		or homework_reviewer(row.submission, user)
+	))))
+
+
+def quiz_attachment_query_conditions(user=None):
+	user = user or frappe.session.user
+	if _is_unrestricted(user):
+		return ""
+	return "`tabLMS Quiz Submission Attachment`.`member` = " + frappe.db.escape(user)
+
+
 def assessment_submission_has_permission(doc, ptype: str | None = None, user: str | None = None) -> bool:
 	"""Doc half of the submission pair: a submission belongs to its own member and to
 	whoever administers the assessment it answers.
@@ -1233,6 +1273,8 @@ def assessment_submission_has_permission(doc, ptype: str | None = None, user: st
 	if not stored:
 		return False
 	if stored.member == user and doc.get("member") == user:
+		return True
+	if doc.doctype == "LMS Quiz Submission" and ptype == "read" and homework_reviewer(doc.name, user):
 		return True
 	name = stored.get(field)
 	moved_to = doc.get(field) if doc.get(field) != name else None

@@ -6,13 +6,19 @@ import frappe
 def pending_grades(names: list[str]) -> set[str]:
 	if not names:
 		return set()
-	return {
+	states = dict(frappe.get_all("LMS Quiz Submission", filters={"name": ("in", names)},
+		fields=["name", "review_status"], as_list=True))
+	pending = {name for name, state in states.items() if state == "pending_review"}
+	legacy = [name for name in names if not states.get(name)]
+	if not legacy:
+		return pending
+	return pending | {
 		row.parent
 		for row in frappe.get_all(
 			"LMS Quiz Result",
 			filters={
 				"parenttype": "LMS Quiz Submission",
-				"parent": ("in", names),
+				"parent": ("in", legacy),
 				"question_type": "Open Ended",
 			},
 			fields=["parent", "graded", "answer"],
@@ -30,17 +36,22 @@ def history(member: str, quizzes: list[str]) -> dict[str, list]:
 		filters={"member": member, "quiz": ("in", quizzes)},
 		fields=[
 			"name", "quiz", "quiz_title", "score", "score_out_of",
-			"percentage", "passing_percentage", "creation",
+			"percentage", "passing_percentage", "creation", "ai_state",
 		],
 		order_by="creation asc, name asc",
 	)
 	pending = pending_grades([r.name for r in rows])
+	from lms.lms.quiz_ai.grading import display_state
+
 	grouped = {}
 	for row in rows:
 		attempts = grouped.setdefault(row.quiz, [])
 		attempts.append(row)
 		row.attempt_number = len(attempts)
 		row.pending = row.name in pending
+		row.ai_state = display_state(row)
+		row.ai_pending = row.ai_state == "pending"
+		row.ai_manual = row.ai_state == "manual"
 		row.best = False
 	for attempts in grouped.values():
 		best = max(
@@ -74,6 +85,9 @@ def review_attempts(submission: str) -> list:
 	from lms.lms.doctype.lms_quiz.lms_quiz import _can_review_submission
 
 	if not _can_review_submission(doc.quiz):
+		from lms.lms.permissions import homework_reviewer
+		if homework_reviewer(doc.name):
+			return [a for a in history(doc.member, [doc.quiz]).get(doc.quiz, []) if homework_reviewer(a.name)]
 		frappe.throw(frappe._("You are not authorized to grade this submission."), frappe.PermissionError)
 	return history(doc.member, [doc.quiz]).get(doc.quiz, [])
 

@@ -98,7 +98,8 @@ vi.mock('frappe-ui', async () => {
 	const passthrough = { template: '<div><slot /></div>' }
 	return {
 		createResource,
-		call: vi.fn(),
+		call: vi.fn().mockResolvedValue({rows:[]}),
+		FileUploader: {template: "<div />"},
 		toast: { warning: vi.fn(), error: vi.fn(), success: vi.fn() },
 		Button: {
 			emits: ['click'],
@@ -234,11 +235,11 @@ describe('Quiz.vue timer lifecycle', () => {
 		const vm = wrapper.vm as any
 		vm.startQuiz()
 		await flushPromises()
-		vm.markAnswer(1)
+		vm.markAnswer(0, 1)
 		vm.markForReview({ target: { checked: true } }, 1)
 		vm.switchQuestion(2)
 		await flushPromises()
-		vm.markAnswer(2)
+		vm.markAnswer(1, 2)
 		window.dispatchEvent(new Event('pagehide'))
 
 		expect(sendBeacon).not.toHaveBeenCalled()
@@ -257,7 +258,7 @@ describe('Quiz.vue timer lifecycle', () => {
 		await flushPromises()
 		const restoredVm = restored.vm as any
 		expect(restoredVm.activeQuestion).toBe(2)
-		expect(restoredVm.selectedOptions[1]).toBe(1)
+		expect(restoredVm.sheet[1].answer).toEqual(['b'])
 		expect(restoredVm.reviewQuestions).toEqual([1])
 		expect(submitSpy).not.toHaveBeenCalled()
 		restored.unmount()
@@ -303,13 +304,13 @@ describe('Quiz.vue state reset when the instance is reused', () => {
 		// The activeQuestion watcher populates questionDetails, which markAnswer
 		// reads — let it run before answering.
 		await flushPromises()
-		vm.markAnswer(1)
+		vm.markAnswer(0, 1)
 		vm.markForReview({ target: { checked: true } }, 1)
 		await flushPromises()
 
 		expect(vm.activeQuestion).toBe(1)
 		expect(vm.reviewQuestions).toContain(1)
-		expect(vm.selectedOptions[0]).toBe(1)
+		expect(vm.sheet[0].answer).toEqual(['a'])
 
 		// Same instance, different quiz — what lesson-to-lesson navigation does.
 		currentQuiz = 'quiz-b'
@@ -318,7 +319,7 @@ describe('Quiz.vue state reset when the instance is reused', () => {
 
 		expect(vm.activeQuestion).toBe(0)
 		expect(vm.reviewQuestions).toEqual([])
-		expect(vm.selectedOptions[0]).toBe(0)
+		expect(vm.savedAnswers).toEqual([])
 		expect(vm.attemptedQuestions).toEqual([])
 
 		wrapper.unmount()
