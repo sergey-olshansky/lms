@@ -22,9 +22,17 @@
 						v-if="detail.data?.status === 'Review'"
 						variant="solid"
 						data-testid="accept-button"
-						@click="accept"
+						@click="accept()"
 					>
 						{{ __('Accept') }}
+					</Button>
+					<Button
+						v-if="['To Do', 'In Progress'].includes(detail.data.status)"
+						variant="solid"
+						data-testid="accept-anyway-button"
+						@click="confirmAcceptance = true"
+					>
+						{{ __('Accept anyway') }}
 					</Button>
 					<Button
 						v-if="detail.data?.status === 'Review'"
@@ -164,10 +172,20 @@
 						data-testid="homework-teacher-materials-view"
 					>
 						<div
-							class="border-b border-outline-gray-2 px-4 py-2 text-sm text-ink-gray-8"
+							class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-gray-2 px-4 py-2 text-sm text-ink-gray-8"
 						>
 							{{ __('Teacher materials') }}
+							<a
+								v-if="!detail.data.cancelled"
+								:href="'/api/method/lms.lms.homework_attachments.download_material_archive?assignment=' + encodeURIComponent(detail.data.name)"
+								class="text-xs underline"
+								data-testid="material-archive-download"
+								download
+							>
+								{{ __('Download all (ZIP)') }}
+							</a>
 						</div>
+						<HomeworkPhotos :rows="materialRows" scope="material" />
 						<div class="divide-y divide-outline-gray-1">
 							<div
 								v-for="row in materialRows"
@@ -576,6 +594,24 @@
 		</div>
 
 		<Dialog
+			v-if="confirmAcceptance"
+			v-model:open="confirmAcceptance"
+			:title="__('Accept homework anyway?')"
+			size="sm"
+		>
+			<template #default>
+				<p class="text-sm text-ink-gray-8">
+					{{ __('The homework will be accepted even if steps or files are missing. Progress will be preserved and the student will no longer be able to edit the solution.') }}
+				</p>
+			</template>
+			<template #actions>
+				<Button variant="subtle" @click="confirmAcceptance = false">{{ __('Cancel') }}</Button>
+				<Button variant="solid" :loading="acting" @click="accept(true)">
+					{{ __('Accept anyway') }}
+				</Button>
+			</template>
+		</Dialog>
+		<Dialog
 			v-if="commentDialog"
 			:open="true"
 			:title="
@@ -663,6 +699,7 @@ import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
 import { usePageMeta } from 'frappe-ui'
+import HomeworkPhotos from '@/components/HomeworkPhotos.vue'
 import HomeworkSolutionFiles from '@/components/HomeworkSolutionFiles.vue'
 import { lessonRouteParams } from '@/utils/homeworkSelection'
 import { resourceErrorMessage } from '@/utils/resource'
@@ -717,7 +754,7 @@ const nextStepHint = computed(() => {
 				)
 	return data.require_solution
 		? __(
-				'Complete the checklist, attach your solution files below and press Send for review. All solution files together may use up to 20 MB.'
+				'Complete the checklist, attach your solution files below and press Send for review. All solution files together may use up to 100 MB.'
 			)
 		: __(
 				'Open each material and pass the required tests. When every item is complete, the work is sent to the teacher automatically.'
@@ -1031,6 +1068,9 @@ const revokeOpen = ref(false)
 const revokeReason = ref('')
 
 const teacherMenu = computed(() => [
+	...(detail.data?.status === 'Review'
+		? [{ label: __('Accept anyway'), onClick: () => { confirmAcceptance.value = true } }]
+		: []),
 	{
 		// E01: the card's own permanent address, ready to paste into any
 		// channel. The link grants nothing by itself -- the server re-checks
@@ -1118,13 +1158,20 @@ const runAction = async (promise, successMessage) => {
 	acting.value = false
 }
 
-const accept = () =>
-	runAction(
+const confirmAcceptance = ref(false)
+watch(() => props.assignmentID, () => { confirmAcceptance.value = false })
+
+const accept = (anyway = false) => {
+	if (acting.value) return
+	confirmAcceptance.value = false
+	return runAction(
 		callAction('lms.lms.homework_api.accept_homework', {
+			accept_anyway: anyway ? 1 : 0,
 			assignment: props.assignmentID,
 		}),
 		'Accepted'
 	)
+}
 
 const submitSolution = () =>
 	runAction(
