@@ -52,6 +52,7 @@ import os
 import shutil
 import tempfile
 import zipfile
+from urllib.parse import quote
 
 import frappe
 from frappe import _
@@ -508,28 +509,34 @@ def download_solution_archive(assignment: str | None = None) -> Response:
 	`<student_name>-<original filename>` so a teacher downloading several
 	solutions can tell them apart."""
 	doc = _assignment_for_student(assignment or "")
-	state = _quota_state(assignment)
-	if not state["rows"]:
-		frappe.throw(
-			_("This solution has no attached files to archive."), frappe.ValidationError
-		)
+	rows = _quota_state(assignment)["rows"]
+	if not rows:
+		frappe.throw(_("This solution has no attached files to archive."))
 	student_name = frappe.utils.get_fullname(doc.student) or doc.student
-	files = frappe.get_all(
-		"File",
-		filters={"name": ("in", [row.file for row in state["rows"]] or ["__none__"])},
-		fields=["name", "file_name", "file_url", "is_private"],
-	)
-	by_name = {row.name: frappe.get_doc("File", row.name) for row in files}
+	return _stream_archive(rows, student_name, f"solution-{doc.name}.zip")
 
+
+@frappe.whitelist()
+def download_material_archive(assignment: str) -> Response:
+	from lms.lms.homework_materials import _material_download_allowed
+
+	doc = _assignment_for_student(assignment)
+	if doc.cancelled or not doc.materials:
+		frappe.throw(_("No materials available."))
+	for row in doc.materials:
+		if not _material_download_allowed(frappe.get_doc("File", row.file), frappe.session.user):
+			frappe.throw(_("You are not allowed to download this material."), frappe.PermissionError)
+	return _stream_archive(doc.materials, doc.name, f"materials-{doc.name}.zip")
+
+
+def _stream_archive(rows, prefix: str, filename: str) -> Response:
 	spool = tempfile.SpooledTemporaryFile(max_size=_SPOOL_MEM_LIMIT)
 	try:
 		with zipfile.ZipFile(spool, "w", zipfile.ZIP_STORED) as zf:
 			used_names: set = set()
-			for row in state["rows"]:
-				file_doc = by_name.get(row.file)
-				if not file_doc:
-					continue
-				entry = _archive_entry_name(student_name, row.file_name or file_doc.file_name or "file", used_names)
+			for row in rows:
+				file_doc = frappe.get_doc("File", row.file)
+				entry = _archive_entry_name(prefix, row.file_name or file_doc.file_name or "file", used_names)
 				_copy_into_zip(zf, entry, file_doc)
 		spool.seek(0)
 
@@ -543,12 +550,9 @@ def download_solution_archive(assignment: str | None = None) -> Response:
 			finally:
 				spool.close()
 
-		title = (getattr(doc, "title", None) or assignment or "homework")
-		filename = get_safe_file_name(f"{title} - {student_name}.zip") or "solution.zip"
 		response = Response(_chunks(), mimetype="application/zip")
-		response.headers.add("Content-Disposition", "attachment", filename=filename)
-		# The archive is a view over already-quota-gated bytes: no new budget.
-		response.headers.add("X-Homework-Solution-Archive", assignment)
+		response.headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
+		response.headers["Cache-Control"] = "private, no-store"
 		# If the stream is closed early or never iterated, the spool still dies.
 		response.call_on_close(spool.close)
 		return response

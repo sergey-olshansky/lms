@@ -36,6 +36,7 @@ vi.mock('frappe-ui', () => {
 	}
 	return {
 		FileUploadHandler: FakeHandler,
+		Dialog: { template: '<div><slot /></div>' },
 		Button: { template: '<button type="button"><slot /></button>' },
 		toast: { success: vi.fn(), error: vi.fn() },
 		call: (method: string) => {
@@ -288,6 +289,28 @@ describe('HomeworkSolutionFiles (teacher gallery + archive, card #45)', () => {
 		expect(open.attributes('href')).toBe('/private/files/page-1.png')
 		await wrapper.find('[data-testid="solution-photo-close"]').trigger('click')
 		expect(wrapper.find('[data-testid="solution-photo-lightbox"]').exists()).toBe(false)
+		wrapper.unmount()
+	})
+
+	it('steps through photos and skips documents', async () => {
+		const payload = teacherPayload()
+		payload.rows.push({
+			...payload.rows[0],
+			name: 'row-3',
+			file_name: 'PAGE-3.JPG',
+			file_url: '/private/files/PAGE-3.JPG',
+		})
+		state.listPayload = payload
+		const wrapper = await render(true)
+		await wrapper.get('[data-testid="solution-photo-row-1"]').trigger('click')
+		await wrapper.get('[aria-label="Next image"]').trigger('click')
+		expect(wrapper.get('[data-testid="solution-photo-full"]').attributes('src')).toBe(
+			'/private/files/PAGE-3.JPG'
+		)
+		await wrapper.get('[aria-label="Previous image"]').trigger('click')
+		expect(wrapper.get('[data-testid="solution-photo-full"]').attributes('src')).toBe(
+			'/private/files/page-1.png'
+		)
 		wrapper.unmount()
 	})
 

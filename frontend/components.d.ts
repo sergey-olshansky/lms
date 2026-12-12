@@ -77,6 +77,7 @@ declare module 'vue' {
     HomeworkContextBanner: typeof import('./src/components/HomeworkContextBanner.vue')['default']
     HomeworkGroupsDialog: typeof import('./src/components/Modals/HomeworkGroupsDialog.vue')['default']
     HomeworkMaterialPicker: typeof import('./src/components/Modals/HomeworkMaterialPicker.vue')['default']
+    HomeworkPhotos: typeof import('./src/components/HomeworkPhotos.vue')['default']
     HomeworkSolutionFiles: typeof import('./src/components/HomeworkSolutionFiles.vue')['default']
     HomeworkStudentPicker: typeof import('./src/components/HomeworkStudentPicker.vue')['default']
     HomeworkTeacherMaterials: typeof import('./src/components/HomeworkTeacherMaterials.vue')['default']

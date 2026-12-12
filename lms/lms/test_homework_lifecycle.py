@@ -402,6 +402,26 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 		frappe.set_user(self.teacher.email)
 		return name
 
+	def test_accept_anyway_keeps_incomplete_progress_and_real_history(self):
+		self._enroll(self.student)
+		template = self._template("Incomplete", [self.lesson_plain, self.lesson_quiz])
+		name = self._assign(template, self.student, "accept-incomplete")["name"]
+		frappe.set_user(self.student.email)
+		with self.assertRaises(frappe.PermissionError):
+			homework_api.accept_homework(name, accept_anyway=1)
+		homework_service.record_lesson_opened(self.lesson_plain.name)
+		before = self._statuses(name)
+		frappe.set_user(self.teacher.email)
+		with self.assertRaises(frappe.ValidationError):
+			homework_api.accept_homework(name)
+		homework_api.accept_homework(name, accept_anyway=1)
+		homework_api.accept_homework(name, accept_anyway=1)
+		doc = frappe.get_doc("LMS Homework Assignment", name)
+		self.assertEqual(doc.status, "Done")
+		self.assertEqual(self._statuses(name), before)
+		self.assertEqual([r.from_status for r in doc.history if r.event == "accepted"], ["In Progress"])
+		self.assertFalse(doc.submitted_for_review_at)
+
 	def test_accept_records_actor_and_ignores_repeat(self):
 		name = self._drive_to_review("key-accept")
 		homework_service.accept(name)

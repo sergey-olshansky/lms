@@ -35,34 +35,9 @@
 			{{ __('Loading…') }}
 		</div>
 		<template v-else>
-			<!-- Card #45: the solution photos as an inline gallery for the
-			     teacher/admin scope. Thumbnails ride the file's own PRIVATE
-			     url, so serving re-checks the permission pair per photo; each
-			     opens full-size in the lightbox below. -->
-			<div
-				v-if="detail.data?.viewer_can_teach && galleryRows.length"
-				class="flex flex-wrap gap-2 px-4 pt-3"
-				data-testid="solution-gallery"
-			>
-				<button
-					v-for="row in galleryRows"
-					:key="`gallery-${row.name}`"
-					type="button"
-					class="overflow-hidden rounded-4 border border-outline-gray-2 transition hover:border-outline-gray-4"
-					:aria-label="__('Open photo {0}').format(row.file_name || '')"
-					:data-testid="`solution-photo-${row.name}`"
-					@click="openPhoto(row)"
-				>
-					<img
-						:src="safeUrl(row.file_url)"
-						:alt="row.file_name || __('Solution photo')"
-						class="size-20 object-cover"
-						loading="lazy"
-					/>
-				</button>
-			</div>
+			<HomeworkPhotos v-if="detail.data?.viewer_can_teach" :rows="rows" scope="solution" />
 
-			<div v-if="rows.length" class="divide-y divide-outline-gray-1" :class="galleryRows.length ? 'mt-3' : ''">
+			<div v-if="rows.length" class="divide-y divide-outline-gray-1">
 				<div
 					v-for="row in rows"
 					:key="row.name"
@@ -169,44 +144,6 @@
 			</div>
 		</template>
 
-		<!-- Card #45: the full-size photo lightbox. The image still rides the
-		     file's own private url, so the browser session's permission pair
-		     is re-checked by the serving path, never by this markup. -->
-		<div
-			v-if="lightbox"
-			class="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black-overlay-200 p-4 dark:bg-black-overlay-700"
-			role="dialog"
-			aria-modal="true"
-			data-testid="solution-photo-lightbox"
-			tabindex="-1"
-			@keydown.escape="closePhoto"
-		>
-			<img
-				:src="safeUrl(lightbox.file_url)"
-				:alt="lightbox.file_name || __('Solution photo')"
-				class="max-h-[75vh] max-w-full rounded-4 object-contain"
-				data-testid="solution-photo-full"
-			/>
-			<div class="flex items-center gap-4 text-sm text-ink-gray-2">
-				<a
-					v-external
-					:href="safeUrl(lightbox.file_url)"
-					class="underline"
-					data-testid="solution-photo-open"
-				>
-					{{ __('Open in new tab') }}
-				</a>
-				<button
-					type="button"
-					class="rounded-4 bg-surface-gray-2 px-3 py-1 text-ink-gray-8"
-					:aria-label="__('Close photo')"
-					data-testid="solution-photo-close"
-					@click="closePhoto"
-				>
-					{{ __('Close') }}
-				</button>
-			</div>
-		</div>
 	</section>
 </template>
 
@@ -215,6 +152,7 @@ import { Button, toast, call } from 'frappe-ui'
 import { computed, ref, watch } from 'vue'
 import { resourceErrorMessage } from '@/utils/resource'
 import { safeUrl } from '@/utils/safeUrl'
+import HomeworkPhotos from '@/components/HomeworkPhotos.vue'
 import SolutionBatchUploader from '@/components/SolutionBatchUploader.vue'
 
 const props = defineProps({
@@ -238,17 +176,6 @@ const mbQuota = computed(() =>
 	String(Math.round((state.value.quota || 0) / (1024 * 1024)))
 )
 
-// The photo gallery the teacher/admin scope renders: exactly the attached
-// rows whose names declare an image format (the supported list the server
-// already verifies byte-by-byte).
-const IMAGE_EXTENSIONS = ['.bmp', '.gif', '.heic', '.heif', '.jpeg', '.jpg', '.png', '.tif', '.tiff', '.webp']
-const isImage = (row) => {
-	const name = String(row.file_name || '')
-	const dot = name.lastIndexOf('.')
-	return dot >= 0 && IMAGE_EXTENSIONS.includes(name.slice(dot).toLowerCase())
-}
-const galleryRows = computed(() => rows.value.filter((row) => isImage(row) && row.file_url))
-
 // Card #45: one streamed zip of every solution attachment. The endpoint
 // re-checks the permission pair (assignment student + teacher + privileged
 // staff) and re-reads the rows on every download.
@@ -260,14 +187,6 @@ const archiveUrl = computed(() =>
 const archiveName = computed(() =>
 	`solution-${props.detail.data?.name || ''}.zip`
 )
-
-const lightbox = ref(null)
-const openPhoto = (row) => {
-	lightbox.value = row
-}
-const closePhoto = () => {
-	lightbox.value = null
-}
 
 // E03.3 / R04: warn BEFORE the bytes travel -- the sum of what is stored
 // plus the picked file must fit the remaining quota. Called per file in
