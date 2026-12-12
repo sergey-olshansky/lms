@@ -373,6 +373,68 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 		self.assertEqual(row.proof_type, "LMS Quiz Submission")
 		self.assertTrue(frappe.db.exists("LMS Quiz Submission", row.proof_name))
 
+	def test_teacher_board_and_private_draft_until_submission(self):
+		from lms.lms.quiz_history import draft_version, homework_attempts, sync_draft
+		from lms.lms.homework_pdf import download_homework_assignment_pdf
+		from unittest.mock import patch
+
+		self._enroll(self.student)
+		template = self._template("Draft quiz", [self.lesson_quiz])
+		name = self._assign(template, self.student, "key-draft")["name"]
+		overview = homework_api.get_homework_overview(by_student=True, search="Draft quiz")
+		person = next(r for r in overview["rows"] if r.student == self.student.email)
+		self.assertGreaterEqual(person.active, 1)
+		frappe.set_user(self.student.email)
+		with patch("lms.lms.homework_pdf._homework_pdf_bytes", return_value=b"pdf"):
+			download_homework_assignment_pdf(name)
+		with self.assertRaises(frappe.PermissionError):
+			homework_attempts(name)
+		questions = [q.name for q in self.questions]
+		self.assertEqual(draft_version(self.quiz.name), 0)
+		sync_draft(self.quiz.name, 0, questions, [{"question_name":questions[0],"answer":["A"]}],questions[-1])
+		frappe.set_user(self.teacher.email)
+		detail = homework_attempts(name)[0]
+		self.assertEqual(detail["attempts"], [])
+		self.assertEqual(detail["draft"][0]["answer"], "A")
+		self.assertTrue(detail["draft"][-1]["current"])
+		frappe.set_user("Guest")
+		for action in (homework_attempts, download_homework_assignment_pdf):
+			with self.assertRaises(frappe.PermissionError):
+				action(name)
+		self._submit(self.student, correct=False)
+		self.assertEqual(homework_attempts(name)[0]["draft"], [])
+
+	def test_filing_a_template_keeps_issued_work_and_reviews_the_best_attempt(self):
+		from lms.lms.api import get_course_quiz_progress
+		from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import save_submission_grades
+		from lms.lms.quiz_history import review_attempts
+
+		self._enroll(self.student)
+		template = self._template("Filing", [self.lesson_quiz])
+		name = self._assign(template, self.student, "key-filing")["name"]
+		before = [row.name for row in self._requirements(name)]
+		group = homework_api.save_homework_group(title="Practice")
+		homework_api.move_homework_templates([template], group["name"])
+		self.assertEqual([row.name for row in self._requirements(name)], before)
+		self._submit(self.student, correct=False)
+		self._submit(self.student, correct=False)
+
+		def quiz_row():
+			rows = homework_api.get_homework_assignment(name)["requirements"]
+			return next(r for r in rows if r.get("quiz") == self.quiz.name)
+
+		current = quiz_row()
+		self.assertEqual(current["attempts_used"], 2)
+		attempts = review_attempts(current["review_submission"])
+		first = frappe.get_doc("LMS Quiz Submission", attempts[-1].name)
+		save_submission_grades(first.name, [
+			{"name": r.name, "marks": r.marks_out_of} for r in first.result
+		])
+		self.assertEqual(quiz_row()["review_submission"], first.name)
+		self.assertEqual(quiz_row()["best_percentage"], 100)
+		progress = get_course_quiz_progress(self.course.name, self.student.email)
+		self.assertEqual(next(r for r in progress if r["quiz"] == self.quiz.name)["name"], first.name)
+
 	def test_later_failure_keeps_earlier_pass(self):
 		self._enroll(self.student)
 		template = self._template("Keep pass", [self.lesson_quiz])
@@ -402,6 +464,26 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 		self._submit(self.student, correct=True)
 		frappe.set_user(self.teacher.email)
 		return name
+
+	def test_accept_anyway_keeps_incomplete_progress_and_real_history(self):
+		self._enroll(self.student)
+		template = self._template("Incomplete", [self.lesson_plain, self.lesson_quiz])
+		name = self._assign(template, self.student, "accept-incomplete")["name"]
+		frappe.set_user(self.student.email)
+		with self.assertRaises(frappe.PermissionError):
+			homework_api.accept_homework(name, accept_anyway=1)
+		homework_service.record_lesson_opened(self.lesson_plain.name)
+		before = self._statuses(name)
+		frappe.set_user(self.teacher.email)
+		with self.assertRaises(frappe.ValidationError):
+			homework_api.accept_homework(name)
+		homework_api.accept_homework(name, accept_anyway=1)
+		homework_api.accept_homework(name, accept_anyway=1)
+		doc = frappe.get_doc("LMS Homework Assignment", name)
+		self.assertEqual(doc.status, "Done")
+		self.assertEqual(self._statuses(name), before)
+		self.assertEqual([r.from_status for r in doc.history if r.event == "accepted"], ["In Progress"])
+		self.assertFalse(doc.submitted_for_review_at)
 
 	def test_accept_records_actor_and_ignores_repeat(self):
 		name = self._drive_to_review("key-accept")
@@ -890,8 +972,9 @@ class TestHomeworkDeepTree(BaseTestUtils, IntegrationTestCase):
 		)
 		self._create_chapter_reference(self.course.name, block.name, idx=root_idx)
 		chapter = self._section("Chapter", parent_section=block.name)
-		# Legacy courses can contain three nested sections. The current editor
-		# correctly refuses to create them, so seed the historic relationship.
+		# Existing courses with three section levels still have to resolve.
+		# New authoring is capped at two levels, so seed the legacy relation
+		# directly and keep the resolver and assignment assertions unchanged.
 		part = self._section("Part")
 		part.db_set("parent_section", chapter.name)
 

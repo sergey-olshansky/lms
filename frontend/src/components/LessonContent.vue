@@ -52,16 +52,8 @@
 			</video>
 		</div>
 		<div v-else-if="block.includes('{{ PDF')">
-			<PdfBlock v-if="inlinePdf" :file="getId(block)" />
-			<div v-else class="not-prose my-5 overflow-hidden rounded-7">
-				<iframe
-					:src="safeUrl(getId(block))"
-					:title="__('PDF document')"
-					width="100%"
-					height="700px"
-					class="block"
-					type="application/pdf"
-				></iframe>
+			<div class="not-prose my-5 overflow-hidden rounded-7">
+				<PdfBlock :file="getId(block)" />
 			</div>
 		</div>
 		<div
@@ -104,14 +96,15 @@ import PdfBlock from '@/components/PdfBlock.vue'
 // @ts-expect-error markdown-it ships no type declarations
 import MarkdownIt from 'markdown-it'
 import { extractYoutubeID, getMacroArg } from '@/utils/lessonMacros'
-import { usesWebkitPdfViewer } from '@/utils/pdfViewer'
+
 import { safeUrl } from '@/utils/safeUrl'
 
-const inlinePdf = usesWebkitPdfViewer()
+
 
 const markdown = new MarkdownIt({
 	html: true,
 	linkify: true,
+	breaks: true,
 })
 
 // The directive sanitizes at the rich level, which is where the anchor-target

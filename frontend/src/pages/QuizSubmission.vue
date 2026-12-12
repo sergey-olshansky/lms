@@ -100,12 +100,45 @@
 				<h1 class="text-lg-semibold mb-4 px-5 pt-5 text-ink-gray-9 lg:pe-10">
 					{{ submissionDetails.doc.quiz_title }}
 				</h1>
+				<nav
+					v-if="attemptHistory.data?.length"
+					class="mb-4 flex flex-wrap gap-2 px-5"
+					:aria-label="__('Attempts')"
+				>
+					<button
+						v-for="a in attemptHistory.data"
+						:key="a.name"
+						type="button"
+						class="rounded-6 border px-3 py-2 text-start text-sm"
+						:class="
+							a.name === submission
+								? 'border-outline-gray-5 bg-surface-gray-2'
+								: 'border-outline-gray-2 hover:bg-surface-gray-1'
+						"
+						:aria-current="a.name === submission ? 'page' : undefined"
+						:disabled="gradeResource.loading || dirtyRows.size > 0"
+						@click="
+							router.push({
+								name: 'QuizSubmission',
+								params: { submission: a.name },
+								query: router.currentRoute.value.query,
+							})
+						"
+					>
+						{{ __('Attempt {0}').format(String(a.attempt_number)) }} ·
+						{{ a.pending ? __('Awaiting grading') : a.percentage + '%' }}
+						<span
+							v-if="a.best"
+							class="block text-xs font-medium text-ink-green-5"
+							>{{ __('Best attempt') }}</span
+						>
+					</button>
+				</nav>
 
 				<!-- The report itself is the learner's per-attempt report (#31):
 				     the same shared body, question-for-question and label-for-label,
-				     so the two cannot drift apart. What stays this page's own is the
-				     grader's hand: pending marks are editable in place, and the strict
-				     verdicts of the attempt's grading stay exactly as stored. -->
+				     so the two cannot drift apart. Only the reviewer can edit a score, including
+				     a score originally assigned by automatic grading. -->
 				<div class="px-5 pb-5 lg:pe-10">
 					<!-- Card #47: the submission's solution-file bundle, exactly
 					     what the open part is graded against. One bundle for the
@@ -179,7 +212,7 @@
 										class="w-20"
 										:min="0"
 										:max="Number(row.marks_out_of)"
-										@update:model-value="(value) => markAutoRowDirty(resultRow, value)"
+										@update:model-value="(value) => changeMarks(resultRow, value)"
 									/>
 									<span
 										v-else
@@ -232,14 +265,7 @@
 										class="w-20"
 										:min="0"
 										:max="Number(row.marks_out_of)"
-										@update:model-value="
-											(value) => {
-												resultRow.marks = value
-												resultRow.graded =
-													value === null || value === '' ? 0 : 1
-												markRowDirty(resultRow)
-											}
-										"
+										@update:model-value="(value) => changeMarks(resultRow, value)"
 									/>
 									<span
 										v-else
@@ -268,7 +294,23 @@
 								>
 									{{ __('Marks:') }}
 								</span>
-								<span
+								<FormControl
+									v-if="canGrade"
+									:model-value="
+										resultRow.question_type === 'Open Ended' &&
+										!resultRow.graded
+											? ''
+											: resultRow.marks
+									"
+									type="number"
+									:aria-label="__('Answer score')"
+									:min="0"
+									:max="row.marks_out_of"
+									:step="1"
+									class="w-20"
+									@update:model-value="(value) => changeMarks(resultRow, value)"
+								/>
+								<span v-else
 									class="text-sm font-medium text-ink-gray-7 lg:w-20 lg:text-end"
 								>
 									{{ row.marks }}
@@ -472,7 +514,7 @@
 											:alt="
 												__('Camera at {0}').format(
 													violationEventLabels[entry.event_type] ||
-														entry.event_type
+														entry.event_type,
 												)
 											"
 											class="w-full rounded-4 border"
@@ -644,11 +686,11 @@ watch(
 	(quiz) => {
 		if (quiz) quizQuestions.fetch()
 	},
-	{ immediate: true }
+	{ immediate: true },
 )
 
 const questionsByName = computed(
-	() => quizQuestions.data?.questions_by_name || {}
+	() => quizQuestions.data?.questions_by_name || {},
 )
 
 // The PDF of this attempt (#33): the teacher-only download endpoint renders
@@ -657,8 +699,8 @@ const questionsByName = computed(
 const downloadPdf = () => {
 	openExternal(
 		`/api/method/lms.lms.doctype.lms_quiz.quiz_attempt_report.download_attempt_report_pdf?submission=${encodeURIComponent(
-			props.submission
-		)}`
+			props.submission,
+		)}`,
 	)
 }
 
@@ -701,7 +743,7 @@ watch(
 	(member) => {
 		if (member) memberImageResource.fetch()
 	},
-	{ immediate: true }
+	{ immediate: true },
 )
 
 const memberImage = computed(() => memberImageResource.data?.user_image || '')
@@ -766,6 +808,11 @@ const isOwnSubmission = computed(
 	() =>
 		!!user.data?.name && submissionDetails.doc?.member === user.data.name
 )
+const attemptHistory = createResource({
+	url: 'lms.lms.quiz_history.review_attempts',
+	makeParams: () => ({ submission: props.submission }),
+	auto: true,
+})
 
 // --- Card #47: the two-part review of this attempt --------------------------------
 // The review state resolves the way the server's report renderer does: the
@@ -774,7 +821,7 @@ const isOwnSubmission = computed(
 const reviewStatus = computed(() => submissionReviewStatus(submissionDetails.doc))
 
 const finishing = ref(false)
-const canGrade = computed(() => !isOwnSubmission.value && reviewStatus.value === 'pending_review')
+const canGrade = computed(() => !!submissionDetails.doc && !isOwnSubmission.value && reviewStatus.value !== 'final')
 const resultRows = computed(() => submissionDetails.doc?.result || [])
 const hasOpenQuestions = computed(() =>
 	resultRows.value.some((row) => row.question_type == 'Open Ended')
@@ -794,19 +841,6 @@ const overrideCount = computed(
 const openUngradedCount = computed(
 	() => openRows.value.filter((row) => !row.graded).length
 )
-
-// The second pass (card #47): editing an auto row's score IS the override.
-// The verdict chip follows the teacher's mark - full marks reads correct -
-// and the marker rides the payload's shape, not a client-side flag the
-// endpoint would have to trust: touching an objective row is what the server
-// stamps.
-const markAutoRowDirty = (resultRow, value) => {
-	resultRow.marks = value
-	resultRow.is_correct =
-		Number(resultRow.marks) >= Number(resultRow.marks_out_of ?? 0) ? 1 : 0
-	resultRow.teacher_override = 1
-	markRowDirty(resultRow)
-}
 
 const showFinishReview = ref(false)
 const finalizeResource = createResource({
@@ -864,17 +898,32 @@ const gradeResource = createResource({
 const dirtyRows = ref(new Map())
 const rowSeq = new Map()
 
-const markRowDirty = (resultRow) => {
+const changeMarks = (resultRow, value) => {
+	const empty = value == null || value === ''
+	const objective = resultRow.question_type !== 'Open Ended'
+	const score = empty ? 0 : Number(value)
+	resultRow.marks = empty ? '' : value
+	resultRow.graded = empty ? 0 : 1
+	const invalid =
+		(empty && objective) ||
+		!Number.isInteger(score) ||
+		score < 0 ||
+		score > resultRow.marks_out_of
+	if (objective && !invalid) {
+		resultRow.teacher_override = 1
+		resultRow.is_correct = Number(score === Number(resultRow.marks_out_of))
+	}
 	const seq = (rowSeq.get(resultRow.name) || 0) + 1
 	rowSeq.set(resultRow.name, seq)
 	// Card #47: an objective row's edit also carries its re-derived verdict;
 	// open rows keep the graded-flag contract of task #35.
-	const isObjective = resultRow.question_type != 'Open Ended'
+
 	dirtyRows.value.set(resultRow.name, {
 		name: resultRow.name,
-		marks: resultRow.marks ?? 0,
-		graded: isObjective ? 1 : resultRow.graded ? 1 : 0,
-		is_correct: isObjective ? (resultRow.is_correct ? 1 : 0) : undefined,
+		marks: empty ? 0 : score,
+		invalid,
+		max: resultRow.marks_out_of,
+		graded: resultRow.graded ? 1 : 0,
 		seq,
 	})
 	autoSave()
@@ -893,20 +942,22 @@ const saveSubmission = async (opts = {}) => {
 
 const saveBatch = () => new Promise((resolve) => {
 	const batch = [...dirtyRows.value.values()]
+	const invalid = batch.find(row => row.invalid)
+	if (invalid) {
+		toast.error(__('Enter a whole number from 0 to {0}.').format(String(invalid.max)))
+		return resolve(false)
+	}
 	const request = gradeResource.submit(
 		{
 			submission: props.submission,
-			grades: batch.map(({ name, marks, graded, is_correct }) =>
-				is_correct === undefined
-					? { name, marks, graded }
-					: { name, marks, graded, is_correct }
-			),
+			grades: batch.map(({ name, marks, graded }) => ({ name, marks, graded })),
 		},
 		{
-			onSuccess(response) {
-				if (response?.saved) {
-					submissionDetails.doc.score = response.score
-					submissionDetails.doc.percentage = response.percentage
+			onSuccess(result) {
+				if (result?.saved) {
+					submissionDetails.doc.score = result.score
+					submissionDetails.doc.percentage = result.percentage
+					attemptHistory.reload?.()
 				}
 				for (const sent of batch) {
 					const current = dirtyRows.value.get(sent.name)
@@ -920,7 +971,7 @@ const saveBatch = () => new Promise((resolve) => {
 				resolve(false)
 				toast.error(err.messages?.[0] || err)
 			},
-		}
+		},
 	)
 	request?.catch(() => resolve(false))
 })

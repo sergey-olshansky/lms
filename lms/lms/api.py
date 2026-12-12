@@ -3761,21 +3761,14 @@ def get_course_assessment_progress(course: str, member: str):
 
 def get_course_quiz_progress(course: str, member: str):
 	quizzes = get_assessment_from_lesson(course, "quiz")
-	attempts = []
+	from lms.lms.quiz_history import best_attempt, history
 
+	attempts = []
+	by_quiz = history(member, quizzes)
 	for quiz in quizzes:
-		submissions = frappe.get_all(
-			"LMS Quiz Submission",
-			{
-				"quiz": quiz,
-				"member": member,
-			},
-			["name", "score", "percentage", "quiz", "quiz_title"],
-			order_by="creation desc",
-			limit=1,
-		)
-		if len(submissions):
-			attempts.append(submissions[0])
+		best = best_attempt(by_quiz.get(quiz, []))
+		if best:
+			attempts.append(best)
 		else:
 			attempts.append(
 				{

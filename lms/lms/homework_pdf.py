@@ -361,11 +361,12 @@ def download_homework_template_pdf(name: str) -> None:
 
 @frappe.whitelist()
 def download_homework_assignment_pdf(name: str) -> None:
-	"""The PDF of one issued assignment: teacher or privileged staff of THAT
-	assignment (the detail read's own authority, E02.7)."""
+	"""The issued snapshot is available to the assignment's own readers."""
 	doc = frappe.get_doc("LMS Homework Assignment", name)
-	if doc.teacher != frappe.session.user and not homework_api._is_privileged():
+	if frappe.session.user not in (doc.student, doc.teacher) and not homework_api._is_privileged():
 		frappe.throw(_("You cannot view this homework."), frappe.PermissionError)
+	if doc.cancelled and frappe.session.user == doc.student:
+		frappe.throw(_("This homework was recalled by the teacher."), frappe.PermissionError)
 	_download_response(
 		f"homework-{doc.name}", _homework_pdf_bytes(_assignment_payload(doc))
 	)

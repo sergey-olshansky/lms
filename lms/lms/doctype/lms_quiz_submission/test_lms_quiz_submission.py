@@ -25,8 +25,10 @@ class TestSetPercentage(unittest.TestCase):
 		# A negative percentage threw NonNegativeError and the attempt was never recorded.
 		self.assertEqual(self.percentage(-1, 1), 0)
 
-	def test_a_zero_score_leaves_the_percentage_alone(self):
-		self.assertEqual(self.percentage(0, 4), 0)
+	def test_regrading_to_zero_clears_the_previous_percentage(self):
+		submission = SimpleNamespace(score=0, score_out_of=4, percentage=75)
+		LMSQuizSubmission.set_percentage(submission)
+		self.assertEqual(submission.percentage, 0)
 
 
 class TestQuizResultSanitization(BaseTestUtils):

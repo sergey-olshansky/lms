@@ -88,6 +88,7 @@ const Blank = defineComponent({ render: () => h('div') })
 const SIDEBAR = [
 	{ label: 'Home', icon: 'Home', to: 'Home' },
 	{ label: 'Courses', icon: 'BookOpen', to: 'Courses' },
+	{ label: 'Homework workspace', icon: 'KanbanSquare', to: 'HomeworkExecution', activeFor: ['HomeworkExecution'] },
 	{ label: 'Batches', icon: 'Users', to: 'Batches' },
 	{ label: 'Certifications', icon: 'GraduationCap', to: 'Certifications' },
 ]
@@ -187,7 +188,7 @@ describe('a cold deep link to /you', () => {
 describe('what the page shows', () => {
 	it('leaves out the destinations already on the bottom bar', async () => {
 		const { wrapper } = await openYou()
-		for (const primary of ['Home', 'Courses', 'Batches']) {
+		for (const primary of ['Home', 'Courses', 'Homework workspace']) {
 			expect(rowLabelled(wrapper, primary)).toBeUndefined()
 		}
 		expect(rowLabelled(wrapper, 'Certifications')).toBeDefined()

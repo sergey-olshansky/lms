@@ -198,7 +198,7 @@ class TestTeacherSecondPass(TwoPartQuizTestUtils):
 
 	def test_teacher_overrides_the_score_of_an_auto_row(self):
 		self._grade(
-			[{"name": self.rows["Choices"].name, "marks": 1, "is_correct": 0}]
+			[{"name": self.rows["Choices"].name, "marks": 1, "graded": 1}]
 		)
 		row = frappe.get_doc("LMS Quiz Result", self.rows["Choices"].name)
 		self.assertEqual(row.marks, 1)

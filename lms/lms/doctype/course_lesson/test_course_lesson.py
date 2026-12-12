@@ -424,6 +424,13 @@ class TestLessonContentSurvivesSave(BaseTestUtils):
 		stored = frappe.db.get_value("Course Lesson", lesson.name, "content")
 		return json.loads(stored)["blocks"][0]["data"]["text"]
 
+	def test_line_breaks_survive_saving_a_lesson(self):
+		text = "Первая строка\nВторая строка<br><br>После пустой строки"
+		content = _content({"id": "m1", "type": "markdown", "data": {"text": text}})
+		lesson = self._create_lesson("Line breaks", self.chapter.name, self.course.name, content)
+		lesson.reload()
+		self.assertEqual(json.loads(lesson.content)["blocks"][0]["data"]["text"], text)
+
 	def test_field_is_exempt_from_frappe_html_sanitiser(self):
 		"""Guards the docfield property the rest of this class depends on."""
 		meta = frappe.get_meta("Course Lesson")

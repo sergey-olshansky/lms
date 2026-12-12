@@ -1,5 +1,5 @@
 <template>
-	<div class="flex h-full flex-col">
+	<div class="flex h-full min-w-0 flex-col overflow-y-auto">
 		<PageHeader :breadcrumbs="breadcrumbs">
 			<template #actions>
 				<Button
@@ -20,20 +20,33 @@
 			active="HomeworkExecution"
 			:student="student"
 		/>
-		<div class="space-y-3 px-4 py-4 md:px-6">
-			<p class="text-sm text-ink-gray-6">
-				{{
-					canPickStudent
-						? __(
-								'Track assigned homework here. Choose a student to open their board. Open work awaiting review to accept it or return it with a comment.'
-							)
-						: __(
-								'Open a homework card, read the materials and pass the tests. Your progress is saved automatically; the teacher accepts the completed work.'
-							)
-				}}
-			</p>
+		<div class="flex flex-wrap items-center gap-3 px-4 py-3 md:px-6">
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<h1 class="text-xl font-semibold text-ink-gray-9">
+					{{
+						overviewOpen
+							? __('Students')
+							: canPickStudent
+								? __('Student board')
+								: __('My homework')
+					}}
+				</h1>
+				<div class="flex gap-1">
+					<Button
+						v-if="canPickStudent && student"
+						@click="openStudentBoard('')"
+						>{{ __('All students') }}</Button
+					>
+					<Button v-if="overviewOpen" @click="byStudent = !byStudent">{{
+						byStudent ? __('All assignments') : __('Students')
+					}}</Button>
+					<Button v-else @click="listMode = !listMode">{{
+						listMode ? __('Board') : __('List')
+					}}</Button>
+				</div>
+			</div>
 			<HomeworkStudentPicker
-				v-if="canPickStudent"
+				v-if="canPickStudent && !overviewOpen"
 				v-model="student"
 				empty-label="All students"
 				class="w-full sm:w-96"
@@ -45,7 +58,9 @@
 				type="text"
 				v-model="search"
 				class="w-full sm:w-64"
-				:placeholder="__('Search')"
+				:placeholder="
+					overviewOpen && byStudent ? __('Student or assignment') : __('Search')
+				"
 				:aria-label="__('Search')"
 			>
 				<template #prefix>
@@ -99,7 +114,42 @@
 					{{ statusLabel(label) }}: {{ count }}
 				</span>
 			</div>
-			<div class="overflow-x-auto rounded-6 border border-outline-gray-2">
+			<div v-if="byStudent" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+				<button
+					v-for="person in overviewRows"
+					:key="person.student"
+					type="button"
+					class="student-card"
+					@click="openStudentBoard(person.student)"
+				>
+					<span class="flex items-center gap-3">
+						<span class="person-initial">{{ person.student_name?.[0] }}</span>
+						<strong class="min-w-0 flex-1 truncate">{{
+							person.student_name
+						}}</strong>
+						<span class="lucide-chevron-right size-4" />
+					</span>
+					<span class="mt-4 flex flex-wrap gap-2 text-sm">
+						<span>{{ __('Homework') }} · {{ person.total }}</span>
+						<span class="text-ink-blue-6"
+							>{{ __('In progress') }} · {{ person.active }}</span
+						>
+						<b v-if="person.review" class="text-ink-orange-6"
+							>{{ statusLabel('Review') }} · {{ person.review }}</b
+						>
+						<span v-if="person.overdue" class="text-ink-red-5"
+							>{{ __('Overdue') }} · {{ person.overdue }}</span
+						>
+					</span>
+				</button>
+				<p v-if="!overviewRows.length" class="py-6 text-sm text-ink-gray-6">
+					{{ overview.loading ? __('Loading…') : __('No homework found') }}
+				</p>
+			</div>
+			<div
+				v-else
+				class="overflow-x-auto rounded-6 border border-outline-gray-2"
+			>
 				<table
 					class="w-full min-w-[580px] text-sm"
 					data-testid="homework-overview"
@@ -261,14 +311,19 @@
 		</div>
 		<div
 			v-else-if="!overviewOpen"
-			class="board-scroll min-h-0 flex-1 overflow-x-auto overflow-y-auto px-4 pb-4 md:px-6"
+			class="board-scroll px-4 pb-4 md:px-6"
 			data-testid="homework-board"
 		>
-			<div class="flex h-full min-w-[720px] items-start gap-4">
+			<div
+				class="board-grid"
+				:class="{ 'list-mode': listMode || statusFilter }"
+			>
 				<section
 					v-for="column in columns"
 					:key="column.status"
-					class="flex w-[260px] shrink-0 flex-col rounded-6 bg-surface-gray-2"
+					v-show="!statusFilter || column.status === statusFilter"
+					class="board-column min-w-0 rounded-7"
+					:data-status="column.status"
 					:aria-label="statusLabel(column.status)"
 					:data-testid="`board-column-${column.status}`"
 				>
@@ -287,7 +342,7 @@
 						{{ columnHint(column.status) }}
 					</p>
 
-					<div class="flex flex-1 flex-col gap-2 overflow-y-auto p-2">
+					<div class="flex flex-col gap-3 p-2">
 						<p
 							v-if="!column.cards.length"
 							class="px-1 py-3 text-center text-xs text-ink-gray-5"
@@ -304,15 +359,16 @@
 							role="button"
 							:aria-label="card.title"
 							@click="openCard(card)"
-							@keydown.enter="openCard(card)"
+							@keydown.enter.self="openCard(card)"
+							@keydown.space.self.prevent="openCard(card)"
 						>
 							<h4
-								class="text-sm font-medium text-ink-gray-9"
+								class="break-words text-base font-semibold leading-5 text-ink-gray-9"
 								:title="card.title"
 							>
 								{{ card.title }}
 							</h4>
-							<p class="mt-0.5 text-xs text-ink-gray-5">
+							<p v-if="!canPickStudent" class="mt-1 text-xs text-ink-gray-5">
 								{{ card.teacher_name }}
 							</p>
 
@@ -354,7 +410,7 @@
 									class="h-1.5 w-full overflow-hidden rounded-full bg-surface-gray-3"
 								>
 									<div
-										class="h-full rounded-full bg-surface-green-7"
+										class="card-progress h-full rounded-full"
 										:style="{ width: progressPercent(card) + '%' }"
 									/>
 								</div>
@@ -384,6 +440,17 @@
 										: __('Continue homework')
 								}}
 							</Button>
+							<Button
+								v-if="canPickStudent"
+								class="mt-3 w-full"
+								:variant="column.status === 'Review' ? 'solid' : 'outline'"
+								@click.stop="openCard(card)"
+								>{{
+									column.status === 'Review'
+										? __('Review homework')
+										: __('Progress and tests')
+								}}</Button
+							>
 						</article>
 
 						<Button
@@ -435,7 +502,7 @@ const BOARD_STATUSES = ['To Do', 'In Progress', 'Review', 'Done']
 const STATUS_LABELS = {
 	'To Do': 'To Do',
 	'In Progress': 'In Progress',
-	Review: 'Review',
+	Review: 'Awaiting teacher review',
 	Done: 'Homework accepted',
 }
 const statusLabel = (status) => __(STATUS_LABELS[status] || status)
@@ -618,6 +685,8 @@ const statusOptions = computed(() => [
 // zone and disagree with the dialog and the detail page.
 // E08: the teacher's cross-student overview -- one table of every issued
 // assignment with full server-side counts and paging.
+const byStudent = ref(true)
+const listMode = ref(false)
 const overviewOpen = ref(false)
 const overviewOffset = ref(0)
 const overviewTotal = ref(0)
@@ -631,6 +700,7 @@ const overview = createResource({
 		course: courseFilter.value || undefined,
 		cancelled_only: cancelledOnly.value,
 		limit: 25,
+		by_student: byStudent.value,
 		offset: overviewOffset.value,
 	}),
 })
@@ -688,6 +758,7 @@ watch(
 watch(
 	[
 		overviewOpen,
+		byStudent,
 		search,
 		statusFilter,
 		overdueOnly,
@@ -703,7 +774,8 @@ watch(student, () => {
 	overviewOpen.value = canPickStudent.value && !student.value
 })
 const openStudentBoard = (studentName) => {
-	overviewOpen.value = false
+	search.value = ''
+	cancelledOnly.value = false
 	student.value = studentName
 }
 const dueLabel = (card) => siteWallClockShort(card.due_at_iso || '')
@@ -799,3 +871,85 @@ const breadcrumbs = computed(() => [
 ])
 usePageMeta(() => ({ title: __('Homework workspace') }))
 </script>
+
+<style scoped>
+.student-card {
+	padding: 18px;
+	border: 1px solid var(--outline-gray-2);
+	border-radius: 14px;
+	text-align: start;
+	color: var(--ink-gray-8);
+	transition:
+		border-color 0.15s,
+		box-shadow 0.15s;
+}
+.student-card:hover {
+	border-color: var(--outline-teal-5);
+	box-shadow: 0 3px 12px var(--surface-alpha-gray-2);
+}
+.person-initial {
+	display: grid;
+	place-items: center;
+	width: 38px;
+	height: 38px;
+	background: var(--surface-teal-2);
+	color: var(--ink-teal-7);
+	font-weight: 600;
+	border-radius: 50%;
+}
+.board-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 224px), 1fr));
+	gap: 14px;
+	align-items: start;
+}
+.board-column {
+	--tone: var(--ink-gray-5);
+	border-top: 3px solid var(--tone);
+	background: color-mix(in srgb, var(--tone) 7%, var(--surface-base));
+}
+.board-column[data-status='In Progress'] {
+	--tone: var(--surface-blue-7);
+}
+.board-column[data-status='Review'] {
+	--tone: var(--surface-orange-7);
+}
+.board-column[data-status='Done'] {
+	--tone: var(--surface-teal-7);
+}
+.card-progress {
+	background: var(--tone);
+}
+.list-mode {
+	grid-template-columns: 1fr;
+}
+.list-mode article {
+	display: grid;
+	grid-template-columns: 2fr 1fr 1fr auto;
+	align-items: center;
+	gap: 12px;
+}
+.list-mode article p,
+.list-mode article div,
+.list-mode article button {
+	margin-top: 0;
+}
+.list-mode article > p {
+	display: none;
+}
+@media (max-width: 720px) {
+	.board-grid {
+		grid-template-columns: 1fr;
+	}
+	.list-mode article {
+		display: block;
+	}
+	.list-mode article div,
+	.list-mode article button {
+		margin-top: 8px;
+	}
+	.board-column:has(article) {
+		order: -1;
+	}
+}
+</style>

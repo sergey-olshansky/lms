@@ -124,10 +124,10 @@ afterEach(() => {
 // same mock as in the other test files (see ChapterModal.test.ts).
 const i18nMocks = { global: { mocks: { __: (s: string) => s } } }
 
-async function mountPdf() {
+async function mountPdf(file = '/files/x.pdf') {
 	const { default: PdfBlock } = await import('@/components/PdfBlock.vue')
 	const wrapper = mount(PdfBlock, {
-		props: { file: '/files/x.pdf' },
+		props: { file },
 		...i18nMocks
 	})
 	await flushPromises()
@@ -136,6 +136,17 @@ async function mountPdf() {
 }
 
 describe('PdfBlock', () => {
+	it('keeps the gated lesson URL and downloads the original PDF filename', async () => {
+		const url = '/api/method/lms.lms.doctype.course_lesson.course_lesson.serve_resource?file_url=' +
+			encodeURIComponent('/private/files/Урок 1.pdf')
+		const wrapper = await mountPdf(url)
+		const download = wrapper.get('a.pdf-download')
+		expect(download.attributes('href')).toBe(url)
+		expect(download.attributes('download')).toBe('Урок 1.pdf')
+		expect(wrapper.text()).toContain('Урок 1.pdf')
+		wrapper.unmount()
+	})
+
 	it('shows a loading state, then renders one placeholder per page', async () => {
 		const wrapper = await mountPdf()
 		expect(wrapper.findAll('.pdf-page')).toHaveLength(3)

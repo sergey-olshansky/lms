@@ -6,7 +6,10 @@ R01-R03, R05, R08-R10; hotfix 2026-10-25 after the first production release).
 
 A student may attach common image, document, PDF, and text formats to THEIR
 assignment -- bound to the (assignment, student) pair, never to the shared
-template, with a quota of 20 MiB TOTAL across every file of that solution.
+template, with a quota of 100 MiB TOTAL across every file of that solution
+(raised from 20 MiB by owner directive, card #45).
+Release marker 2026-11-12 (card #45): docs-only line minting a fresh build
+revision; no product behavior changed.
 Supported extensions are explicitly listed; known containers are checked
 against their real signatures, so a renamed mismatch is refused.
 
@@ -32,6 +35,14 @@ straight to ``upload_solution_file`` (single request: private storage,
 verification and quota registration commit together, and frappe's
 website-user mime allowlist on the generic endpoint stops gating homework
 solutions).
+
+Card #45 (batch + archive): the same transport now carries a BATCH of phone
+photos -- the uploader posts the picked files sequentially, ONE request per
+file, so every per-file verdict (ownership, container, quota) stays atomic
+and a mid-batch quota overflow leaves the files that already fit registered.
+Teachers and privileged staff additionally get ``download_solution_archive``:
+one streamed zip of the assignment's solution attachments, entry-named
+``<student_name>-<original filename>``.
 """
 
 from __future__ import annotations
@@ -40,15 +51,20 @@ import io
 import mimetypes
 import os
 import re
+import shutil
+import tempfile
 import zipfile
+from urllib.parse import quote
 
 import frappe
 from frappe import _
 from frappe.core.doctype.file.utils import get_safe_file_name
 from frappe.utils import cint
+from werkzeug.wrappers import Response
 
-# E03.3: one number, one meaning -- 20 * 1024 * 1024 bytes, total per solution.
-ATTACHMENT_QUOTA_BYTES = 20 * 1024 * 1024
+# E03.3: one number, one meaning -- 100 * 1024 * 1024 bytes, total per
+# solution (card #45: raised from 20 MiB so a batch of phone photos fits).
+ATTACHMENT_QUOTA_BYTES = 100 * 1024 * 1024
 
 # Homework solutions accept common image, document, and text formats. Unknown
 # extensions (especially executable formats) are refused. Known containers
@@ -433,6 +449,121 @@ def delete_attachment(attachment: str) -> dict:
 		if not frappe.flags.in_test:
 			frappe.db.commit()
 	return {"deleted": True, "state": _public_state(row.assignment)}
+
+# --- Solution photo archive (card #45) -------------------------------------------
+#
+# One ZIP of every attachment row of the assignment, for the same readers the
+# panel serves (the assignment's student, its teacher, and privileged staff).
+# The archive is a VIEW over the stored bytes, never a new quota: its total is
+# the quota that already gated every registration. The ZIP is assembled into a
+# disk-backed spool and streamed as a werkzeug Response (frappe v16 passes a
+# Response returned by a whitelisted method straight through), so the worker's
+# memory stays bounded no matter how close the solution sits to 100 MiB.
+
+_ARCHIVE_CHUNK = 1024 * 1024
+_SPOOL_MEM_LIMIT = 1024 * 1024
+
+
+def _archive_entry_name(student_name: str, file_name: str, used: set) -> str:
+	"""`<student_name>-<original filename>`, disambiguated when the same
+	student uploaded two files with the same name (an extractor must never
+	face two identical entry names)."""
+	base = get_safe_file_name(f"{student_name}-{file_name or 'file'}") or "file"
+	if base not in used:
+		used.add(base)
+		return base
+	stem, dot, ext = base.rpartition(".")
+	if not dot:
+		stem, ext = base, ""
+	index = 2
+	while True:
+		candidate = f"{stem} ({index}){dot}{ext}" if ext else f"{stem} ({index})"
+		if candidate not in used:
+			used.add(candidate)
+			return candidate
+		index += 1
+
+
+def _copy_into_zip(zf: zipfile.ZipFile, entry: str, file_doc) -> None:
+	"""Write ONE file's bytes into the archive without holding them (or the
+	whole archive) in memory: the on-disk private file streams chunk-by-chunk;
+	files whose bytes are not on disk (defensive path) fall back to the
+	platform's own reader."""
+	disk_path = None
+	try:
+		disk_path = file_doc.get_full_path()
+	except Exception:
+		disk_path = None
+	if disk_path and os.path.isfile(disk_path):
+		with zf.open(entry, "w") as dst, open(disk_path, "rb") as src:
+			shutil.copyfileobj(src, dst, _ARCHIVE_CHUNK)
+	else:
+		content = file_doc.get_content()
+		if isinstance(content, str):
+			content = content.encode("utf-8", "surrogateescape")
+		zf.writestr(entry, content)
+
+
+@frappe.whitelist()
+def download_solution_archive(assignment: str | None = None) -> Response:
+	"""Stream every solution attachment of the assignment as ONE zip.
+
+	Gate: the assignment's own student, its teacher, or privileged staff --
+	exactly the readers `list_attachments` serves (the row hooks keep guarding
+	the private bytes underneath). Entries are named
+	`<student_name>-<original filename>` so a teacher downloading several
+	solutions can tell them apart."""
+	doc = _assignment_for_student(assignment or "")
+	rows = _quota_state(assignment)["rows"]
+	if not rows:
+		frappe.throw(_("This solution has no attached files to archive."))
+	student_name = frappe.utils.get_fullname(doc.student) or doc.student
+	return _stream_archive(rows, student_name, f"solution-{doc.name}.zip")
+
+
+@frappe.whitelist()
+def download_material_archive(assignment: str) -> Response:
+	from lms.lms.homework_materials import _material_download_allowed
+
+	doc = _assignment_for_student(assignment)
+	if doc.cancelled or not doc.materials:
+		frappe.throw(_("No materials available."))
+	for row in doc.materials:
+		if not _material_download_allowed(frappe.get_doc("File", row.file), frappe.session.user):
+			frappe.throw(_("You are not allowed to download this material."), frappe.PermissionError)
+	return _stream_archive(doc.materials, doc.name, f"materials-{doc.name}.zip")
+
+
+def _stream_archive(rows, prefix: str, filename: str) -> Response:
+	spool = tempfile.SpooledTemporaryFile(max_size=_SPOOL_MEM_LIMIT)
+	try:
+		with zipfile.ZipFile(spool, "w", zipfile.ZIP_STORED) as zf:
+			used_names: set = set()
+			for row in rows:
+				file_doc = frappe.get_doc("File", row.file)
+				entry = _archive_entry_name(prefix, row.file_name or file_doc.file_name or "file", used_names)
+				_copy_into_zip(zf, entry, file_doc)
+		spool.seek(0)
+
+		def _chunks():
+			try:
+				while True:
+					chunk = spool.read(_ARCHIVE_CHUNK)
+					if not chunk:
+						break
+					yield chunk
+			finally:
+				spool.close()
+
+		response = Response(_chunks(), mimetype="application/zip")
+		response.headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
+		response.headers["Cache-Control"] = "private, no-store"
+		# If the stream is closed early or never iterated, the spool still dies.
+		response.call_on_close(spool.close)
+		return response
+	except Exception:
+		spool.close()
+		raise
 
 
 def _public_state(assignment: str) -> dict:

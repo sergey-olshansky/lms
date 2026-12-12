@@ -467,7 +467,7 @@ def passed_quiz_evidence(member: str, quiz: str) -> str | None:
 		"LMS Quiz Submission",
 		filters={"quiz": quiz, "member": member},
 		fields=["name", "percentage", "passing_percentage"],
-		order_by="creation desc",
+		order_by="percentage desc, creation desc, name desc",
 	)
 	live_threshold = None
 	for row in attempts:
@@ -1110,32 +1110,34 @@ def _any_requirement_unavailable(assignment) -> bool:
 	)
 
 
-def accept(assignment_name: str, comment: str | None = None) -> dict:
+def accept(assignment_name: str, comment: str | None = None, *, accept_anyway: bool = False) -> dict:
 	assignment = _get_teachable_assignment(assignment_name)
 	_refuse_cancelled(assignment)
 	if assignment.status == STATUS_DONE:
 		# A repeated confirmation is not a second audit row (A25).
 		return {"status": STATUS_DONE}
-	if assignment.status != STATUS_REVIEW:
+	previous_status = assignment.status
+	if previous_status != STATUS_REVIEW and not (
+		accept_anyway and previous_status in (STATUS_TO_DO, STATUS_IN_PROGRESS)
+	):
 		frappe.throw(_("Only homework in Review can be accepted."))
-	# "Требования по-прежнему валидны" (spec 7): a source deleted while the card
-	# sat in Review must be fixed or recalled, not accepted as done.
-	dead = [
-		row.label
-		for row in assignment.requirements
-		if row.requirement_type in CHECKABLE_TYPES and not source_alive(row)
-	]
-	if dead:
-		frappe.throw(
-			_("Some materials are no longer available: {0}.").format(frappe.bold(", ".join(dead))),
-			frappe.ValidationError,
-		)
+	if not accept_anyway:
+		dead = [
+			row.label
+			for row in assignment.requirements
+			if row.requirement_type in CHECKABLE_TYPES and not source_alive(row)
+		]
+		if dead:
+			frappe.throw(
+				_("Some materials are no longer available: {0}.").format(frappe.bold(", ".join(dead))),
+				frappe.ValidationError,
+			)
 
 	assignment.status = STATUS_DONE
 	assignment.reviewed_by = frappe.session.user
 	assignment.reviewed_at = now_datetime()
 	assignment.needs_revision = 0
-	_add_history(assignment, "accepted", STATUS_REVIEW, STATUS_DONE, comment)
+	_add_history(assignment, "accepted", previous_status, STATUS_DONE, comment)
 	assignment.flags.homework_service = True
 	assignment.save(ignore_permissions=True)
 	return {"status": STATUS_DONE}

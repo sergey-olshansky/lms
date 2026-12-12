@@ -72,7 +72,7 @@ describe('one homework workspace for each role', () => {
 	it('gives the teacher one entrance spanning templates, issue and execution', () => {
 		userResource.data.is_instructor = 1
 		expect(homeworkLinks()).toHaveLength(1)
-		expect(homeworkLinks()[0].to).toBe('HomeworkLibrary')
+		expect(homeworkLinks()[0].to).toBe('HomeworkExecution')
 		expect(homeworkLinks()[0].activeFor).toEqual(
 			expect.arrayContaining([
 				'HomeworkNew',
@@ -87,7 +87,7 @@ describe('one homework workspace for each role', () => {
 	it('has the same single entrance on mobile', () => {
 		userResource.data.is_instructor = 1
 		expect(homeworkLinks(true)).toHaveLength(1)
-		expect(homeworkLinks(true)[0].to).toBe('HomeworkLibrary')
+		expect(homeworkLinks(true)[0].to).toBe('HomeworkExecution')
 	})
 
 	it('preserves direct links to existing homework pages', () => {

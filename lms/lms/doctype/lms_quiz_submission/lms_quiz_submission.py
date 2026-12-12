@@ -17,7 +17,9 @@ class LMSQuizSubmission(Document):
 		self.validate_marks()
 		self.validate_grading_flags()
 		self.set_review_status()
-		self.set_percentage()
+		# Historical summary-only attempts have no answer rows to recompute.
+		if self.result:
+			self.set_percentage()
 
 	def sanitize_result_html(self):
 		"""A child doctype fires no doc_events, so the parent cleans its rows. Both fields
@@ -155,7 +157,7 @@ class LMSQuizSubmission(Document):
 
 	def set_percentage(self):
 		self.percentage = 0
-		if self.score and self.score_out_of:
+		if self.score_out_of:
 			# Floored at zero, or negative marking throws the whole submission away.
 			self.percentage = max(0, (self.score / self.score_out_of) * 100)
 
@@ -236,21 +238,14 @@ def save_submission_grades(submission: str, grades: list | None = None) -> dict:
 	answers them with PermissionError -- so the UI grades through THIS endpoint
 	instead. It re-checks the authority itself: the session user must be a
 	reviewer of THIS quiz (its author or an instructor of a course/batch that
-	places it) and must not be the member. Only ``marks``, ``graded`` and
-	``is_correct`` of rows of THIS submission are writable: member, quiz, owner,
-	answers and row membership are not. The save still runs the controller's
-	validate (marks bounds, flag normalization, attempt limit exempt for
-	updates) and the homework recompute rides its on_update hook.
-
-	Card #47 second pass: the teacher may grade ANY row, the auto-checked part
-	included -- touching an objective row's marks or verdict stamps it
-	``teacher_override`` so "the teacher changed the automation here" stays
-	distinguishable from "the preliminary verdict stood". Untouched objective
-	rows keep their automatic marks untouched.
-	"""
+	places it) and must not be the member. Only ``marks`` and ``graded`` of
+	answered rows of THIS submission are writable. Correctness is derived
+	server-side, never accepted from the client. The save still runs
+	the controller's validate (marks bounds, flag normalization, attempt limit
+	exempt for updates) and the homework recompute rides its on_update hook."""
 	if not isinstance(submission, str) or not submission:
 		frappe.throw(_("Invalid quiz submission."), frappe.ValidationError)
-	if not isinstance(grades, list):
+	if not isinstance(grades, list) or not grades:
 		frappe.throw(_("Invalid grades payload."), frappe.ValidationError)
 
 	doc = frappe.get_doc("LMS Quiz Submission", submission, for_update=True)
@@ -267,13 +262,15 @@ def save_submission_grades(submission: str, grades: list | None = None) -> dict:
 		frappe.throw(_("This review is already final."), frappe.ValidationError)
 
 	rows_by_name = {row.name: row for row in doc.result}
-	allowed_fields = {"marks", "graded", "is_correct"}
+	allowed_fields = {"marks", "graded"}
 	for grade in grades:
-		if not isinstance(grade, dict):
+		if not isinstance(grade, dict) or not isinstance(grade.get("name"), str):
 			frappe.throw(_("Invalid grades payload."), frappe.ValidationError)
 		row = rows_by_name.get(grade.get("name"))
 		if row is None:
 			frappe.throw(_("This submission does not have the question being graded."), frappe.ValidationError)
+		if row.question_type != "Open Ended" and not (row.answer or "").strip():
+			frappe.throw(_("Cannot grade an unanswered question."))
 		unknown = set(grade) - allowed_fields - {"name"}
 		if unknown:
 			frappe.throw(
@@ -282,25 +279,22 @@ def save_submission_grades(submission: str, grades: list | None = None) -> dict:
 				),
 				frappe.ValidationError,
 			)
-		touched = False
-		if "marks" in grade:
-			value = grade["marks"]
-			if value in ("", None) and not cint(grade.get("graded", 1)):
-				value = 0
-			if not str(value).isascii() or not str(value).isdigit() or cint(value) > cint(row.marks_out_of):
-				frappe.throw(_("Enter a whole number between zero and the maximum mark."), frappe.ValidationError)
-			row.marks = cint(value)
-			touched = True
-		if "is_correct" in grade:
-			row.is_correct = 1 if cint(grade["is_correct"]) else 0
-			touched = True
-		if "graded" in grade:
-			row.graded = 1 if cint(grade["graded"]) else 0
-		# A hand-set mark or verdict on a machine-graded row IS the override the
-		# owner asked to stay distinguishable (card #47); open answers are graded
-		# by hand by design, so their normal grading is not an override.
-		if touched and row.question_type != "Open Ended":
+		marks = grade.get("marks")
+		if marks in ("", None) and not cint(grade.get("graded", 1)):
+			marks = 0
+		if isinstance(marks, str) and len(marks) <= 10 and marks.isascii() and marks.isdigit():
+			marks = int(marks)
+		if type(marks) is not int or not 0 <= marks <= cint(row.marks_out_of):
+			frappe.throw(_("Enter a whole number from 0 to {0}.").format(row.marks_out_of))
+		if row.question_type == "Open Ended":
+			row.graded = 1 if cint(grade.get("graded", 1)) else 0
+			if not row.graded:
+				marks = 0
+		else:
+			row.graded = 1
 			row.teacher_override = 1
+			row.is_correct = int(marks == cint(row.marks_out_of))
+		row.marks = marks
 
 	doc.save(ignore_permissions=True)
 	return {"saved": True, "score": doc.score, "percentage": doc.percentage}

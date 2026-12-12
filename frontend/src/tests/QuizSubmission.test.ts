@@ -253,7 +253,7 @@ describe('Quiz submission review', () => {
 		await wrapper.findAll('button').find(b => b.text() === 'Finish Review')!.trigger('click')
 		await wrapper.get('#confirm').trigger('click')
 		expect(state.finish).not.toHaveBeenCalled()
-		expect(state.grades.grades[0]).toMatchObject({ marks: '0', graded: 1 })
+		expect(state.grades.grades[0]).toMatchObject({ marks: 0, graded: 1 })
 		state.pendingSave.resolve()
 		await vi.waitFor(() => expect(state.finish).toHaveBeenCalledTimes(1))
 		wrapper.unmount()
@@ -317,8 +317,8 @@ describe('Quiz submission review', () => {
 		wrapper.unmount()
 		expect(state.grades?.submission).toBe('SUBM-1')
 		expect(state.grades?.grades).toEqual([
-			{ name: state.result[2].name, marks: '2', graded: 1 },
-			{ name: state.result[1].name, marks: '1', graded: 1, is_correct: 1 },
+			{ name: state.result[2].name, marks: 2, graded: 1 },
+			{ name: state.result[1].name, marks: 1, graded: 1 },
 		])
 	})
 
@@ -328,12 +328,12 @@ describe('Quiz submission review', () => {
 	it('keeps the marks input after the first grading keystroke', async () => {
 		const { nextTick } = await import('vue')
 		const wrapper = render()
-		const input = wrapper.find('input[type="number"]')
+		const input = wrapper.findAll('input[type="number"]')[2]
 		await input.setValue('1')
 		await nextTick()
 		expect(wrapper.find('input[type="number"]').exists()).toBe(true)
 		// A full-mark verdict recorded: still editable, not frozen static.
-		await wrapper.find('input[type="number"]').setValue('15')
+		await input.setValue('3')
 		await nextTick()
 		expect(wrapper.find('input[type="number"]').exists()).toBe(true)
 		wrapper.unmount()
