@@ -165,7 +165,7 @@
 						v-if="element.kind === 'section'"
 						class="outline-section-row"
 						:data-outline-key="element.key"
-						:style="outlineDrag?.state.hoveredTarget === section.name && outlineDrag?.state.hoveredBefore === element.key ? { boxShadow: 'inset 0 2px 0 var(--outline-blue-2, #2490ef)' } : undefined"
+						:style="outlineDrag?.state.hoveredTarget === section.name && outlineDrag?.state.hoveredBefore === element.key ? { boxShadow: 'inset 0 2px 0 var(--outline-blue-2)' } : undefined"
 						:class="[
 							childIndentClass,
 							element.node!.is_scorm_package ? 'scorm-section-row' : '',
@@ -203,7 +203,7 @@
 					<div
 						v-else-if="element.kind === 'folder'"
 						:data-outline-key="element.key"
-						:style="outlineDrag?.state.hoveredTarget === section.name && outlineDrag?.state.hoveredBefore === element.key ? { boxShadow: 'inset 0 2px 0 var(--outline-blue-2, #2490ef)' } : undefined"
+						:style="outlineDrag?.state.hoveredTarget === section.name && outlineDrag?.state.hoveredBefore === element.key ? { boxShadow: 'inset 0 2px 0 var(--outline-blue-2)' } : undefined"
 						:class="childIndentClass"
 					>
 						<FolderRow
@@ -227,7 +227,7 @@
 					<div
 						v-else
 						:data-outline-key="element.key"
-						:style="outlineDrag?.state.hoveredTarget === section.name && outlineDrag?.state.hoveredBefore === element.key ? { boxShadow: 'inset 0 2px 0 var(--outline-blue-2, #2490ef)' } : undefined"
+						:style="outlineDrag?.state.hoveredTarget === section.name && outlineDrag?.state.hoveredBefore === element.key ? { boxShadow: 'inset 0 2px 0 var(--outline-blue-2)' } : undefined"
 					class="outline-row outline-lesson-row flex w-full min-w-0 items-start gap-2 rounded-4 px-2 py-2 text-ink-gray-9 transition-colors hover:bg-surface-gray-1"
 					:class="[
 						childIndentClass,

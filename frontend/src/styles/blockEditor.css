@@ -432,3 +432,10 @@ code.inline-code {
 	font-weight: 500;
 	letter-spacing: normal;
 }
+
+/* The built-in paragraph tool also renders pasted and older lesson blocks.
+   Preserve text-node newlines and space for an empty paragraph in the reader. */
+.codex-editor .ce-paragraph {
+	white-space: pre-wrap;
+	min-height: 1lh;
+}

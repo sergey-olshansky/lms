@@ -65,7 +65,7 @@
 					<div
 						class="chapter-item"
 						:data-outline-key="`section-${chapter.name}`"
-						:style="outlineDrag.state.hoveredTarget === null && outlineDrag.state.hoveredBefore === `section-${chapter.name}` ? { boxShadow: 'inset 0 2px 0 var(--outline-blue-2, #2490ef)' } : undefined"
+						:style="outlineDrag.state.hoveredTarget === null && outlineDrag.state.hoveredBefore === `section-${chapter.name}` ? { boxShadow: 'inset 0 2px 0 var(--outline-blue-2)' } : undefined"
 						:class="chapter.is_scorm_package ? 'scorm-section-row' : ''"
 					>
 						<SectionRow

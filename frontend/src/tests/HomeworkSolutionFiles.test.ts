@@ -314,7 +314,7 @@ describe('HomeworkSolutionFiles (teacher gallery + archive, card #45)', () => {
 		wrapper.unmount()
 	})
 
-	it('links the streamed zip archive for the teacher scope only', async () => {
+	it('links the streamed zip archive for the teacher and the student', async () => {
 		const wrapper = await render(true)
 		const link = wrapper.find('[data-testid="solution-archive-download"]')
 		expect(link.exists()).toBe(true)
@@ -324,7 +324,7 @@ describe('HomeworkSolutionFiles (teacher gallery + archive, card #45)', () => {
 		wrapper.unmount()
 
 		const asStudent = await render(false)
-		expect(asStudent.find('[data-testid="solution-archive-download"]').exists()).toBe(false)
+		expect(asStudent.find('[data-testid="solution-archive-download"]').exists()).toBe(true)
 		asStudent.unmount()
 	})
 

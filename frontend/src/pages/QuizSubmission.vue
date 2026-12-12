@@ -49,7 +49,7 @@
 			</template>
 			<template v-else>
 				<Badge
-					v-if="submissionDetails.isDirty"
+					v-if="dirtyRows.size"
 					:label="__('Not Saved')"
 					variant="subtle"
 					theme="amber"
@@ -89,12 +89,44 @@
 				<h1 class="text-lg-semibold mb-4 px-5 pt-5 text-ink-gray-9 lg:pe-10">
 					{{ submissionDetails.doc.quiz_title }}
 				</h1>
+				<nav
+					v-if="attemptHistory.data?.length"
+					class="mb-4 flex flex-wrap gap-2 px-5"
+					:aria-label="__('Attempts')"
+				>
+					<button
+						v-for="a in attemptHistory.data"
+						:key="a.name"
+						type="button"
+						class="rounded-6 border px-3 py-2 text-start text-sm"
+						:class="
+							a.name === submission
+								? 'border-outline-gray-5 bg-surface-gray-2'
+								: 'border-outline-gray-2 hover:bg-surface-gray-1'
+						"
+						:aria-current="a.name === submission ? 'page' : undefined"
+						:disabled="gradeResource.loading || dirtyRows.size > 0"
+						@click="
+							router.push({
+								name: 'QuizSubmission',
+								params: { submission: a.name },
+							})
+						"
+					>
+						{{ __('Attempt {0}').format(String(a.attempt_number)) }} ·
+						{{ a.pending ? __('Awaiting grading') : a.percentage + '%' }}
+						<span
+							v-if="a.best"
+							class="block text-xs font-medium text-ink-green-5"
+							>{{ __('Best attempt') }}</span
+						>
+					</button>
+				</nav>
 
 				<!-- The report itself is the learner's per-attempt report (#31):
 				     the same shared body, question-for-question and label-for-label,
-				     so the two cannot drift apart. What stays this page's own is the
-				     grader's hand: pending marks are editable in place, and the strict
-				     verdicts of the attempt's grading stay exactly as stored. -->
+				     so the two cannot drift apart. Only the reviewer can edit a score, including
+				     a score originally assigned by automatic grading. -->
 				<div class="px-5 pb-5 lg:pe-10">
 					<QuizAttemptReport
 						:results="submissionDetails.doc.result || []"
@@ -109,37 +141,21 @@
 								>
 									{{ __('Marks:') }}
 								</span>
-								<!-- Task #35 (C01): a typed value IS the verdict --
-								     including a deliberate 0 -- and writes the row's
-								     graded flag in the same edit; clearing the input
-								     takes the verdict back. The flag survives the Int
-								     serialization that stores an ungraded answer as 0.
-								     Task #35 (D01): grades travel through the narrow
-								     save_submission_grades action -- plain Course
-								     Creators hold no write on the doctype, so the
-								     generic document save answers them with 403.
-								     R06: the editor is tied to the ROW TYPE, not the
-								     computed verdict -- a typed verdict flips the
-								     chip to correct/incorrect at once, and the field
-								     must survive that to stay editable. Only an
-								     answered open question shows a field (skipped
-								     rows are filtered out of the report); the
-								     grader's own preview submission stays static. -->
 								<FormControl
-									v-if="
+									v-if="!isOwnSubmission"
+									:model-value="
 										resultRow.question_type === 'Open Ended' &&
-										!isOwnSubmission
+										!resultRow.graded
+											? ''
+											: resultRow.marks
 									"
-									v-model="resultRow.marks"
 									type="number"
+									:aria-label="__('Answer score')"
+									:min="0"
+									:max="row.marks_out_of"
+									:step="1"
 									class="w-20"
-									@update:model-value="
-										(value) => {
-											resultRow.graded =
-												value === null || value === '' ? 0 : 1
-											markRowDirty(resultRow)
-										}
-									"
+									@update:model-value="(value) => changeMarks(resultRow, value)"
 								/>
 								<span
 									v-else
@@ -315,7 +331,7 @@
 											:alt="
 												__('Camera at {0}').format(
 													violationEventLabels[entry.event_type] ||
-														entry.event_type
+														entry.event_type,
 												)
 											"
 											class="w-full rounded-4 border"
@@ -428,11 +444,11 @@ watch(
 	(quiz) => {
 		if (quiz) quizQuestions.fetch()
 	},
-	{ immediate: true }
+	{ immediate: true },
 )
 
 const questionsByName = computed(
-	() => quizQuestions.data?.questions_by_name || {}
+	() => quizQuestions.data?.questions_by_name || {},
 )
 
 // The PDF of this attempt (#33): the teacher-only download endpoint renders
@@ -441,8 +457,8 @@ const questionsByName = computed(
 const downloadPdf = () => {
 	openExternal(
 		`/api/method/lms.lms.doctype.lms_quiz.quiz_attempt_report.download_attempt_report_pdf?submission=${encodeURIComponent(
-			props.submission
-		)}`
+			props.submission,
+		)}`,
 	)
 }
 
@@ -485,7 +501,7 @@ watch(
 	(member) => {
 		if (member) memberImageResource.fetch()
 	},
-	{ immediate: true }
+	{ immediate: true },
 )
 
 const memberImage = computed(() => memberImageResource.data?.user_image || '')
@@ -541,10 +557,13 @@ const breadcrumbs = computed(() => {
 })
 
 const isOwnSubmission = computed(
-	() =>
-		user.data?.is_instructor &&
-		submissionDetails.doc?.member === user.data?.name
+	() => submissionDetails.doc?.member === user.data?.name,
 )
+const attemptHistory = createResource({
+	url: 'lms.lms.quiz_history.review_attempts',
+	makeParams: () => ({ submission: props.submission }),
+	auto: true,
+})
 
 // Task #35 (D01): grades commit through the narrow server action, not the
 // generic document save. Only rows the grader actually touched travel; the
@@ -560,12 +579,26 @@ const gradeResource = createResource({
 const dirtyRows = ref(new Map())
 const rowSeq = new Map()
 
-const markRowDirty = (resultRow) => {
+const changeMarks = (resultRow, value) => {
+	const empty = value == null || value === ''
+	const objective = resultRow.question_type !== 'Open Ended'
+	const score = empty ? 0 : Number(value)
+	resultRow.marks = empty ? '' : value
+	resultRow.graded = empty ? 0 : 1
+	const invalid =
+		(empty && objective) ||
+		!Number.isInteger(score) ||
+		score < 0 ||
+		score > resultRow.marks_out_of
+	if (objective && !invalid)
+		resultRow.is_correct = Number(score === Number(resultRow.marks_out_of))
 	const seq = (rowSeq.get(resultRow.name) || 0) + 1
 	rowSeq.set(resultRow.name, seq)
 	dirtyRows.value.set(resultRow.name, {
 		name: resultRow.name,
-		marks: resultRow.marks ?? 0,
+		marks: empty ? 0 : score,
+		invalid,
+		max: resultRow.marks_out_of,
 		graded: resultRow.graded ? 1 : 0,
 		seq,
 	})
@@ -574,26 +607,40 @@ const markRowDirty = (resultRow) => {
 
 const saveSubmission = (opts = {}) => {
 	if (isOwnSubmission.value || !dirtyRows.value.size) return
+	if (gradeResource.loading) return
 	const batch = [...dirtyRows.value.values()]
+	const invalid = batch.find((row) => row.invalid)
+	if (invalid) {
+		toast.error(
+			__('Enter a whole number from 0 to {0}.').format(String(invalid.max)),
+		)
+		return
+	}
 	gradeResource.submit(
 		{
 			submission: props.submission,
 			grades: batch.map(({ name, marks, graded }) => ({ name, marks, graded })),
 		},
 		{
-			onSuccess() {
+			onSuccess(result) {
+				if (result?.saved) {
+					submissionDetails.doc.score = result.score
+					submissionDetails.doc.percentage = result.percentage
+					attemptHistory.reload()
+				}
 				for (const sent of batch) {
 					const current = dirtyRows.value.get(sent.name)
 					if (current && current.seq === sent.seq) {
 						dirtyRows.value.delete(sent.name)
 					}
 				}
+				if (dirtyRows.value.size) autoSave()
 				if (!opts.silent) toast.success(__('Saved'))
 			},
 			onError(err) {
 				toast.error(err.messages?.[0] || err)
 			},
-		}
+		},
 	)
 }
 

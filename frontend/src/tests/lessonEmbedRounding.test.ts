@@ -81,9 +81,8 @@ describe('the upload block in a lesson', () => {
 
 		expect(wrapper.classList).toContain('not-prose')
 		expect(wrapper.classList).toContain('my-5')
-		const frame = wrapper.querySelector('iframe')
-		expectCard(frame?.parentElement)
-		expect(frame?.classList).toContain('block')
+		expect(wrapper.querySelector('iframe')).toBeNull()
+		expect(wrapper.querySelector('.pdf-block')).toBeTruthy()
 	})
 
 	it('rounds an uploaded image', () => {
@@ -187,7 +186,7 @@ describe('markdown lesson embeds', () => {
 	it.each([
 		['YouTube', '.video-player'],
 		['video', 'video'],
-		['PDF', 'iframe[type="application/pdf"]'],
+		['PDF', '.pdf-block'],
 		['audio', 'audio'],
 		['embed', 'iframe[title="Embedded content"]'],
 	])('rounds the %s embed', (_name, selector) => {

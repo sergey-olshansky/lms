@@ -2712,6 +2712,10 @@ def get_quiz_with_questions(quiz: str) -> dict:
 			)
 			questions_by_name = {row["name"]: row for row in rows}
 
+	if not withhold_questions:
+		from lms.lms.quiz_history import draft_version
+
+		quiz_doc["homework_draft_version"] = draft_version(quiz)
 	return {"quiz": quiz_doc, "questions_by_name": questions_by_name}
 
 
@@ -2818,28 +2822,26 @@ def get_quiz_details(assessment: dict, member: str) -> dict:
 	)
 	assessment.title = assessment_details.title
 
-	existing_submission = frappe.get_all(
-		"LMS Quiz Submission",
-		{
-			"member": member,
-			"quiz": assessment.assessment_name,
-		},
-		["name", "score", "percentage"],
-		order_by="percentage desc",
-	)
+	from lms.lms.quiz_history import best_attempt, history
 
-	if len(existing_submission):
-		assessment.submission = existing_submission[0]
+	quiz = assessment.assessment_name
+	attempts = history(member, [quiz]).get(quiz, [])
+	best = best_attempt(attempts)
+	if best:
+		assessment.submission = best
 		assessment.completed = True
-		assessment.status = assessment.submission.percentage or assessment.submission.score
+		assessment.status = best.percentage
+	elif attempts:
+		assessment.status = _("Awaiting grading")
+		assessment.completed = False
 	else:
 		assessment.status = "Not Attempted"
 		assessment.color = "red"
 		assessment.completed = False
 
 	assessment.edit_url = f"/quizzes/edit/{assessment.assessment_name}"
-	if len(existing_submission):
-		assessment.url = f"/quiz-submission/{existing_submission[0].name}"
+	if attempts:
+		assessment.url = f"/quiz-submission/{(best or attempts[0]).name}"
 	else:
 		assessment.url = f"/quiz/{assessment.assessment_name}"
 

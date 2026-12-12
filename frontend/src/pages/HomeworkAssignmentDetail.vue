@@ -76,7 +76,11 @@
 				class="mx-auto max-w-3xl space-y-6"
 				data-testid="homework-detail"
 			>
-				<header class="space-y-2">
+				<header class="space-y-3">
+					<p v-if="detail.data.viewer_can_teach" class="text-xl font-semibold text-ink-gray-9">{{ detail.data.student_name }}</p>
+					<p v-else class="flex items-center gap-2 font-semibold text-ink-gray-8">
+						<span class="lucide-graduation-cap size-5" />{{ __('From your teacher') }} · {{ detail.data.teacher_name }}
+					</p>
 					<div class="flex flex-wrap items-center gap-2">
 						<h2 class="text-xl font-semibold text-ink-gray-9">
 							{{ detail.data.title }}
@@ -88,10 +92,7 @@
 						</span>
 					</div>
 					<p class="text-sm text-ink-gray-6">
-						<template v-if="detail.data.viewer_can_teach"
-							>{{ __('Student') }}:
-							<strong>{{ detail.data.student_name }}</strong> ·
-						</template>
+
 						{{
 							__('Assigned by {0} on {1}').format(
 								detail.data.teacher_name,
@@ -110,15 +111,15 @@
 							}}</Button
 						>
 						<Button
-							v-if="detail.data.viewer_can_teach"
-							variant="subtle"
-							size="sm"
+							v-if="!detail.data.cancelled || detail.data.viewer_can_teach"
+							variant="outline"
+							class="file-download"
 							@click="downloadAssignmentPdf"
-							>{{ __('Download PDF') }}</Button
+							><template #prefix><span class="lucide-download size-4" /></template>{{ __('Download PDF') }}</Button
 						>
 					</div>
 					<div
-						class="rounded-5 bg-surface-gray-1 p-3 text-sm text-ink-gray-7"
+						class="rounded-6 border-l-4 border-outline-teal-5 bg-surface-gray-1 p-4 text-sm leading-5 text-ink-gray-7"
 						data-testid="homework-next-step"
 					>
 						<p class="font-medium">
@@ -177,8 +178,8 @@
 							{{ __('Teacher materials') }}
 							<a
 								v-if="!detail.data.cancelled"
-								:href="'/api/method/lms.lms.homework_attachments.download_material_archive?assignment=' + encodeURIComponent(detail.data.name)"
-								class="text-xs underline"
+								:href="safeUrl('/api/method/lms.lms.homework_attachments.download_material_archive?assignment=' + encodeURIComponent(detail.data.name))"
+								class="file-download"
 								data-testid="material-archive-download"
 								download
 							>
@@ -206,7 +207,7 @@
 									v-if="row.file_url"
 									:href="safeUrl(row.file_url)"
 									:download="row.file_name || undefined"
-									class="shrink-0 text-xs text-ink-gray-5 underline"
+									class="file-download"
 									:data-testid="`assignment-material-download-${row.name}`"
 								>
 									{{ __('Download') }}
@@ -223,6 +224,14 @@
 					{{ __('This homework was recalled by the teacher.') }}
 					{{ detail.data.cancellation_reason }}
 				</div>
+
+				<HomeworkAttempts v-if="detail.data.viewer_can_teach && !detail.data.cancelled && detail.data.quizzes_total" :key="detail.data.name" :assignment="detail.data.name" :live="['To Do','In Progress'].includes(detail.data.status)" />
+				<HomeworkSolutionFiles
+					:detail="detail"
+					ref="solutionFiles"
+					@state="onSolutionState"
+					@uploading="solutionUploading = $event"
+				/>
 
 				<!-- E06: a work that must be solved by file never auto-submits.
 				     When its materials are done the card sits In Progress,
@@ -332,7 +341,7 @@
 						</p>
 						<div class="divide-y divide-outline-gray-1">
 							<div v-for="row in rows" :key="rowKey(row)" class="px-4 py-2">
-								<div class="flex items-start gap-3">
+								<div class="flex flex-wrap items-start gap-3">
 									<span
 										class="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-4 border"
 										:class="stateClass(row)"
@@ -349,7 +358,7 @@
 											aria-hidden="true"
 										/>
 									</span>
-									<span class="min-w-0 flex-1">
+									<span class="min-w-0 flex-1 basis-32">
 										<span
 											class="block truncate text-sm text-ink-gray-9"
 											:title="row.path"
@@ -400,21 +409,7 @@
 										}}
 									</span>
 									<router-link
-										v-if="
-											detail.data.viewer_can_teach &&
-											row.attempts_exhausted &&
-											row.latest_submission
-										"
-										:to="{
-											name: 'QuizSubmission',
-											params: { submission: row.latest_submission },
-										}"
-										class="shrink-0 text-xs text-ink-gray-5 underline"
-									>
-										{{ __('Review latest attempt') }}
-									</router-link>
-									<router-link
-										v-if="row.route && row.status !== 'Unavailable'"
+										v-if="row.route && row.status !== 'Unavailable' && !(row.quiz && detail.data.viewer_can_teach)"
 										:to="rowRoute(row.route)"
 										class="shrink-0 text-xs text-ink-gray-5 underline"
 										:data-testid="`open-material-${row.lesson || row.quiz}`"
@@ -422,7 +417,7 @@
 										{{ __('Open') }}
 									</router-link>
 									<router-link
-										v-if="row.quiz"
+										v-if="row.quiz && (!detail.data.viewer_can_teach || row.review_submission)"
 										:to="attemptRoute(row)"
 										class="shrink-0 text-xs text-ink-gray-5 underline"
 										:data-testid="`attempt-${row.quiz}`"
@@ -505,7 +500,7 @@
 										<div
 											v-for="quiz in quizzesOf(row)"
 											:key="rowKey(quiz)"
-											class="flex items-start gap-3 px-2 py-1.5"
+											class="flex flex-wrap items-start gap-3 px-2 py-1.5"
 										>
 											<span
 												class="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-4 border text-[10px]"
@@ -524,7 +519,7 @@
 												/>
 											</span>
 											<span
-												class="min-w-0 flex-1 truncate text-xs text-ink-gray-7"
+												class="min-w-0 flex-1 basis-32 truncate text-xs text-ink-gray-7"
 												:title="quiz.path"
 											>
 												{{ quiz.label }}
@@ -536,7 +531,7 @@
 												{{ quiz.state_label }}
 											</span>
 											<router-link
-												v-if="quiz.quiz"
+												v-if="quiz.quiz && (!detail.data.viewer_can_teach || quiz.review_submission)"
 												:to="attemptRoute(quiz)"
 												class="shrink-0 text-[10px] text-ink-gray-5 underline"
 												:data-testid="`attempt-${quiz.quiz}`"
@@ -562,16 +557,6 @@
 						)
 					}}
 				</section>
-
-				<!-- Task #35 (E03): the student's optional solution files. Purely
-				     additive: attaching nothing changes no requirement, no
-				     status and no review decision. -->
-				<HomeworkSolutionFiles
-					:detail="detail"
-					ref="solutionFiles"
-					@state="onSolutionState"
-					@uploading="solutionUploading = $event"
-				/>
 
 				<!-- History (spec 5.3.5) -->
 				<section class="space-y-2">
@@ -604,6 +589,12 @@
 						</li>
 					</ol>
 				</section>
+			<div v-if="canAttach && detail.data.viewer_is_student && !detail.data.cancelled" class="upload-dock">
+					<button type="button" :disabled="solutionUploading" @click="solutionFiles?.chooseFiles()">
+						<span class="lucide-upload size-5" />
+						{{ solutionUploading ? __('Uploading…') : __('Upload solution files') }}
+					</button>
+				</div>
 			</article>
 		</div>
 
@@ -713,6 +704,7 @@ import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
 import { usePageMeta } from 'frappe-ui'
+import HomeworkAttempts from '@/components/HomeworkAttempts.vue'
 import HomeworkPhotos from '@/components/HomeworkPhotos.vue'
 import HomeworkSolutionFiles from '@/components/HomeworkSolutionFiles.vue'
 import { lessonRouteParams } from '@/utils/homeworkSelection'
@@ -735,7 +727,7 @@ const props = defineProps({ assignmentID: { type: String, required: true } })
 const STATUS_LABELS = {
 	'To Do': 'To Do',
 	'In Progress': 'In Progress',
-	Review: 'Review',
+	Review: 'Awaiting teacher review',
 	Done: 'Homework accepted',
 }
 const statusLabel = (status) => __(STATUS_LABELS[status] || status || '')
@@ -896,10 +888,12 @@ const materialRows = computed(() => {
 
 // E06: the student's current solution files -- the explicit Send waits for
 // both the requirements and a file to exist.
+const canAttach = ref(false)
 const solutionRows = ref([])
 const solutionUploading = ref(false)
 const hasSolutionFile = computed(() => solutionRows.value.length > 0)
 const onSolutionState = (payload) => {
+	canAttach.value = Boolean(payload?.can_upload)
 	solutionRows.value = payload?.rows || []
 }
 
@@ -1014,21 +1008,32 @@ const folderImageRoute = (row, image) => ({
 	query: { hw: props.assignmentID, image: image.name },
 })
 
-// B11: the quiz link is ADDRESSABLE. A confirmed row carries its proof -- the
-// very submission that earned the pass, which may not be the newest attempt --
-// so the link opens that attempt's own report on the quiz page. An unfinished
-// row still links to a fresh attempt of the quiz itself.
-const attemptRoute = (row) => ({
-	name: 'QuizPage',
-	params: { quizID: row.quiz },
-	query: {
-		hw: props.assignmentID,
-		...(isDone(row) && row.proof_name ? { submission: row.proof_name } : {}),
-	},
-})
+// A teacher reviews the best graded attempt or the latest pending attempt.
+// Students keep the direct report link for the attempt that earned credit.
+const attemptRoute = (row) => {
+	if (detail.data.viewer_can_teach) {
+		return {
+			name: 'QuizSubmission',
+			params: { submission: row.review_submission },
+		}
+	}
+	return {
+		name: 'QuizPage',
+		params: { quizID: row.quiz },
+		query: {
+			hw: props.assignmentID,
+			...(isDone(row) && row.proof_name ? { submission: row.proof_name } : {}),
+		},
+	}
+}
 
-const attemptLinkLabel = (row) =>
-	isDone(row) && row.proof_name ? __('Report') : __('Attempt')
+const attemptLinkLabel = (row) => {
+	if (!detail.data.viewer_can_teach) {
+		return isDone(row) && row.proof_name ? __('Report') : __('Attempt')
+	}
+	const label = __('Attempts ({0})').format(String(row.attempts_used))
+	return row.best_percentage == null ? label : label + ' · ' + row.best_percentage + '%'
+}
 
 const continueWorking = () => {
 	const target = detail.data?.continue_target
@@ -1243,3 +1248,17 @@ const revoke = async () => {
 }
 usePageMeta(() => ({ title: __('Homework workspace') }))
 </script>
+
+<style>
+[data-testid="homework-detail"] .file-download {
+	display:inline-flex; align-items:center; justify-content:center; gap:6px; flex-shrink:0;
+	background:var(--surface-teal-2);color:var(--ink-teal-7)!important;border-radius:8px;
+	font-size:14px;font-weight:600;min-height:38px;padding:8px 12px;text-decoration:none!important;
+}
+[data-testid="homework-detail"] .file-download:hover {background:var(--surface-teal-3)}
+[data-testid="homework-detail"] .upload-dock{position:sticky;bottom:0;z-index:5;display:flex;justify-content:center;padding:10px 0 max(10px,env(safe-area-inset-bottom));background:var(--surface-base);border-top:1px solid var(--outline-gray-2)}
+.upload-dock button{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:14px 12px;background:var(--surface-teal-8);border-radius:12px;color:var(--ink-base);font-size:16px;font-weight:600}
+.upload-dock button:hover{background:var(--surface-teal-9)}
+.upload-dock button:disabled{opacity:.6}
+[data-testid="homework-detail"] [data-testid="homework-solution-files"]{border:2px solid var(--outline-teal-4);border-radius:14px}
+</style>

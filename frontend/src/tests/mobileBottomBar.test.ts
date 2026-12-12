@@ -69,6 +69,7 @@ const Blank = defineComponent({ render: () => h('div') })
 const SIDEBAR = [
 	{ label: 'Home', icon: 'House', to: 'Home', activeFor: ['Home'] },
 	{ label: 'Courses', icon: 'BookOpen', to: 'Courses', activeFor: ['Courses'] },
+	{ label: 'Homework workspace', icon: 'KanbanSquare', to: 'HomeworkExecution', activeFor: ['HomeworkExecution'] },
 	{ label: 'Batches', icon: 'Users', to: 'Batches', activeFor: ['Batches'] },
 	{
 		label: 'Certifications',
@@ -116,7 +117,7 @@ beforeEach(() => {
 describe('the bar', () => {
 	it('ends with You rather than Profile', async () => {
 		const { wrapper } = await openBar()
-		expect(tabLabels(wrapper)).toEqual(['Home', 'Courses', 'Batches', 'You'])
+		expect(tabLabels(wrapper)).toEqual(['Home', 'Courses', 'Homework workspace', 'You'])
 	})
 
 	it('has no More button', async () => {

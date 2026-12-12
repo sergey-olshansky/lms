@@ -228,9 +228,9 @@ describe('overflowLinks', () => {
 
 	it('keeps everything that did not fit on the bar, in arrival order', () => {
 		expect(labels()).toEqual([
-			'Certifications',
 			'Jobs',
 			'Statistics',
+			'Certifications',
 			'Quizzes',
 			'Programming Exercises',
 			'Notifications',

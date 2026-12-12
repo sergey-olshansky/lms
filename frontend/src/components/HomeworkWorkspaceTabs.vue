@@ -25,7 +25,7 @@ defineProps({
 	student: { type: String, default: '' },
 })
 const tabs = [
-	{ route: 'HomeworkLibrary', label: 'Homework templates' },
 	{ route: 'HomeworkExecution', label: 'Assigned homework' },
+	{ route: 'HomeworkLibrary', label: 'Homework templates' },
 ]
 </script>

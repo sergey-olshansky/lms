@@ -22,6 +22,7 @@ export interface QuizQuestionRow {
 }
 
 export interface QuizDetails {
+	homework_draft_version?: number | null
 	name: string
 	title: string
 	duration: number
@@ -51,6 +52,9 @@ export interface QuizWithQuestions {
 /** A past attempt, as the history list shows it. A type, not an interface, so it
  * passes as a ResponsiveListView row. */
 export type QuizAttempt = {
+	attempt_number?: number
+	best?: boolean
+	pending?: boolean
 	name: string
 	creation: string
 	score: number

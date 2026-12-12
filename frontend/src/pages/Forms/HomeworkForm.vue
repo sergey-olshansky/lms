@@ -20,6 +20,7 @@
 					:required="true"
 					maxlength="140"
 				/>
+				<HomeworkTopicPicker v-model="form.group" />
 				<FormControl
 					type="number"
 					v-model="form.days"
@@ -225,6 +226,7 @@
 </template>
 
 <script setup>
+import HomeworkTopicPicker from '@/components/HomeworkTopicPicker.vue'
 import { Button, FormControl, createResource, toast } from 'frappe-ui'
 import { computed, inject, nextTick, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
@@ -258,7 +260,7 @@ const form = reactive({
 	title: '',
 	days: 7,
 	details: '',
-	group: '',
+	group: String(route.query.group || ''),
 	items: [],
 	require_solution: false,
 })
