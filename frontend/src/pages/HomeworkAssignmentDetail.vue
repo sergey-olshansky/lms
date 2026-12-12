@@ -727,7 +727,7 @@ const props = defineProps({ assignmentID: { type: String, required: true } })
 const STATUS_LABELS = {
 	'To Do': 'To Do',
 	'In Progress': 'In Progress',
-	Review: 'Review',
+	Review: 'Awaiting teacher review',
 	Done: 'Homework accepted',
 }
 const statusLabel = (status) => __(STATUS_LABELS[status] || status || '')

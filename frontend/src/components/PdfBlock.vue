@@ -117,8 +117,17 @@ const props = defineProps({
 })
 
 const filename = computed(() => {
-	const name = props.file.split(/[?#]/)[0].split('/').pop() || 'document.pdf'
-	try { return decodeURIComponent(name) } catch { return name }
+	// Private lessons deliver the file through serve_resource. Keep that
+	// permission-checked URL intact and use its file_url only for the label.
+	try {
+		const url = new URL(props.file, document.baseURI)
+		const path = url.searchParams.get('file_url') || url.pathname
+		const name = decodeURIComponent(path.split('/').pop() || '')
+		if (/^[^/\\]+\.pdf$/i.test(name)) return name
+	} catch {
+		// Broken escapes or opaque media links still need a usable filename.
+	}
+	return 'document.pdf'
 })
 
 // iOS Safari blanks a canvas past its area/memory limit: pdf.js's own failure

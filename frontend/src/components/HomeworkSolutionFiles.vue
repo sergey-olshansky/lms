@@ -120,7 +120,7 @@
 					<template #default="{ uploading, progress, openFileSelector }">
 						<div class="flex flex-wrap items-center gap-3">
 							<Button
-								variant="solid"
+								variant="outline"
 								class="w-full"
 								size="lg"
 								:disabled="uploading || busy"
@@ -130,7 +130,7 @@
 								<template #prefix>
 									<span class="lucide-upload size-4" aria-hidden="true" />
 								</template>
-								{{ uploading ? __('Uploading…') : __('Upload solution files') }}
+								{{ uploading ? __('Uploading…') : __('Attach files') }}
 							</Button>
 							<span
 								v-if="uploading"
