@@ -95,7 +95,7 @@ def get_course_source_tree(course: str) -> dict:
 	if not can_source_from(course):
 		frappe.throw(_("You cannot pick materials from this course."), frappe.PermissionError)
 
-	from lms.lms.utils import MAX_SECTION_DEPTH
+	from lms.lms.utils import MAX_STORED_SECTION_DEPTH
 
 	course_title = frappe.db.get_value("LMS Course", course, "title")
 	section_titles = {
@@ -158,7 +158,7 @@ def get_course_source_tree(course: str) -> dict:
 	def section_node(name: str, seen: set, depth: int) -> dict | None:
 		"""Depth-first over the mixed child rows; the depth cap and seen-set only
 		bound corrupt data, the same stance get_outline_sections takes."""
-		if name in seen or depth > MAX_SECTION_DEPTH:
+		if name in seen or depth > MAX_STORED_SECTION_DEPTH:
 			return None
 		children = []
 		for row in children_by_section.get(name, []):

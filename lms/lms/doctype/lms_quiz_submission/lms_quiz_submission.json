@@ -84,6 +84,7 @@
   },
   {
    "fetch_from": "quiz.total_marks",
+   "fetch_if_empty": 1,
    "fieldname": "score_out_of",
    "fieldtype": "Int",
    "label": "Score Out Of",

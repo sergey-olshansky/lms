@@ -249,14 +249,16 @@ def submit_quiz(
 	# Use the denominator's strict fallback for incomplete declarations.
 	remaining = set(quiz_questions) - set(credited)
 	limit = cint(quiz_details.limit_questions_to) or len(remaining)
+	# Keep the original offered pool for reporting and objective retakes.
+	review_pool = attempt_pool
 	if attempt_pool and len(attempt_pool) != min(limit, len(remaining)):
-		attempt_pool = None
+		review_pool = None
 	# Owner clarification #1902: a written-solution task is answered with the
 	# submission's file bundle, not with a typed response. The record still
 	# needs one row per offered open task (the review state, the teacher's
 	# grading list and the denominator all read the rows), so the server adds
 	# the rows the client no longer sends.
-	_append_offered_open_rows(quiz_questions, data["results"], attempt_pool)
+	_append_offered_open_rows(quiz_questions, data["results"], review_pool)
 	is_open_ended = any(
 		row.get("question_type") == "Open Ended" for row in data["results"]
 	)
