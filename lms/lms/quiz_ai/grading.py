@@ -84,6 +84,17 @@ def _remaining(doc):
 	return client.TIMEOUT - (now_datetime() - get_datetime(doc.creation)).total_seconds()
 
 
+def display_state(attempt):
+	"""Honor the deadline on read, even when the site scheduler is paused.
+
+	History is also used during homework recomputation. Never write a
+	submission here: doing so would re-enter its own on_update hook.
+	"""
+	if attempt.ai_state == "pending" and _remaining(attempt) <= 0:
+		return "manual"
+	return attempt.ai_state
+
+
 def _student_pages(submission):
 	from lms.lms.quiz_submission_attachments import _bound_rows
 
@@ -276,9 +287,10 @@ def expire():
 	limit = add_to_date(now_datetime(), seconds=-client.TIMEOUT)
 	names = frappe.get_all(
 		"LMS Quiz Result",
-		filters={"ai_status": "pending", "creation": ("<=", limit)},
+		filters={"parenttype": "LMS Quiz Submission", "ai_status": "pending", "creation": ("<=", limit)},
 		pluck="parent",
 		distinct=True,
+		order_by="parent asc",
 		limit=100,
 	)
 	for name in names:

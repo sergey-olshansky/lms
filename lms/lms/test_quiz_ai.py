@@ -109,6 +109,27 @@ class TestQuizGrading(HomeworkQuizFilesBase):
 		finalize_submission_review(name)
 		self.assertEqual(grading.status(name)["score"], 0)
 
+	def test_expired_sheet_in_homework_without_student_polling(self):
+		from lms import hooks
+		from lms.lms.homework_api import get_homework_assignment
+
+		self.assertIn("lms.lms.quiz_ai.grading.expire", hooks.scheduler_events["cron"]["* * * * *"])
+		self.assertNotIn("lms.lms.quiz_ai.grading.expire", hooks.after_migrate)
+		name = self._sheet()["submission"]
+		frappe.set_user(self.teacher.name)
+		future = add_to_date(now_datetime(), seconds=601)
+		with patch.object(grading, "now_datetime", return_value=future):
+			files = homework_attachments.list_attachments(self.assignment)["quiz_files"]
+			self.assertTrue(files[0]["ai_manual"])
+			self.assertFalse(files[0]["ai_pending"])
+			review = get_homework_assignment(self.assignment)["requirements"][0]["reviews"][0]
+			self.assertEqual(review["ai_state"], "manual")
+			self.assertEqual(frappe.db.get_value("LMS Quiz Submission", name, "ai_state"), "pending")
+			grading.expire()
+			self.assertEqual(frappe.db.get_value("LMS Quiz Submission", name, "ai_state"), "manual")
+			grading.expire()
+			self.assertTrue(all(r["status"] == "manual" for r in grading.status(name)["rows"]))
+
 	def test_forged_grades_and_repeat_uploads(self):
 		self._sheet()
 		second = self._sheet()

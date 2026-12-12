@@ -36,23 +36,22 @@ def history(member: str, quizzes: list[str]) -> dict[str, list]:
 		filters={"member": member, "quiz": ("in", quizzes)},
 		fields=[
 			"name", "quiz", "quiz_title", "score", "score_out_of",
-			"percentage", "passing_percentage", "creation",
+			"percentage", "passing_percentage", "creation", "ai_state",
 		],
 		order_by="creation asc, name asc",
 	)
 	pending = pending_grades([r.name for r in rows])
-	ai = frappe.get_all("LMS Quiz Result", filters={"parent": ("in", list(pending)), "parenttype": "LMS Quiz Submission",
-		"ai_status": ("in", ["pending", "manual"])}, fields=["parent", "ai_status"]) if pending else []
-	checking = {r.parent for r in ai if r.ai_status == "pending"}
-	manual = {r.parent for r in ai if r.ai_status == "manual"}
+	from lms.lms.quiz_ai.grading import display_state
+
 	grouped = {}
 	for row in rows:
 		attempts = grouped.setdefault(row.quiz, [])
 		attempts.append(row)
 		row.attempt_number = len(attempts)
 		row.pending = row.name in pending
-		row.ai_pending = row.name in checking
-		row.ai_manual = row.name in manual
+		row.ai_state = display_state(row)
+		row.ai_pending = row.ai_state == "pending"
+		row.ai_manual = row.ai_state == "manual"
 		row.best = False
 	for attempts in grouped.values():
 		best = max(
