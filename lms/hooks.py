@@ -241,6 +241,7 @@ doc_events = {
 # Scheduled Tasks
 # ---------------
 scheduler_events = {
+	"cron": {"* * * * *": ["lms.lms.quiz_ai.grading.expire"]},
 	"all": [
 		"lms.sqlite.build_index_in_background",
 	],

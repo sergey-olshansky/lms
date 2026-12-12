@@ -74,7 +74,8 @@
 						class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
 						:class="statusClass[item.row.status]"
 					>
-						{{ attemptRowStatusLabel(item.row.status) }}
+						{{ item.source.ai_status === 'manual' ? 'Проверить вручную' :
+							item.source.ai_status === 'pending' ? 'Проверяет ИИ' : attemptRowStatusLabel(item.row.status) }}
 					</span>
 					<!-- The marks cell is the one place a review page needs its own
 					     hand: a grader edits the pending marks here (#31). Left
@@ -172,7 +173,7 @@ const correctAnswerText = (questionName: string): string => {
 }
 
 const toReportRow = (number: number, row: QuizResultRow): QuizReportRow => ({
-	number,
+	number: row.source_number || number,
 	questionName: row.question_name ?? '',
 	question: resolveAttemptQuestionText(row, props.questionsByName),
 	answer: row.answer ?? '',

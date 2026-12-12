@@ -89,6 +89,21 @@ const mountModal = () =>
 	})
 
 describe('PDF import lifecycle', () => {
+	it('keeps optional controls collapsed and shows the chosen range', async () => {
+		const wrapper = mountModal()
+		expect(wrapper.find('[data-testid="action-Import all"]').exists()).toBe(false)
+		await addFile(wrapper)
+		expect(wrapper.findAll('details')).toHaveLength(2)
+		expect(wrapper.find('details[open]').exists()).toBe(false)
+		expect(wrapper.get('li summary').text()).toBe('All tasks')
+		await wrapper.get('li summary').trigger('click')
+		const { first, last } = rangeInputs(wrapper)
+		await first.setValue('2')
+		await last.setValue('8')
+		expect(wrapper.get('li summary').text()).toContain('2–8')
+		wrapper.unmount()
+	})
+
 	it('resumes the existing background job after closing and recreating the screen', async () => {
 		let finishOldPoll!: (state: unknown) => void
 		statusMock.mockImplementationOnce(() => new Promise((resolve) => { finishOldPoll = resolve }))
@@ -101,10 +116,10 @@ describe('PDF import lifecycle', () => {
 		await flushPromises()
 		expect(statusMock).toHaveBeenLastCalledWith({ job_id: 'job-1' })
 		expect(submitMock).toHaveBeenCalledTimes(1)
-		expect(restored.text()).toContain('1 imported')
+		expect(restored.text()).toContain('Imported files · 1 / 1')
 		finishOldPoll({ status: 'cancelled' })
 		await flushPromises()
-		expect(restored.text()).toContain('1 imported')
+		expect(restored.text()).toContain('Imported files · 1 / 1')
 		restored.unmount()
 	})
 
@@ -114,13 +129,16 @@ describe('PDF import lifecycle', () => {
 		const wrapper = mountModal()
 		await addFile(wrapper)
 		await importAll(wrapper)
+		expect(wrapper.text()).toContain('trainer.pdf')
+		expect(wrapper.find('[role=progressbar]').exists()).toBe(true)
+		expect(wrapper.find('input, textarea, details').exists()).toBe(false)
 		await wrapper.get('[data-testid="action-Cancel import"]').trigger('click')
 		await flushPromises()
 		expect(cancelMock).toHaveBeenCalledWith({ job_id: 'job-1' })
 		finishPoll({ status: 'cancelled' })
 		await flushPromises()
 		expect(wrapper.text()).toContain('Cancelled')
-		expect(wrapper.text()).toContain('0 imported')
+		expect(wrapper.text()).toContain('Imported files · 0 / 1')
 		wrapper.unmount()
 	})
 })
@@ -223,6 +241,9 @@ describe('ImportChemedgePdfTrainerModal: task number range', () => {
 		expect(wrapper.text()).toContain(
 			'Fill in both the first and the last task number, or leave both empty'
 		)
+		await rangeInputs(wrapper).last.setValue('7')
+		await importAll(wrapper)
+		expect(submitMock).toHaveBeenCalledTimes(1)
 		wrapper.unmount()
 	})
 

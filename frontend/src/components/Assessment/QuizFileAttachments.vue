@@ -27,6 +27,7 @@
 			{{ __('Loading…') }}
 		</div>
 		<template v-else>
+			<HomeworkPhotos v-if="rows.length" :rows="rows" scope="quiz" />
 			<ul v-if="rows.length" class="divide-y divide-outline-gray-1" aria-live="polite">
 				<li
 					v-for="row in rows"
@@ -98,19 +99,24 @@
 			</p>
 
 			<template v-if="editable">
+				<p class="px-4 pb-2 text-sm text-ink-gray-6">
+					Можно приложить один лист со всеми решениями. Подпишите номер каждого задания. Если вы также ввели ответ в тесте, при проверке по ключу учитывается введённый ответ.
+				</p>
 				<div class="border-t border-outline-gray-2 px-4 py-3">
 					<!-- Single-request transport (the homework incident
 					     2026-10-25): the bytes are posted straight to the quiz
 					     endpoint, which stores the file PRIVATE and registers it
 					     under the quota verdict in one transaction. -->
-					<FileUploader
+					<SolutionBatchUploader
 						upload-endpoint="/api/method/lms.lms.quiz_submission_attachments.upload_quiz_attachment"
 						:doctype="'LMS Quiz'"
 						:docname="quiz"
-						:private="true"
+						:is-private="true"
 						:validateFile="validateUpload"
-						@success="registerFile"
-						@failure="onUploadFailure"
+						@uploading="setBusy"
+						@batch-done="reload"
+						@file-success="registerFile"
+						@file-failure="onUploadFailure"
 					>
 						<template #default="{ uploading, progress, openFileSelector }">
 							<div class="flex items-center gap-3">
@@ -139,7 +145,7 @@
 								</span>
 							</div>
 						</template>
-					</FileUploader>
+					</SolutionBatchUploader>
 				</div>
 				<p
 					v-if="uploadMessage"
@@ -171,7 +177,9 @@
 </template>
 
 <script setup lang="ts">
-import { Button, FileUploader, call, toast } from 'frappe-ui'
+import { Button, call, toast } from 'frappe-ui'
+import SolutionBatchUploader from '@/components/SolutionBatchUploader.vue'
+import HomeworkPhotos from '@/components/HomeworkPhotos.vue'
 import { computed, ref, watch } from 'vue'
 import { openExternal } from '@/utils/openExternal'
 import { resourceErrorMessage } from '@/utils/resource'
@@ -249,9 +257,9 @@ const onUploadFailure = (error: unknown) => {
 	)
 }
 
-const registerFile = () => {
+const registerFile = (response: {state?: {remaining: number}}) => {
 	uploadMessage.value = __('File attached.')
-	reload().finally(() => setBusy(false))
+	if (response.state) state.value.remaining = response.state.remaining
 }
 
 const removeFile = (row: QuizAttachmentRow) => {
@@ -281,9 +289,9 @@ const downloadArchive = () => {
 
 const reload = () => {
 	if (props.editable && props.quiz) {
-		return call('lms.lms.quiz_submission_attachments.get_draft_attachments', {
+		return Promise.resolve(call('lms.lms.quiz_submission_attachments.get_draft_attachments', {
 			quiz: props.quiz,
-		})
+		}))
 			.then((data: { rows?: QuizAttachmentRow[]; used?: number; quota?: number }) => {
 				state.value = { loading: false, ...(data as object), rows: data?.rows || [] }
 				emit('state', data || {})

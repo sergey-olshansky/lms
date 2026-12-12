@@ -226,14 +226,22 @@ class TestStudyProgress(HomeworkQuizFilesBase):
 		written = next(
 			r for r in frappe.get_doc("LMS Quiz Submission", sub).result if r.question_type == "Open Ended"
 		)
-		with patch("frappe.enqueue") as queue:
+		from frappe.utils import CallbackManager
+
+		callbacks = CallbackManager()
+		with (
+			patch.object(frappe.db, "after_commit", callbacks),
+			patch("lms.lms.chemedge_pdf_import._ai_settings", return_value={"api_key": "test"}),
+			patch("frappe.enqueue") as queue,
+		):
 			save_submission_grades(sub, [{"name": written.name, "marks": 1, "graded": 1}])
-		self.assertTrue(
-			any(
-				c.args and c.args[0] == "lms.lms.study_insights.refresh" and c.kwargs["enqueue_after_commit"]
-				for c in queue.call_args_list
+			self.assertFalse(
+				any(c.args and c.args[0] == "lms.lms.study_insights.refresh" for c in queue.call_args_list)
 			)
-		)
+			callbacks.run()
+			self.assertTrue(
+				any(c.args and c.args[0] == "lms.lms.study_insights.refresh" for c in queue.call_args_list)
+			)
 		opts = {"api_key": "test", "url": "https://example.invalid", "model": "stub"}
 		with (
 			patch("requests.post") as post,
@@ -256,3 +264,71 @@ class TestStudyProgress(HomeworkQuizFilesBase):
 		updated = progress.progress(self.student.name)["summary"]
 		self.assertFalse(updated["assisted"])
 		self.assertEqual(updated["focus"], [])
+
+	def test_file_only_short_answers_await_a_teacher_even_when_they_have_keys(self):
+		from lms.lms.doctype.lms_quiz.lms_quiz import submit_quiz
+		from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import save_fragment
+		from lms.lms.quiz_submission_attachments import get_submission_attachments, upload_quiz_attachment
+		from lms.lms.test_homework_quiz_files import PNG_1PX, _multipart
+
+		frappe.set_user(self.student.name)
+		with _multipart("sheet.png", PNG_1PX):
+			upload_quiz_attachment(self.quiz.name)
+		with patch("lms.lms.quiz_ai.grading.enqueue") as queue:
+			result = submit_quiz(
+				self.quiz.name,
+				results="[]",
+				question_pool=json.dumps([self.choice.name, self.open_ended.name]),
+			)
+			queue.assert_not_called()
+		self.assertFalse(result["ai_review"])
+		self.assertEqual(progress.progress()["attempts"], [])
+		frappe.set_user(self.teacher.name)
+		sub = result["submission"]
+		doc = frappe.get_doc("LMS Quiz Submission", sub)
+		choice = next(r for r in doc.result if r.question_type == "Choices")
+		written = next(r for r in doc.result if r.question_type == "Open Ended")
+		file = get_submission_attachments(sub)["rows"][0]["name"]
+		save_fragment(sub, choice.name, file, [0, 0, 500, 500], "Первый ответ")
+		self.assertIsNone(
+			next(r for r in progress.roster(search="Qz")["students"] if r.name == self.student.name).latest
+		)
+		save_submission_grades(sub, [{"name": written.name, "marks": 3, "graded": 1}])
+		partial = progress.progress(self.student.name)["attempts"][0]
+		self.assertEqual((partial.score, partial.maximum, partial.method), (3, 5, "pending"))
+		self.assertEqual(insights.evidence([partial]), [[[2, 3, 5]]])
+		save_submission_grades(sub, [{"name": choice.name, "marks": 0, "graded": 1}])
+		finalize_submission_review(sub)
+		final = progress.progress(self.student.name)["attempts"][0]
+		self.assertEqual((final.score, final.maximum, final.method), (3, 7, "teacher"))
+		self.assertEqual({r["method"] for r in final.cells}, {"teacher"})
+
+	def test_full_queue_cannot_block_submission_or_score_summary(self):
+		from frappe.utils import CallbackManager
+
+		callbacks = CallbackManager()
+		with (
+			patch.object(frappe.db, "after_commit", callbacks),
+			patch("lms.lms.chemedge_pdf_import._ai_settings", return_value={"api_key": "test"}),
+		):
+			sub = self._sit_quiz_with_bundle()["submission"]
+
+			def overloaded(*args, **kwargs):
+				frappe.throw("full", frappe.QueueOverloaded)
+
+			old_mute = frappe.flags.mute_messages
+			messages = list(frappe.local.message_log)
+			with patch("frappe.enqueue", side_effect=overloaded) as queue:
+				callbacks.run()
+				self.assertEqual(frappe.flags.mute_messages, old_mute)
+				self.assertEqual(frappe.local.message_log, messages)
+				self.assertTrue(
+					any(
+						c.args and c.args[0] == "lms.lms.study_insights.refresh" for c in queue.call_args_list
+					)
+				)
+		frappe.set_user(self.student.name)
+		result = progress.progress()
+		self.assertEqual(result["attempts"][0].name, sub)
+		self.assertEqual(result["attempts"][0].score, 2)
+		self.assertFalse(result["summary"]["assisted"])

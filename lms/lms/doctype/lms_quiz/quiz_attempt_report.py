@@ -57,7 +57,7 @@ def attempt_row_status(row) -> str:
 
 	answer = row.get("answer") if hasattr(row, "get") else None
 	answered = bool((answer or "").strip())
-	if row.get("question_type") == "Open Ended":
+	if row.get("question_type") == "Open Ended" or row.get("ai_status"):
 		marks_out_of = cint(row.get("marks_out_of"))
 		if cint(row.get("graded")):
 			return "correct" if cint(row.get("marks")) >= marks_out_of else "incorrect"
@@ -162,7 +162,7 @@ def _effective_review_status(doc) -> str | None:
 	from frappe.utils import cint
 
 	rows = list(doc.result or [])
-	if not any(row.get("question_type") == "Open Ended" for row in rows):
+	if not any(row.get("question_type") == "Open Ended" or row.get("ai_status") for row in rows):
 		return None
 	if doc.review_status in ("pending_review", "final"):
 		return doc.review_status
@@ -253,7 +253,14 @@ def render_attempt_report_html(doc, correct_answers: dict[str, list[str]] | None
 	# nor miss that the teacher has finished checking.
 	status = _effective_review_status(doc)
 	if status:
-		meta += ["&middot;", _("Status"), review_status_label(status)]
+		label = review_status_label(status)
+		if getattr(doc, "ai_state", "") == "pending":
+			label = "Проверяет ИИ"
+		elif getattr(doc, "ai_state", "") == "manual":
+			label = "Работа сдана. Учитель должен завершить проверку."
+		elif getattr(doc, "ai_state", "") == "done" and not getattr(doc, "reviewed_on", None):
+			label = "Проверено" if status == "final" else "Ожидает подтверждения учителя"
+		meta += ["&middot;", _("Status"), label]
 
 	if skipped:
 		parts.append(

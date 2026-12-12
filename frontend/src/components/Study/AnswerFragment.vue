@@ -8,7 +8,7 @@
 				>Задание
 				<select class="field" v-model="index" :disabled="saving">
 					<option v-for="(r, i) in rows" :key="r.name" :value="i">
-						№ {{ r.quiz_position || r.idx }}
+						№ {{ r.source_number || r.quiz_position || r.idx }}
 						{{ r.solution_fragment ? '· выделено' : '' }}
 					</option>
 				</select>
@@ -83,7 +83,7 @@
 				variant="solid"
 				:loading="saving"
 				:disabled="saving || (!!attachment && !valid)"
-				>Сохранить к заданию № {{ row?.quiz_position || row?.idx }}</Button
+				>Сохранить к заданию № {{ row?.source_number || row?.quiz_position || row?.idx }}</Button
 			>
 		</form>
 	</details>

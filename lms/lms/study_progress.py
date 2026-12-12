@@ -65,7 +65,7 @@ def _latest_by_student(members, group):
 		(SELECT 1 FROM `tabLMS Test Placement` p WHERE p.quiz=s.quiz AND p.test_group=%(grp)s))
 		AND EXISTS (SELECT 1 FROM `tabLMS Quiz Result` r WHERE r.parent=s.name
 			AND r.parenttype='LMS Quiz Submission'
-			AND (r.graded=1 OR r.question_type IN ('Choices','User Input'))))
+			AND (COALESCE(r.ai_status,'') NOT IN ('manual','pending') AND (r.graded=1 OR (COALESCE(r.ai_status,'')='' AND r.question_type IN ('Choices','User Input'))))))
 		SELECT s.member,s.name,s.quiz,COALESCE(q.title,s.quiz_title,s.quiz) AS title,s.review_status,s.reviewed_by
 		FROM ranked s LEFT JOIN `tabLMS Quiz` q ON q.name=s.quiz WHERE s.seq=1""",
 		{"members": tuple(members), "grp": group},
@@ -91,7 +91,7 @@ def _attempts(member, group="", oldest=False, limit=50, offset=0):
 		FROM `tabLMS Quiz Submission` s LEFT JOIN `tabLMS Quiz` q ON q.name=s.quiz
 		WHERE s.member=%(student)s AND EXISTS (SELECT 1 FROM `tabLMS Quiz Result` r
 			WHERE r.parent=s.name AND r.parenttype='LMS Quiz Submission'
-			AND (r.graded=1 OR r.question_type IN ('Choices','User Input')))"""
+			AND (COALESCE(r.ai_status,'') NOT IN ('manual','pending') AND (r.graded=1 OR (COALESCE(r.ai_status,'')='' AND r.question_type IN ('Choices','User Input')))))"""
 		+ group_where
 		+ f" ORDER BY s.creation {order}, s.name {order} LIMIT %(limit)s OFFSET %(offset)s",
 		values,
@@ -113,6 +113,7 @@ def _with_marks(rows):
 			"parent",
 			"idx",
 			"quiz_position",
+			"ai_status",
 			"question_type",
 			"graded",
 			"marks",
@@ -121,8 +122,12 @@ def _with_marks(rows):
 		],
 		order_by="idx asc",
 	):
-		manual = r.question_type == "Open Ended"
-		checked = bool(r.graded or r.question_type in ("Choices", "User Input"))
+		# Legacy typed answers predate the graded flag. Never apply this
+		# fallback to short answers awaiting a verdict on a shared file.
+		manual = r.ai_status == "reviewed" or (not r.ai_status and r.question_type == "Open Ended")
+		checked = r.ai_status not in ("manual", "pending") and bool(
+			r.graded or (not r.ai_status and r.question_type in ("Choices", "User Input"))
+		)
 		method = ("teacher" if manual or r.teacher_override else "auto") if checked else "pending"
 		results[r.parent].append(
 			{

@@ -13192,3 +13192,155 @@ msgstr "target_parent должен быть строкой"
 #: lms/lms/api.py
 msgid "parent_section must be a string"
 msgstr "parent_section должен быть строкой"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Processing PDF"
+msgstr "Обработка PDF"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Import results"
+msgstr "Результаты импорта"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Imported files"
+msgstr "Импортировано файлов"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "AI may supply missing answers. Check the questions and answers before publishing."
+msgstr "ИИ мог дополнить ответы. Перед публикацией проверьте задания и ответы."
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "File"
+msgstr "Файл"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Cancelling…"
+msgstr "Отменяем импорт…"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Processing…"
+msgstr "Обрабатываем файл…"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Drop PDFs here or choose files"
+msgstr "Перетащите PDF сюда или выберите файлы"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Add PDFs"
+msgstr "Добавить PDF"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Select folder"
+msgstr "Выбрать папку"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "All tasks"
+msgstr "Все задания"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Task numbers"
+msgstr "Задания"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "First task"
+msgstr "С номера"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Last task"
+msgstr "По номер"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Leave both fields empty to import all tasks."
+msgstr "Оставьте оба поля пустыми, чтобы загрузить все задания."
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Import settings"
+msgstr "Настройки импорта"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Custom"
+msgstr "Изменены"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "2 attempts · 85% to pass · 1 point per question"
+msgstr "2 попытки · проходной балл 85% · 1 балл за задание"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Show correct answers"
+msgstr "Показывать правильные ответы"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Extra instruction for AI (optional)"
+msgstr "Инструкция для ИИ (необязательно)"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "For example: preserve answer choices and chemical notation"
+msgstr "Например, сохрани варианты ответов и химические формулы"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Import all"
+msgstr "Начать импорт"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Cancel import"
+msgstr "Отменить импорт"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Import more PDFs"
+msgstr "Загрузить ещё"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Done"
+msgstr "Готово"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Retry import"
+msgstr "Повторить импорт"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Fill in both the first and the last task number, or leave both empty"
+msgstr "Укажите оба номера или оставьте оба поля пустыми."
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Task numbers must be whole numbers"
+msgstr "Введите целые номера заданий."
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Task numbers must be between 1 and 9999"
+msgstr "Укажите номера заданий от 1 до 9999."
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "The first task number must not be greater than the last task number"
+msgstr "Первый номер не может быть больше последнего."
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Waiting for AI review"
+msgstr "Ожидаем обработки"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Reading PDF structure"
+msgstr "Читаем PDF"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "AI: planning PDF pages"
+msgstr "Ищем страницы с заданиями"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "AI: digitizing scanned PDF pages"
+msgstr "Распознаём текст на страницах"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "AI: anchoring scanned page task layouts"
+msgstr "Определяем границы заданий"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "AI: checking question completeness"
+msgstr "Проверяем полноту заданий"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Preparing question images"
+msgstr "Готовим изображения заданий"
+
+#: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
+msgid "Saving imported trainer"
+msgstr "Сохраняем тренажёр"

@@ -16,6 +16,8 @@
   "graded",
   "is_correct",
   "teacher_override",
+  "ai_status",
+  "source_number",
   "quiz_position",
   "teacher_note",
   "solution_fragment"
@@ -91,6 +93,19 @@
    "description": "Card #47: the teacher's second pass overrode the automatic verdict of this row (marks and/or is_correct). Untouched auto rows keep their preliminary marks unchanged."
   },
   {
+   "fieldname": "ai_status",
+   "label": "AI Status",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "source_number",
+   "label": "Source Number",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
    "fieldname": "quiz_position",
    "label": "Position in Test",
    "fieldtype": "Int",
@@ -112,7 +127,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-13 00:02:00.000000",
+ "modified": "2026-12-13 12:01:00.000000",
  "modified_by": "Administrator",
  "module": "LMS",
  "name": "LMS Quiz Result",

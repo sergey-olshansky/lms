@@ -92,7 +92,8 @@ vi.mock('frappe-ui', async () => {
 	const passthrough = { template: '<div><slot /></div>' }
 	return {
 		createResource,
-		call: vi.fn(),
+		call: vi.fn().mockResolvedValue({rows:[]}),
+		FileUploader: {template: "<div />"},
 		toast: toastMock,
 		Button: {
 			emits: ['click'],

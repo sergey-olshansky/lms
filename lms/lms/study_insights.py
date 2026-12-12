@@ -120,14 +120,29 @@ def on_review(doc, method=None):
 		quizzes = [r.quiz for r in doc.requirements if r.quiz]
 	if not member or frappe.flags.in_migrate or frappe.flags.in_install:
 		return
-	frappe.enqueue(
-		"lms.lms.study_insights.refresh",
-		member=member,
-		quizzes=quizzes,
-		enqueue_after_commit=True,
-		timeout=300,
-		queue="long",
-	)
+	# Frappe checks the queue limit immediately, even when enqueue_after_commit
+	# is true. Defer the entire call so advice can never abort the learner's save.
+	frappe.db.after_commit.add(lambda: _dispatch(member, quizzes))
+
+
+def _dispatch(member, quizzes):
+	previous_mute = frappe.flags.mute_messages
+	try:
+		from lms.lms.chemedge_pdf_import import _ai_settings
+
+		# Suppress only optional queue notices, never errors from grading itself.
+		frappe.flags.mute_messages = True
+		if not _ai_settings().get("api_key"):
+			return
+		frappe.enqueue(
+			"lms.lms.study_insights.refresh", member=member, quizzes=quizzes, timeout=300, queue="long"
+		)
+	except Exception:
+		# Never include a student's details or provider configuration in logs.
+		# describe() falls back to fresh evidence on every read.
+		frappe.logger("lms").warning("Study advice could not be queued. Using checked scores.")
+	finally:
+		frappe.flags.mute_messages = previous_mute
 
 
 def refresh(member, quizzes):

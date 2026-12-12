@@ -198,7 +198,7 @@ def submit_quiz(
 	_validate_quiz_results(results)
 	# Clients supply only answers. In particular grading flags, child row IDs,
 	# marks, position and the identity of the reviewer are never inputs.
-	results = [{"question_name":r["question_name"],"answer":r.get("answer")} for r in results]
+	results = [{"question_name": r["question_name"], "answer": r.get("answer")} for r in results]
 
 	quiz_details = frappe.db.get_value(
 		"LMS Quiz",
@@ -236,6 +236,8 @@ def submit_quiz(
 		label=quiz_details.title or _("This quiz"),
 	)
 
+	# Never accept grades, AI verdicts, override flags or child row identities.
+	results = [{"question_name": row["question_name"], "answer": row.get("answer")} for row in results]
 	data = process_results(results, quiz_details)
 
 	# A retake only asks the never-credited questions; the credited answers of
@@ -262,11 +264,17 @@ def submit_quiz(
 	# grading list and the denominator all read the rows), so the server adds
 	# the rows the client no longer sends.
 	_append_offered_open_rows(quiz_questions, data["results"], review_pool)
+	from lms.lms.quiz_ai import grading
+	from lms.lms.quiz_submission_attachments import _draft_rows
+
+	files = _draft_rows(quiz, frappe.session.user)
+	grading.prepare(data["results"], quiz_questions, review_pool, carried_graded, bool(files))
+	# prepare() adds missing file-only rows. Capture the canonical position for
+	# every result, even if the learner supplied only one common answer sheet.
 	for result in data["results"]:
-		result["quiz_position"] = cint(quiz_questions.get(result["question_name"],{}).get("idx"))
-	is_open_ended = any(
-		row.get("question_type") == "Open Ended" for row in data["results"]
-	)
+		result["quiz_position"] = cint(quiz_questions.get(result["question_name"], {}).get("idx"))
+	is_open_ended = any(row.get("question_type") == "Open Ended" for row in data["results"])
+	waiting = any(row.get("ai_status") for row in data["results"])
 	# The SAME validated pool feeds the score denominator and the persisted
 	# record (F03/round 9): whatever the client declared, only the
 	# resolver-accepted form is ever stored or scored.
@@ -290,7 +298,7 @@ def submit_quiz(
 		attempt_pool=attempt_pool,
 	)
 	percentage = submission.percentage or 0
-	if not is_open_ended:
+	if not waiting:
 		save_progress_after_quiz(quiz_details, percentage)
 
 	_save_violation_events(submission.name, proctoring["events"])
@@ -301,6 +309,12 @@ def submit_quiz(
 	from lms.lms.quiz_submission_attachments import bind_draft_attachments
 
 	attachment_count = bind_draft_attachments(quiz, frappe.session.user, submission.name)
+
+	if attachment_count != len(files):
+		frappe.throw(_("Files changed during submission. Please try again."))
+	ai_review = any(row.ai_status == "pending" for row in submission.result)
+	if ai_review:
+		grading.enqueue(submission)
 
 	# The attempt report email (#34) is a side effect of completion, never of
 	# grading: it rides after commit so the queued job reads a submission that
@@ -317,7 +331,7 @@ def submit_quiz(
 	auto_score = 0
 	auto_score_out_of = 0
 	for row in submission.result:
-		if row.question_type != "Open Ended":
+		if row.question_type != "Open Ended" and not row.get("ai_status"):
 			auto_score += cint(row.marks)
 			auto_score_out_of += cint(row.marks_out_of)
 
@@ -325,7 +339,9 @@ def submit_quiz(
 		"score": submission.score,
 		"score_out_of": submission.score_out_of,
 		"submission": submission.name,
-		"pass": not is_open_ended and percentage >= quiz_details.passing_percentage,
+		"ai_review": ai_review,
+		"grading": grading.snapshot(submission) if waiting else None,
+		"pass": not waiting and percentage >= quiz_details.passing_percentage,
 		"percentage": percentage,
 		"is_open_ended": is_open_ended,
 		"review_status": submission.review_status or "",
@@ -745,6 +761,8 @@ def verify_answer(question: str, answer: list):
 				return False
 		return True
 
+	if len(answer) != 1:
+		return False
 	correct = False
 	for option_field, correctness_field in zip(
 		QUESTION_OPTION_FIELDS, QUESTION_CORRECTNESS_FIELDS, strict=True
@@ -1176,7 +1194,13 @@ def get_submission_correct_answers(submission: str) -> dict[str, list[str]]:
 	if not question_names:
 		return {}
 
-	return _correct_answers_for_questions(question_names)
+	keys = _correct_answers_for_questions(question_names)
+	if submission_doc.member != frappe.session.user and _may_grade_submission(submission_doc.quiz, submission):
+		for ref in frappe.get_all("LMS Quiz Reference", filters={"question": ("in", question_names)},
+			fields=["question", "reference"]):
+			if ref.reference and not keys.get(ref.question):
+				keys[ref.question] = [escape_html(ref.reference)]
+	return keys
 
 
 def _correct_answers_for_questions(question_names: list[str]) -> dict[str, list[str]]:
@@ -1301,17 +1325,11 @@ def check_choice_answers(question: str, answers: list):
 
 
 def check_input_answers(question: str, answer: str):
-	question_details = frappe.db.get_value("LMS Question", question, QUESTION_POSSIBILITY_FIELDS, as_dict=1)
-	for field in QUESTION_POSSIBILITY_FIELDS:
-		possibility = question_details[field]
-		if possibility and re.fullmatch(r"[0-9]+", str(possibility).strip()):
-			# A near match can accept a transposed digit in a required sequence.
-			if str(possibility).strip() == re.sub(r"\s+", "", str(answer)):
-				return 1
-			continue
-		if possibility and fuzz.token_sort_ratio(possibility, answer) > 85:
-			return 1
-	return 0
+	from lms.lms.quiz_ai.answers import matches
+
+	values = frappe.db.get_value("LMS Question", question, QUESTION_POSSIBILITY_FIELDS, as_dict=1)
+	unordered = frappe.db.get_value("LMS Quiz Reference", question, "unordered")
+	return int(any(matches(v, answer, unordered == 1) for v in values.values() if v))
 
 
 @frappe.whitelist()
