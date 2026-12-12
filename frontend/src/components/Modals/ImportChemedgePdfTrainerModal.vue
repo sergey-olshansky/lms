@@ -96,7 +96,7 @@
 		</div>
 		<div v-else class="space-y-4 text-sm">
 			<div
-				class="rounded-lg border border-dashed border-outline-gray-3 px-3 text-center"
+				class="rounded-6 border border-dashed border-outline-gray-3 px-3 text-center"
 				:class="files.length ? 'py-3' : 'py-6'"
 				@dragover.prevent
 				@drop.prevent="onDrop"

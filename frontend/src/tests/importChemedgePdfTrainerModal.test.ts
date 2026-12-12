@@ -7,7 +7,7 @@
  * (both-or-neither, whole numbers, first <= last) stops the request with
  * file.error + toast, and backend errors keep landing in file.error + toast.
  */
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ImportChemedgePdfTrainerModal from '@/components/Modals/ImportChemedgePdfTrainerModal.vue'
 
@@ -168,10 +168,7 @@ function rangeInputs(wrapper: ReturnType<typeof mountModal>, id = 1) {
 	}
 }
 
-afterEach(() => vi.unstubAllGlobals())
-
 beforeEach(() => {
-	vi.stubGlobal('__', (text: string) => text)
 	localStorage.clear()
 	submitMock.mockReset()
 	submitMock.mockResolvedValue({ job_id: 'job-1' })
