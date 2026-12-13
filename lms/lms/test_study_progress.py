@@ -15,6 +15,9 @@ from lms.lms.test_homework_quiz_files import HomeworkQuizFilesBase
 
 
 class TestClassification(IntegrationTestCase):
+	def test_rank_disclosure(self):
+		self.assertEqual([progress._stars(i) for i in (None, 1, 2, 3, 4, 5, 6)], [0, 3, 2, 1, 0, 0, 0])
+
 	def test_conflict_and_parts(self):
 		self.assertEqual(catalog.classify("Вопрос №5 ОГЭ", "ЕГЭ")[0], "conflict")
 		self.assertEqual(catalog.classify("Тест\nпо химииТренажер задания 19 _часть2", "ЕГЭ")[2], 19)
@@ -35,18 +38,18 @@ class TestClassification(IntegrationTestCase):
 		self.assertEqual(facts, [[[1, 0, 2]]] * 5)
 		for output in [
 			"{}",
-			'{"summary":"last","focus":[true]}',
-			'{"summary":"overall","focus":[2]}',
-			'{"summary":"last","focus":[1],"html":"text"}',
-			'{"summary":"last","focus":[1,1]}',
-			'{"summary":"last","focus":[],"focus":[1]}',
+			'{"strengths":[],"focus":[true]}',
+			'{"strengths":[],"focus":[2]}',
+			'{"strengths":[],"focus":[1],"html":"text"}',
+			'{"strengths":[],"focus":[1,1]}',
+			'{"strengths":[],"focus":[],"focus":[1]}',
 			'{"summary":"anything","focus":[1]}',
 			"x" * 257,
 		]:
 			with self.assertRaises(ValueError):
 				insights._validated(output, facts)
 		chat = Mock()
-		chat.side_effect = ["invalid", '{"summary":"last","focus":[1]}']
+		chat.side_effect = ["invalid", '{"strengths":[],"focus":[1]}']
 		self.assertEqual(insights._rank(facts, chat)["focus"], [1])
 		self.assertEqual(chat.call_count, 2)
 
@@ -76,6 +79,8 @@ class TestStudyProgress(HomeworkQuizFilesBase):
 		finalize_submission_review(sub)
 		second = progress.progress(self.student.name)["attempts"][0]
 		self.assertEqual((second.score, second.maximum, second.method), (2, 7, "teacher"))
+		row = next(r for r in progress.roster(search="Qz")["students"] if r.name == self.student.name)
+		self.assertEqual((float(row.rating), row.test_count), (50.0, 1))
 		self.assertEqual(second.checked, 2)
 		self.assertEqual(progress.progress(self.student.name)["summary"]["focus"], [2])
 
@@ -183,6 +188,62 @@ class TestStudyProgress(HomeworkQuizFilesBase):
 		self.assertEqual(row.cells[1]["note"], change["note"])
 		self.assertNotIn(file, json.dumps(row.cells))
 
+	def test_submit_refreshes_window_ties_and_inactive_tab(self):
+		from lms.lms.doctype.lms_quiz.lms_quiz import submit_quiz
+
+		frappe.set_user(self.teacher.name)
+		q = frappe.new_doc("LMS Quiz")
+		q.update({"title": "Rank " + frappe.generate_hash(length=8), "passing_percentage": 50})
+		q.append("questions", {"question": self.choice.name, "marks": 2})
+		q.save()
+		group = catalog.save_group("Rank " + frappe.generate_hash(length=8))
+		catalog.regroup([q.name], [group], 1)
+		for student in (self.student, self.outsider):
+			catalog.assign(
+				quiz=q.name, student=student.name, due=frappe.utils.add_days(frappe.utils.today(), 3),
+				request_id=frappe.generate_hash(length=24),
+			)
+
+		def submit(user, answer):
+			frappe.set_user(user.name)
+			with patch("frappe.publish_realtime") as publish:
+				result = submit_quiz(
+					q.name, results=json.dumps([{"question_name": self.choice.name, "answer": [answer]}]),
+					question_pool=json.dumps([self.choice.name]),
+				)
+				for target in (user.name, self.teacher.name):
+					publish.assert_any_call("study_progress_changed", room=f"user:{target}", after_commit=True)
+			frappe.set_user(self.teacher.name)
+			return result["submission"]
+
+		other = submit(self.outsider, "4")
+		for answer in ["5", "4", "4", "4", "4"]:
+			submit(self.student, answer)
+		rows = progress.roster(group=group)["students"]
+		self.assertEqual([(r.stars, float(r.rating)) for r in rows], [(3, 100), (2, 80)])
+		now = frappe.utils.now_datetime()
+		frappe.db.set_value(progress.SUBMISSION, other, "creation", frappe.utils.add_days(now, -8))
+		rows = progress.roster(group=group)["students"]
+		self.assertEqual([(r.stars, float(r.rating)) for r in rows], [(3, 80), (0, 100)])
+		frappe.set_user(self.outsider.name)
+		self.assertEqual(progress.progress(group=group)["stars"], 0)
+		frappe.db.set_value(progress.SUBMISSION, other, "creation", frappe.utils.add_days(now, -6))
+		frappe.set_user(self.student.name)
+		personal = progress.progress(group=group)
+		self.assertEqual(personal["stars"], 2)
+		self.assertTrue({"placement", "rank", "placement_label"}.isdisjoint(personal))
+		submit(self.student, "4")
+		frappe.set_user(self.student.name)
+		self.assertEqual(progress.progress(group=group)["stars"], 3)
+		frappe.set_user(self.teacher.name)
+		rows = progress.roster(group=group)["students"]
+		self.assertEqual([r.stars for r in rows], [3, 3])
+		self.assertEqual(next(r for r in rows if r.name == self.student.name).checked, 5)
+		frappe.db.set_value(progress.SUBMISSION, other, "creation", frappe.utils.add_days(frappe.utils.today(), -35))
+		self.assertEqual([r.name for r in progress.roster(group=group)["students"]], [self.student.name])
+		inactive = progress.roster(group=group, inactive=1)["students"]
+		self.assertEqual([(r.name, r.stars) for r in inactive], [(self.outsider.name, 0)])
+
 	def test_standalone_quiz_and_untrusted_result_properties(self):
 		from lms.lms.doctype.lms_quiz.lms_quiz import submit_quiz
 
@@ -242,6 +303,7 @@ class TestStudyProgress(HomeworkQuizFilesBase):
 			self.assertTrue(
 				any(c.args and c.args[0] == "lms.lms.study_insights.refresh" for c in queue.call_args_list)
 			)
+		finalize_submission_review(sub)
 		opts = {"api_key": "test", "url": "https://example.invalid", "model": "stub"}
 		with (
 			patch("requests.post") as post,
@@ -249,18 +311,20 @@ class TestStudyProgress(HomeworkQuizFilesBase):
 			patch.object(frappe.db, "commit"),
 		):
 			reply = post.return_value.json
-			reply.return_value = {"choices": [{"message": {"content": '{"focus":[1],"summary":"overall"}'}}]}
+			reply.return_value = {"choices": [{"message": {"content": '{"focus":[1],"strengths":[]}'}}]}
 			insights._refresh_group(self.student.name, "", opts)
 			self.assertEqual(post.call_count, 2)
 			self.assertFalse(progress.progress(self.student.name)["summary"]["assisted"])
 			sent = post.call_args.kwargs["json"]["messages"][1]["content"]
 			self.assertEqual(json.loads(sent), [[[1, 2, 2], [2, 1, 5]]])
-			reply.return_value = {"choices": [{"message": {"content": '{"focus":[2],"summary":"last"}'}}]}
+			reply.return_value = {"choices": [{"message": {"content": '{"focus":[2],"strengths":[1]}'}}]}
 			insights._refresh_group(self.student.name, "", opts)
 			self.assertTrue(progress.progress(self.student.name)["summary"]["assisted"])
 			insights._refresh_group(self.student.name, "", opts)
 			self.assertEqual(post.call_count, 3)
-		save_submission_grades(sub, [{"name": written.name, "marks": 5, "graded": 1}])
+		from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import correct_grade
+
+		correct_grade(submission=sub, row_name=written.name, points=5, previous=1, note="Исправлено")
 		updated = progress.progress(self.student.name)["summary"]
 		self.assertFalse(updated["assisted"])
 		self.assertEqual(updated["focus"], [])
@@ -291,7 +355,7 @@ class TestStudyProgress(HomeworkQuizFilesBase):
 		file = get_submission_attachments(sub)["rows"][0]["name"]
 		save_fragment(sub, choice.name, file, [0, 0, 500, 500], "Первый ответ")
 		self.assertIsNone(
-			next(r for r in progress.roster(search="Qz")["students"] if r.name == self.student.name).latest
+			next(r for r in progress.roster(search="Qz")["students"] if r.name == self.student.name).rating
 		)
 		save_submission_grades(sub, [{"name": written.name, "marks": 3, "graded": 1}])
 		partial = progress.progress(self.student.name)["attempts"][0]
@@ -331,4 +395,4 @@ class TestStudyProgress(HomeworkQuizFilesBase):
 		result = progress.progress()
 		self.assertEqual(result["attempts"][0].name, sub)
 		self.assertEqual(result["attempts"][0].score, 2)
-		self.assertFalse(result["summary"]["assisted"])
+		self.assertIsNone(result["summary"])

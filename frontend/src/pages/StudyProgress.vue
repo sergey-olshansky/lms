@@ -24,17 +24,24 @@
 		<main class="study workspace stack">
 			<p v-if="!user.data">Войдите, чтобы посмотреть свои результаты.</p>
 			<template v-else>
-				<div class="between">
-					<h1 v-if="list">Статистика учеников</h1>
+				<div class="between" :class="{ 'roster-header': list }">
+					<div v-if="list">
+						<h1>Статистика учеников</h1>
+						<small>Доля верных ответов за последние 5 проверенных тестов</small>
+					</div>
 					<h1 v-else-if="comparison">Сравнение тестов</h1>
 					<h1 v-else class="inline-row">
-						<span class="avatar">{{ initial(data.student) }}</span
-						>{{ staff ? data.student?.first_name : 'Моя статистика' }}
+						<StudentAvatar
+							:name="data.student?.first_name"
+							:stars="data.stars"
+						/>
+						{{ staff ? data.student?.first_name : 'Моя статистика' }}
 					</h1>
 					<input
 						v-if="list"
 						class="field"
 						placeholder="Найти ученика"
+						aria-label="Найти ученика"
 						type="search"
 						v-model="search"
 					/>
@@ -56,45 +63,57 @@
 						</select>
 					</div>
 				</div>
+				<div v-if="list" class="activity-tabs">
+					<button :aria-pressed="!inactive" @click="inactive = false">
+						Активные
+					</button>
+					<button :aria-pressed="inactive" @click="inactive = true">
+						Без активности за месяц
+					</button>
+				</div>
 				<p v-if="error" role="alert" class="error">
 					{{ error }} <button class="link" @click="load()">Обновить</button>
 				</p>
 				<p v-else-if="loading && !items.length">Загрузка…</p>
 				<template v-if="list">
-					<div class="rows" v-if="items.length">
-						<div class="student row heading">
-							<span>Ученик</span><span>Последний тест</span><span>Баллы</span
-							><span>Принято ДЗ</span>
-						</div>
-						<div v-for="u in items" :key="u.name" class="student row">
-							<button class="inline-row link person" @click="openStudent(u)">
-								<span class="avatar">{{ initial(u) }}</span
-								>{{ u.first_name }}
-							</button>
-							<div class="paper" v-if="u.latest">
-								<span class="name">{{ u.latest.title }}</span
-								><CheckLabel :method="u.latest.method" />
-							</div>
-							<small class="paper" v-else>Пока нет проверенных ответов</small>
-							<div class="points">
-								<button
-									v-if="u.latest"
-									class="grade"
-									:class="u.latest.method"
-									@click="openStudent(u, true)"
-								>
-									{{ u.latest.score }} / {{ u.latest.maximum }} ›
-								</button>
-							</div>
-							<div class="inline-row rate">
-								<div class="bar grow">
-									<div :style="{ width: percent(u.homework) + '%' }" />
-								</div>
+					<div class="roster" v-if="items.length">
+						<button
+							v-for="u in items"
+							:key="u.name"
+							type="button"
+							class="panel student"
+							@click="openStudent(u)"
+						>
+							<span class="identity">
+								<StudentAvatar :name="u.first_name" :stars="u.stars" />
+								<span class="name">{{ u.first_name }}</span>
+							</span>
+							<span class="rating">
 								<span>{{
-									u.homework?.issued ? percent(u.homework) + '%' : '—'
+									u.test_count
+										? 'Верно ' + u.correct + ' из ' + u.checked
+										: 'Нет проверенных тестов'
 								}}</span>
-							</div>
-						</div>
+								<strong>{{
+									u.rating == null
+										? '—'
+										: Number(u.rating).toLocaleString('ru-RU') + '%'
+								}}</strong>
+							</span>
+							<span class="track" aria-hidden="true"
+								><span :style="{ width: (u.rating ?? 0) + '%' }"
+							/></span>
+							<span v-if="u.summary" class="breakdown">
+								<span
+									>Сильные стороны
+									<b>{{ positions(u.summary.strengths) }}</b></span
+								>
+								<span
+									>Слабые стороны <b>{{ positions(u.summary.focus) }}</b></span
+								>
+							</span>
+							<span v-else class="breakdown">Пока нет данных для разбора</span>
+						</button>
 					</div>
 					<p v-else-if="!loading && !error">Ученики не найдены</p>
 				</template>
@@ -119,22 +138,9 @@
 							</h2>
 							<button class="link" @click="compare">Сравнить тесты →</button>
 						</div>
-						<small>Работ в анализе · {{ summary.attempts }} из 5</small>
-						<p>
-							{{
-								summary.scope === 'last'
-									? 'В последней работе'
-									: 'В выбранных работах'
-							}}
-							полный балл получен за {{ summary.full }} из
-							{{ summary.checked }} проверенных заданий.
-						</p>
-						<p v-if="summary.focus.length">
-							<b>Что подтянуть</b> ·
-							{{ staff ? 'Повторите с учеником' : 'Повтори' }} задания №
-							{{ summary.focus.join(', ') }}.
-						</p>
-						<p v-else>Все проверенные задания выполнены на полный балл.</p>
+						<small>Проверено тестов · {{ summary.attempts }} из 5</small>
+						<p><b>Сильные стороны</b> · {{ positions(summary.strengths) }}</p>
+						<p><b>Слабые стороны</b> · {{ positions(summary.focus) }}</p>
 					</section>
 					<div class="dashboard">
 						<section class="panel results">
@@ -150,8 +156,7 @@
 								:key="a.name"
 							>
 								<div>
-									<b class="name">{{ a.title }}</b
-									><small
+									<b class="name">{{ a.title }}</b><small
 										>{{ dateLabel(a.creation) }} · {{ a.checked }} из
 										{{ a.cells.length }} проверено</small
 									><CheckLabel :method="a.method" />
@@ -208,11 +213,7 @@
 				>
 			</template>
 		</main>
-		<StudyDialog
-			v-if="detail"
-			:title="detail.title"
-			@close="closeDetail"
-		>
+		<StudyDialog v-if="detail" :title="detail.title" @close="closeDetail">
 			<div class="stack">
 				<small
 					>{{ dateLabel(detail.creation) }} · {{ detail.checked }} из
@@ -330,6 +331,7 @@ import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
 import { resourceErrorMessage } from '@/utils/resource'
 import StudyDialog from '@/components/Study/StudyDialog.vue'
 import CheckLabel from '@/components/Study/CheckLabel.vue'
+import StudentAvatar from '@/components/Study/StudentAvatar.vue'
 import ScoreGrid from '@/components/Study/ScoreGrid.vue'
 import '@/components/Study/study.css'
 const Statistics = defineAsyncComponent(() => import('./Statistics.vue'))
@@ -361,9 +363,11 @@ const data = ref({}),
 	more = ref(false),
 	detail = ref(null),
 	historyRows = ref(null)
+const inactive = ref(false)
+const positions = (numbers) =>
+	numbers?.length ? '№ ' + numbers.join(', ') : '—'
 const summary = computed(() => data.value.summary)
 const hw = computed(() => data.value.homework || {})
-const initial = (u) => u?.first_name?.[0] || '—'
 const percent = (h) =>
 	h?.issued ? Math.round((h.accepted * 100) / h.issued) : 0
 const dateLabel = (d) =>
@@ -399,13 +403,12 @@ function compare() {
 		},
 	})
 }
-function openStudent(u, score = false) {
+function openStudent(u) {
 	router.push({
 		name: 'Statistics',
 		query: {
 			student: u.name,
 			group: group.value || undefined,
-			attempt: score ? u.latest.name : undefined,
 		},
 	})
 }
@@ -457,12 +460,12 @@ async function correct(c) {
 }
 let seq = 0,
 	timer
-async function load(append = false) {
+async function load(append = false, silent = false) {
 	if (!user.data || (append && loading.value)) return
 	const token = ++seq
 	loading.value = true
 	error.value = ''
-	if (!append) {
+	if (!append && !silent) {
 		items.value = []
 		more.value = false
 	}
@@ -472,12 +475,13 @@ async function load(append = false) {
 			? await call('lms.lms.study_progress.roster', {
 					...args,
 					search: search.value,
-			  })
+					inactive: Number(inactive.value),
+				})
 			: await call('lms.lms.study_progress.progress', {
 					...args,
 					member: member.value,
 					oldest: oldest.value,
-			  })
+				})
 		if (token !== seq) return
 		if (!append) data.value = result
 		const rows = result.students || result.attempts || []
@@ -490,7 +494,7 @@ async function load(append = false) {
 	} catch (e) {
 		if (token === seq) {
 			error.value = resourceErrorMessage(e)
-			if (!append) data.value = {}
+			if (!append && !silent) data.value = {}
 		}
 	} finally {
 		if (token === seq) loading.value = false
@@ -512,7 +516,7 @@ watch(
 	},
 	{ immediate: true }
 )
-watch([group, oldest], () => {
+watch([group, oldest, inactive], () => {
 	detail.value = null
 	load()
 })
@@ -520,7 +524,30 @@ watch(search, () => {
 	clearTimeout(timer)
 	if (list.value) timer = setTimeout(() => load(), 250)
 })
+const socket = inject('$socket', null)
+let refreshTimer,
+	refreshPending = false
+function refreshProgress() {
+	clearTimeout(refreshTimer)
+	refreshTimer = setTimeout(() => {
+		if (!user.data || comparison.value) return
+		if (loading.value || detail.value) {
+			refreshPending = true
+			return
+		}
+		refreshPending = false
+		load(false, true)
+	}, 600)
+}
+watch([loading, detail], () => {
+	if (refreshPending && !loading.value && !detail.value) refreshProgress()
+})
+socket?.on('study_progress_changed', refreshProgress)
+socket?.on('connect', refreshProgress)
 onUnmounted(() => {
+	socket?.off('study_progress_changed', refreshProgress)
+	socket?.off('connect', refreshProgress)
+	clearTimeout(refreshTimer)
 	seq++
 	clearTimeout(timer)
 })
@@ -539,30 +566,97 @@ async function history(offset = 0) {
 }
 </script>
 <style scoped>
-.student {
-	display: grid;
-	grid-template-columns: 16% minmax(0, 1fr) 110px 15%;
-	gap: 16px;
-	align-items: center;
+.roster-header > div:first-child {
+	margin-right: auto;
 }
-.student.heading {
+.roster-header small {
+	margin-top: 4px;
+}
+.activity-tabs {
+	display: flex;
+	gap: 20px;
+	border-bottom: 1px solid var(--outline-gray-2);
+}
+.activity-tabs button {
+	padding: 10px 0;
+	border-bottom: 2px solid transparent;
+	color: var(--ink-gray-6);
 	font-weight: 550;
-	background: var(--surface-gray-1);
 }
-.avatar {
-	background: var(--surface-blue-2);
-	color: var(--ink-blue-7);
-	border-radius: 100%;
-	width: 34px;
-	height: 34px;
-	display: inline-grid;
-	place-items: center;
-	flex: none;
-	font-size: 16px;
+.activity-tabs button[aria-pressed='true'] {
+	border-color: currentColor;
+	color: var(--ink-teal-7);
 }
-.person {
-	justify-content: start;
-	text-align: start;
+.breakdown {
+	display: grid;
+	gap: 5px;
+	width: 100%;
+	min-height: 44px;
+}
+.breakdown > span {
+	display: flex;
+	justify-content: space-between;
+	gap: 6px;
+}
+.breakdown b {
+	color: var(--ink-gray-9);
+	font-weight: 550;
+}
+.roster {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+	gap: 14px;
+}
+.student {
+	display: flex;
+	flex-direction: column;
+	text-align: left;
+	font-variant-numeric: tabular-nums;
+}
+.student:hover,
+.student:focus-visible {
+	border-color: var(--ink-teal-5);
+	background: var(--surface-teal-1);
+}
+.identity,
+.rating {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+}
+.identity {
+	margin-bottom: 14px;
+}
+.identity .name {
+	color: var(--ink-teal-7);
+}
+.breakdown,
+.rating {
+	color: var(--ink-gray-6);
+	font-size: 13px;
+}
+.rating {
+	margin-top: auto;
+	justify-content: space-between;
+}
+.rating strong {
+	color: var(--ink-gray-9);
+	font-size: 20px;
+	font-weight: 600;
+}
+.track {
+	width: 100%;
+	height: 7px;
+	background: var(--surface-gray-3);
+	border-radius: 6px;
+	margin: 6px 0 12px;
+}
+.track > span {
+	display: block;
+	height: 100%;
+	background: var(--ink-teal-5);
+	border-radius: inherit;
 }
 .analysis {
 	background: var(--surface-teal-1);
@@ -605,30 +699,6 @@ async function history(offset = 0) {
 	.homework {
 		order: -1;
 	}
-	.student {
-		grid-template-columns: minmax(0, 1fr) max-content;
-		gap: 7px;
-	}
-	.student.heading {
-		display: none;
-	}
-	.points {
-		grid-row: 2;
-		grid-column: 2;
-		justify-self: end;
-	}
-	.rate {
-		grid-row: 1;
-		grid-column: 2;
-		justify-self: end;
-	}
-	.rate::before {
-		content: 'ДЗ';
-		color: var(--ink-gray-6);
-	}
-	.rate .bar {
-		display: none;
-	}
 	.filters {
 		display: flex;
 		flex-wrap: nowrap;
@@ -641,7 +711,6 @@ async function history(offset = 0) {
 		font-size: 13px;
 		padding: 8px 4px;
 	}
-	.student .name,
 	.result .name {
 		font-size: 14px;
 	}

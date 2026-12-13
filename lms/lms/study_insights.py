@@ -8,7 +8,7 @@ from collections import Counter
 
 import frappe
 
-from lms.lms.study_progress import _attempts
+from lms.lms.study_progress import STAFF, _rated_attempts
 
 INSIGHT = "LMS Study Insight"
 
@@ -30,6 +30,14 @@ def _weak(facts):
 	return Counter(n for row in facts for n, marks, maximum in row if marks < maximum)
 
 
+def _strong(facts):
+	# A position with a recent miss cannot appear on both sides.
+	full = Counter(n for row in facts for n, marks, maximum in row if marks == maximum)
+	for n in _weak(facts):
+		full.pop(n, None)
+	return full
+
+
 def _validated(raw, facts):
 	if type(raw) is not str or len(raw) > 256:
 		raise ValueError("invalid response size")
@@ -40,14 +48,16 @@ def _validated(raw, facts):
 		return dict(p)
 
 	v = json.loads(raw, object_pairs_hook=pairs)
-	if type(v) is not dict or set(v) != {"focus", "summary"} or v["summary"] not in ("last", "overall"):
+	if type(v) is not dict or set(v) != {"strengths", "focus"}:
 		raise ValueError("invalid output")
-	focus = v["focus"]
-	weak = _weak(facts)
-	if type(focus) is not list or len(focus) > 3 or any(type(n) is not int or n not in weak for n in focus):
-		raise ValueError("invalid evidence")
-	if len(set(focus)) != len(focus) or bool(focus) != bool(weak):
-		raise ValueError("invalid focus")
+	for key, allowed in (("strengths", _strong(facts)), ("focus", _weak(facts))):
+		selected = v[key]
+		if type(selected) is not list or len(selected) > 3 or any(
+			type(n) is not int or n not in allowed for n in selected
+		):
+			raise ValueError("invalid evidence")
+		if len(set(selected)) != len(selected) or bool(selected) != bool(allowed):
+			raise ValueError("invalid selection")
 	return v
 
 
@@ -55,10 +65,10 @@ def _rank(facts, chat):
 	# At most two calls. A rejected completion is never reflected into the
 	# next prompt and no tools are exposed to the model.
 	prompt = (
-		"Return JSON only with exactly summary (last or overall) and focus "
-		"(up to 3 distinct integer task positions to practise, empty only if all perfect). "
-		"Use only positions with points below maximum. Prefer recent repeated misses. "
-		"Input: newest first, [position,points,maximum]."
+		"Return JSON only with exactly strengths and focus. Each is an array of up to 3 distinct "
+		"integer task positions, empty only if none qualify. Strengths: full points on every "
+		"observed occurrence, prefer repeated success. Focus: at least one score below maximum, "
+		"prefer recent repeated misses. Input: newest first, [position,points,maximum]."
 	)
 	for i in range(2):
 		try:
@@ -70,30 +80,51 @@ def _rank(facts, chat):
 	return None
 
 
-def describe(member, group, attempts):
-	facts = evidence(attempts)
-	if not any(facts):
-		return None
-	scope = _hash([member, group])
-	saved = frappe.db.get_value(INSIGHT, {"scope_key": scope, "fingerprint": _hash(facts)}, "selection")
-	plan = None
-	if saved:
-		try:
-			plan = _validated(saved, facts)
-		except (ValueError, TypeError, RecursionError):
-			pass
-	assisted = bool(plan)
-	if not plan:
-		plan = {"summary": "overall", "focus": [n for n, _ in _weak(facts).most_common(3)]}
-	rows = facts[:1] if plan["summary"] == "last" else facts
-	return {
-		"assisted": assisted,
-		"attempts": len(facts),
-		"scope": plan["summary"],
-		"focus": plan["focus"],
-		"full": sum(points == maximum for row in rows for _, points, maximum in row),
-		"checked": sum(map(len, rows)),
+def _fingerprint(facts):
+	return _hash(["strengths-v1", facts])
+
+
+def summaries(group, attempts):
+	if not attempts:
+		return {}
+	keys = {member: _hash([member, group]) for member in attempts}
+	saved = {
+		r.scope_key: r for r in frappe.get_all(
+			INSIGHT, filters={"scope_key": ("in", list(keys.values()))},
+			fields=["scope_key", "fingerprint", "selection"],
+		)
 	}
+	out = {}
+	for member, rows in attempts.items():
+		facts = evidence(rows)
+		if not any(facts):
+			continue
+		record = saved.get(keys[member])
+		plan = None
+		if record and record.fingerprint == _fingerprint(facts):
+			try:
+				plan = _validated(record.selection, facts)
+			except (ValueError, TypeError, RecursionError):
+				pass
+		out[member] = {
+			"assisted": bool(plan),
+			"attempts": len(facts),
+			**(plan or {
+				"strengths": [n for n, _ in _strong(facts).most_common(3)],
+				"focus": [n for n, _ in _weak(facts).most_common(3)],
+			}),
+		}
+	return out
+
+
+def _notify(member):
+	# No identity or marks in the event. Re-read through the permission-checked API.
+	# Teachers can be Website Users, outside the Desk "all" room.
+	teachers = frappe.get_all(
+		"Has Role", filters={"parenttype": "User", "role": ("in", tuple(STAFF))}, pluck="parent"
+	)
+	for user in {member, "Administrator", *teachers}:
+		frappe.publish_realtime("study_progress_changed", room=f"user:{user}", after_commit=True)
 
 
 def on_review(doc, method=None):
@@ -101,7 +132,7 @@ def on_review(doc, method=None):
 		before = doc.get_doc_before_save()
 
 		def scores(attempt):
-			return [(r.name, r.marks, r.marks_out_of, r.graded) for r in attempt.result]
+			return [(r.name, r.marks, r.marks_out_of, r.graded, r.ai_status) for r in attempt.result]
 
 		# Updating an annotation or opening a file does not create new evidence.
 		if (
@@ -113,6 +144,8 @@ def on_review(doc, method=None):
 			return
 		member = doc.member
 		quizzes = [doc.quiz]
+		if member and not (frappe.flags.in_migrate or frappe.flags.in_install):
+			_notify(member)
 	else:
 		if doc.status != "Done" or not doc.has_value_changed("status"):
 			return
@@ -139,7 +172,7 @@ def _dispatch(member, quizzes):
 		)
 	except Exception:
 		# Never include a student's details or provider configuration in logs.
-		# describe() falls back to fresh evidence on every read.
+		# summaries() falls back to fresh evidence on every read.
 		frappe.logger("lms").warning("Study advice could not be queued. Using checked scores.")
 	finally:
 		frappe.flags.mute_messages = previous_mute
@@ -165,10 +198,10 @@ def _refresh_group(member, group, settings):
 	import requests
 
 	scope = _hash([member, group])
-	facts = evidence(_attempts(member, group, limit=5))
+	facts = evidence(_rated_attempts([member], group)[member])
 	if not any(facts):
 		return
-	fingerprint = _hash(facts)
+	fingerprint = _fingerprint(facts)
 	if frappe.db.exists(INSIGHT, {"scope_key": scope, "fingerprint": fingerprint}):
 		return
 
@@ -201,7 +234,7 @@ def _refresh_group(member, group, settings):
 		return
 	# No write until validation. An obsolete worker cannot publish for new facts.
 	frappe.db.rollback()
-	if evidence(_attempts(member, group, limit=5)) != facts:
+	if evidence(_rated_attempts([member], group)[member]) != facts:
 		return
 	name = frappe.db.get_value(INSIGHT, {"scope_key": scope}, "name", for_update=True)
 	data = {
@@ -215,4 +248,5 @@ def _refresh_group(member, group, settings):
 		frappe.db.set_value(INSIGHT, name, data)
 	else:
 		frappe.get_doc({"doctype": INSIGHT, **data}).insert(ignore_permissions=True)
+	_notify(member)
 	frappe.db.commit()

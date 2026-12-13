@@ -52,28 +52,6 @@ def _homework_counts(members):
 	return {r.student: {k: cint(r[k]) for k in ("issued", "accepted", "opened", "waiting")} for r in rows}
 
 
-def _latest_by_student(members, group):
-	"""One result per visible student, regardless of class size or history."""
-	if not members:
-		return {}
-	rows = frappe.db.sql(
-		"""WITH ranked AS (
-		SELECT s.member,s.name,s.quiz,s.quiz_title,s.review_status,s.reviewed_by,
-		ROW_NUMBER() OVER (PARTITION BY s.member ORDER BY s.creation DESC,s.name DESC) AS seq
-		FROM `tabLMS Quiz Submission` s
-		WHERE s.member IN %(members)s AND (%(grp)s='' OR EXISTS
-		(SELECT 1 FROM `tabLMS Test Placement` p WHERE p.quiz=s.quiz AND p.test_group=%(grp)s))
-		AND EXISTS (SELECT 1 FROM `tabLMS Quiz Result` r WHERE r.parent=s.name
-			AND r.parenttype='LMS Quiz Submission'
-			AND (COALESCE(r.ai_status,'') NOT IN ('manual','pending') AND (r.graded=1 OR (COALESCE(r.ai_status,'')='' AND r.question_type IN ('Choices','User Input'))))))
-		SELECT s.member,s.name,s.quiz,COALESCE(q.title,s.quiz_title,s.quiz) AS title,s.review_status,s.reviewed_by
-		FROM ranked s LEFT JOIN `tabLMS Quiz` q ON q.name=s.quiz WHERE s.seq=1""",
-		{"members": tuple(members), "grp": group},
-		as_dict=True,
-	)
-	return {r.pop("member"): r for r in _with_marks(rows)}
-
-
 def _attempts(member, group="", oldest=False, limit=50, offset=0):
 	# A recorded zero is a checked result. Unchecked written answers are
 	# represented separately and contribute neither score nor maximum.
@@ -169,40 +147,115 @@ def _groups(member=None):
 	)
 
 
+# Only final, fully marked submissions enter the five-test window. Activity
+# includes submitted work awaiting a teacher. Rank before search and pagination.
+_SCORES = """WITH eligible AS (
+			SELECT u.name,u.first_name,u.full_name,u.user_image FROM `tabUser` u
+			WHERE u.enabled=1 {scope} AND u.name NOT IN ('Guest','Administrator')
+			AND EXISTS (SELECT 1 FROM `tabHas Role` h WHERE h.parenttype='User'
+				AND h.parent=u.name AND h.role='LMS Student')
+			AND NOT EXISTS (SELECT 1 FROM `tabHas Role` h WHERE h.parenttype='User'
+				AND h.parent=u.name AND h.role IN %(staff)s)
+		), submissions AS (
+			SELECT s.name,s.member,s.creation,s.review_status FROM `tabLMS Quiz Submission` s
+			JOIN eligible e ON e.name=s.member
+			WHERE %(grp)s='' OR EXISTS (SELECT 1 FROM `tabLMS Test Placement` p
+				WHERE p.quiz=s.quiz AND p.test_group=%(grp)s)
+		), scored AS (
+			SELECT s.member,s.name,s.creation,
+				SUM(CASE WHEN r.marks_out_of>0 AND r.marks=r.marks_out_of THEN 1 ELSE 0 END) AS correct,
+				SUM(CASE WHEN r.marks_out_of>0 THEN 1 ELSE 0 END) AS checked
+			FROM submissions s JOIN `tabLMS Quiz Result` r
+				ON r.parent=s.name AND r.parenttype='LMS Quiz Submission'
+			WHERE COALESCE(s.review_status,'') <> 'pending_review'
+			GROUP BY s.member,s.name,s.creation
+			HAVING SUM(r.marks_out_of)>0 AND MIN(CASE WHEN
+				COALESCE(r.ai_status,'') NOT IN ('manual','pending') AND
+				(r.graded=1 OR (COALESCE(r.ai_status,'')='' AND r.question_type IN ('Choices','User Input')))
+				THEN 1 ELSE 0 END)=1
+		), recent AS (
+			SELECT member,name,correct,checked,ROW_NUMBER() OVER (PARTITION BY member ORDER BY creation DESC,name DESC) AS seq
+			FROM scored
+		)"""
+
+_STANDINGS = _SCORES.format(scope="") + """, activity AS (
+			SELECT member,MAX(creation) >= %(cutoff)s AS active,
+				MAX(creation) >= %(week)s AS competing
+			FROM submissions GROUP BY member
+		), totals AS (
+			SELECT member,SUM(correct) AS correct,SUM(checked) AS checked,
+				100.00000000*SUM(correct)/NULLIF(SUM(checked),0) AS ratio,COUNT(*) AS test_count
+			FROM recent WHERE seq<=5 GROUP BY member
+		), standings AS (
+			SELECT a.*,ROUND(a.ratio,1) AS rating,t.active,
+				CASE WHEN t.competing THEN RANK() OVER (PARTITION BY t.competing ORDER BY a.ratio DESC) END AS placement
+			FROM totals a JOIN activity t ON t.member=a.member
+		)
+		"""
+
+
+def _params(group):
+	now = frappe.utils.now_datetime()
+	return {
+		"grp": group,
+		"staff": tuple(STAFF),
+		"cutoff": frappe.utils.add_months(now, -1),
+		"week": frappe.utils.add_days(now, -7),
+	}
+
+
+def _stars(place):
+	return {1: 3, 2: 2, 3: 1}.get(place, 0)
+
+
+def _rated_attempts(members, group):
+	by_member = defaultdict(list)
+	if not members:
+		return by_member
+	rows = frappe.db.sql(
+		_SCORES.format(scope="AND u.name IN %(members)s")
+		+ """ SELECT member,name FROM recent WHERE seq<=5 ORDER BY member,seq""",
+		{**_params(group), "members": tuple(members)},
+		as_dict=True,
+	)
+	for row in _with_marks(rows):
+		by_member[row.member].append(row)
+	return by_member
+
+
 @frappe.whitelist()
-def roster(search: str = "", group: str = "", offset: int = 0):
+def roster(search: str = "", group: str = "", offset: int = 0, inactive: int = 0):
+	from lms.lms.study_insights import summaries
+
 	homework_api._require_homework_teacher()
 	users = frappe.db.sql(
-		"""SELECT u.name, u.first_name, u.user_image FROM `tabUser` u
-		WHERE u.enabled=1 AND u.name NOT IN ('Guest','Administrator',%(user)s)
-		AND EXISTS (SELECT 1 FROM `tabHas Role` h WHERE h.parenttype='User' AND h.parent=u.name AND h.role='LMS Student')
-		AND (u.full_name LIKE %(term)s OR u.first_name LIKE %(term)s)
-		AND (%(grp)s='' OR EXISTS (SELECT 1 FROM `tabLMS Quiz Submission` s
-			JOIN `tabLMS Test Placement` p ON p.quiz=s.quiz
-			WHERE s.member=u.name AND p.test_group=%(grp)s))
-		ORDER BY u.first_name,u.name LIMIT 51 OFFSET %(offset)s""",
+		_STANDINGS + """SELECT e.name,e.first_name,e.user_image,a.rating,a.placement,a.correct,a.checked,
+			COALESCE(a.test_count,0) AS test_count
+		FROM eligible e LEFT JOIN standings a ON a.member=e.name
+		LEFT JOIN activity t ON t.member=e.name
+		WHERE (e.full_name LIKE %(term)s OR e.first_name LIKE %(term)s)
+		AND (%(grp)s='' OR t.member IS NOT NULL)
+		AND COALESCE(t.active,0)=%(active)s
+		ORDER BY (a.placement IS NULL),a.ratio DESC,e.first_name,e.name LIMIT 51 OFFSET %(offset)s""",
 		{
+			**_params(group),
 			"term": "%" + search.strip()[:100] + "%",
-			"grp": group,
 			"offset": max(0, offset),
-			"user": frappe.session.user,
+			"active": 0 if cint(inactive) else 1,
 		},
 		as_dict=True,
 	)
 	members = [u.name for u in users[:50]]
-	counts = _homework_counts(members)
-	latest = _latest_by_student(members, group)
+	analysis = summaries(group, _rated_attempts(members, group))
 	for user in users[:50]:
-		user.homework = counts.get(user.name, {})
-		user.latest = latest.get(user.name)
-		if user.latest:
-			user.latest.pop("cells")
+		user.stars = _stars(user.pop("placement"))
+		user.summary = analysis.get(user.name)
 	return {"groups": _groups(), "students": users[:50], "more": len(users) > 50}
 
 
 @frappe.whitelist()
 def progress(member: str = "", group: str = "", oldest: int = 0, offset: int = 0):
-	from lms.lms.study_insights import describe
+	from lms.lms.study_insights import summaries
 
 	student = _student(member)
 	groups = _groups(student)
@@ -218,12 +271,18 @@ def progress(member: str = "", group: str = "", oldest: int = 0, offset: int = 0
 			attempt.can_review = rights[attempt.quiz] or homework_reviewer(attempt.name)
 	data = {"attempts": records[:50], "more": len(records) > 50}
 	if not offset:
-		latest = _attempts(student, group, limit=5) if oldest else records[:5]
+		rank = frappe.db.sql(
+			_STANDINGS + "SELECT placement FROM standings WHERE member=%(member)s",
+			{**_params(group), "member": student},
+		)
+		place = rank[0][0] if rank else None
+		latest = _rated_attempts([student], group)
 		data.update(
 			groups=groups,
 			student=frappe.db.get_value("User", student, ["first_name", "user_image"], as_dict=True),
 			homework=_homework_counts([student]).get(student, {}),
-			summary=describe(student, group, latest),
+			summary=summaries(group, latest).get(student),
+			stars=_stars(place),
 		)
 	return data
 
