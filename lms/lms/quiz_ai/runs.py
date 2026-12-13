@@ -46,8 +46,7 @@ def _homework(assignment, *, lock=False):
 	return hw
 
 
-def _attempts(assignment):
-	hw = _homework(assignment)
+def _attempts(hw):
 	quizzes = {r.quiz for r in hw.requirements if r.requirement_type == "Pass Quiz" and r.quiz}
 	if not quizzes:
 		return []
@@ -128,7 +127,7 @@ def wake():
 		frappe.logger("lms").warning("Grader dispatch deferred to scheduler")
 
 
-def create(docs, assignment=None, automatic=False):
+def create(docs, assignment=None, automatic=False, *, claims=None):
 	batch = frappe.generate_hash(length=24)
 	names = []
 	for doc in docs:
@@ -143,7 +142,7 @@ def create(docs, assignment=None, automatic=False):
 			for r in rows:
 				r.ai_status = "pending"
 			doc.flags.server_grading = True
-			# nosemgrep: lms-unjustified-ignore-permissions - start checks the reviewer on each locked attempt
+			# nosemgrep: lms-unjustified-ignore-permissions - caller checks reviewer or ownership and quota on each locked attempt
 			doc.save(ignore_permissions=True)
 		ids = [r.name for r in rows]
 		# nosemgrep: lms-unjustified-ignore-permissions - internal job for an authorized attempt, no public insert
@@ -151,6 +150,7 @@ def create(docs, assignment=None, automatic=False):
 			dict(
 				doctype=RUN,
 				batch=batch,
+				**(claims[doc.name] if claims else {}),
 				submission=doc.name,
 				assignment=assignment,
 				state="queued",
@@ -167,7 +167,7 @@ def create(docs, assignment=None, automatic=False):
 def _latest(assignment):
 	"""One submission per quiz, newest pending attempt with material."""
 	seen = set()
-	for attempt in _attempts(assignment):
+	for attempt in _attempts(_homework(assignment)):
 		if attempt.quiz in seen:
 			continue
 		doc = frappe.get_doc(SUB, attempt.name)
@@ -211,6 +211,7 @@ def panel(submission: str | None = None, assignment: str | None = None, show_que
 	choices = []
 	report = {}
 	last_state = None
+	partial = False
 	submission_modified = None
 	if assignment:
 		from . import homework
@@ -218,6 +219,11 @@ def panel(submission: str | None = None, assignment: str | None = None, show_que
 		choices = list(_latest(assignment))
 		last = homework.latest(assignment)
 		last_state = last.state if last else None
+		partial = bool(
+			last
+			and last.report
+			and any(i.get("status") in ("accepted", "rejected") for i in json.loads(last.report).values())
+		)
 	elif submission:
 		doc = frappe.get_doc(SUB, submission)
 		if not _teacher(doc):
@@ -323,6 +329,7 @@ def panel(submission: str | None = None, assignment: str | None = None, show_que
 		shared_count=shared_count,
 		enabled=True,
 		last_state=last_state,
+		partial=partial,
 		submission_modified=submission_modified,
 		occupied=len(slots),
 		items=items,

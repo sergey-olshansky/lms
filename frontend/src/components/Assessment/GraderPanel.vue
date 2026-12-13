@@ -15,25 +15,13 @@
 						: verdict
 				}}
 			</p>
-			<button
+			<AutomaticCheckButton
 				v-if="available && !running"
-				type="button"
 				:class="completed ? 'grade-retry' : 'grade-action'"
-				class="inline-flex min-h-8 items-center gap-2 rounded-5 px-3 py-2 font-medium disabled:opacity-50"
+				:sending="sending"
 				:disabled="sending || disabled"
 				@click="start"
-			>
-				<span class="lucide-sparkles size-4" aria-hidden="true" />
-				{{
-					sending
-						? 'Добавляем в очередь…'
-						: completed
-							? 'Проверить повторно с ИИ'
-							: assignment
-								? 'Проверить всё с ИИ'
-								: 'Проверить этот тест с ИИ'
-				}}
-			</button>
+			/>
 			<span
 				v-if="running"
 				role="status"
@@ -71,7 +59,11 @@
 			Время истекло. Проверьте оставшиеся задания вручную.
 		</p>
 		<p v-if="!running && data?.last_state === 'failed'" role="status">
-			ИИ не смог завершить проверку. Проверьте файлы и повторите запуск.
+			{{
+				data.partial
+					? 'Часть решений проверена. Остальные можно проверить повторно.'
+					: 'Проверка прервалась. Попробуйте ещё раз или оцените решения вручную.'
+			}}
 		</p>
 		<div
 			v-if="expanded && data"
@@ -105,6 +97,7 @@
 </template>
 
 <script setup>
+import AutomaticCheckButton from './AutomaticCheckButton.vue'
 import { call } from 'frappe-ui'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
@@ -266,20 +259,3 @@ onUnmounted(() => {
 	clearTimeout(timer)
 })
 </script>
-
-<style scoped>
-.grade-retry {
-	color: var(--ink-teal-7);
-	background: var(--surface-teal-2);
-}
-.grade-retry:hover {
-	background: var(--surface-teal-3);
-}
-.grade-action {
-	background: var(--surface-teal-8);
-	color: var(--ink-base);
-}
-.grade-action:hover {
-	background: var(--surface-teal-9);
-}
-</style>

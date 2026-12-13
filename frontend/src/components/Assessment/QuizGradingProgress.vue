@@ -16,6 +16,8 @@
 			<p v-if="manual" class="rounded-5 bg-surface-orange-1 p-3 text-p-sm text-ink-orange-6">
 				Работа сдана. Балл предварительный. Учитель должен проверить задания {{ manual }}.
 			</p>
+			<LearnerCheck v-if="state.learner_check && !pending" :key="submission"
+				:submission="submission" @updated="retry++" />
 			<div class="grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-3">
 				<div v-for="(row, i) in state.rows" :key="i" class="flex items-center gap-2 rounded-4 bg-surface-gray-1 px-2 py-1.5 text-sm">
 					<b>№ {{ row.number }}</b>
@@ -39,6 +41,7 @@
 </template>
 
 <script setup lang="ts">
+import LearnerCheck from './LearnerCheck.vue'
 import { call } from 'frappe-ui'
 import { computed, ref, watch } from 'vue'
 import type { GradingSnapshot } from '@/types/quiz'
@@ -54,7 +57,7 @@ const done = computed(() => state.value?.rows.filter(r => !['manual','pending'].
 const retry = ref(0)
 watch(() => [props.submission, props.refresh, retry.value], (_, __, cleanup) => {
 	const submission = props.submission
-	state.value = props.initial
+	state.value = retry.value ? undefined : props.initial
 	offline.value = false
 	error.value = false
 	let disposed = false

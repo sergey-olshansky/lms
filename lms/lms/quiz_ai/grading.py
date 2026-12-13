@@ -91,9 +91,9 @@ def prepare(rows, questions, pool, carried, has_files):
 def enqueue(doc):
 	if not enabled() or frappe.flags.in_test or not any(r.ai_status == "pending" for r in doc.result):
 		return
-	from .runs import create
+	from .learner import automatic
 
-	create([doc], automatic=True)
+	automatic(doc)
 
 
 def _remaining(doc):
@@ -135,21 +135,28 @@ def _pages(rows, doctype):
 	return pages, texts
 
 
-def file_pages(f):
+def file_pages(f, *, page_index=None):
 	"""Render a file after its owning submission or material was authorized."""
 	content = f.get_content()
 	if isinstance(content, str):
 		content = content.encode()
-	return document_pages(f.file_name, content)
+	return document_pages(f.file_name, content, page_index=page_index)
 
 
-def document_pages(file_name, content):
+def document_pages(file_name, content, *, page_index=None):
 	pages, texts = [], []
 	if content.lstrip().startswith(b"%PDF"):
 		with pdfplumber.open(io.BytesIO(content)) as pdf:
 			if len(pdf.pages) > 20:
 				raise ValueError("Review long submissions manually")
 			for page in pdf.pages:
+				if page_index is not None:
+					try:
+						text = (page.extract_text() or "").strip()[:2500]
+						visual = bool(page.images or page.curves or page.lines or page.rects)
+						page_index.append(dict(text=text, visual=visual or not text))
+					except Exception:
+						page_index.append(dict(text="", visual=True))
 				pages.append(
 					client.jpeg(
 						page.to_image(resolution=min(170, 150000 / max(page.width, page.height))).original
@@ -162,6 +169,8 @@ def document_pages(file_name, content):
 			if im.width * im.height > 45000000 or getattr(im, "n_frames", 1) != 1:
 				raise ValueError("Unsupported image")
 			pages.append(client.jpeg(im))
+			if page_index is not None:
+				page_index.append(dict(text="", visual=True))
 	return pages, texts
 
 
@@ -358,6 +367,10 @@ def snapshot(doc):
 	job = active(doc.name) if doc.ai_state == "pending" else None
 	return dict(
 		stage=job.state if job else None,
+		learner_check=doc.member == frappe.session.user
+		and doc.review_status == "pending_review"
+		and any(r.ai_status == "manual" for r in doc.result)
+		and enabled(),
 		submission=doc.name,
 		score=doc.score,
 		score_out_of=doc.score_out_of,

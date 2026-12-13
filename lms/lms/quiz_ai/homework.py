@@ -140,14 +140,15 @@ def snapshot(hw, files):
 	return hashlib.sha256(json.dumps(keys, default=str).encode()).hexdigest()
 
 
-def enqueue(hw, dependencies):
+def enqueue(hw, dependencies, *, claim=None):
 	files = shared(hw)
 	if not files:
 		return False
-	# nosemgrep: lms-unjustified-ignore-permissions - reviewer checked by runs.start on the locked assignment
+	# nosemgrep: lms-unjustified-ignore-permissions - caller checked reviewer or ownership and quota on the locked assignment
 	frappe.get_doc(
 		dict(
 			doctype=runs.RUN,
+			**(claim or {}),
 			assignment=hw.name,
 			batch=frappe.generate_hash(length=24),
 			state="queued",
@@ -189,7 +190,7 @@ def _lesson_sources(hw, row):
 		raw.append(doc.content)
 	files = []
 	# Only local, owner-vouched lesson resources. Never fetch an arbitrary URL or instructor notes.
-	for url in set(
+	for url in dict.fromkeys(
 		re.findall(
 			r"""(?<![\w./])/(?:private/)?files/[^"'<>?\n]+?\.(?:pdf|jpg|jpeg|png|webp|txt)\b""",
 			unquote("\n".join(raw)),
@@ -206,7 +207,7 @@ def _lesson_sources(hw, row):
 	return texts, files
 
 
-def materials(hw):
+def materials(hw, *, page_index=None):
 	from lms.lms.homework_materials import _material_download_allowed
 
 	texts = [strip_html(hw.details or "")]
@@ -226,11 +227,14 @@ def materials(hw):
 				strip_html(frappe.db.get_value("LMS Assignment", r.reference_assignment, "question") or "")
 			)
 	images = []
-	for name in dict.fromkeys(files):
+	for number, name in enumerate(dict.fromkeys(files), 1):
 		f = frappe.get_doc("File", name)
 		if not re.search(r"\.(?:pdf|jpe?g|png|webp|txt)$", f.file_name or "", re.I):
 			continue
-		pages, words = grading.file_pages(f)
+		pages, words = grading.file_pages(f, page_index=page_index)
+		if page_index is not None:
+			for page, entry in enumerate(page_index[len(images) :], 1):
+				entry.update(document=number, page=page)
 		images.extend(pages)
 		texts.extend(words)
 		if len(images) > 40:
@@ -251,7 +255,8 @@ def payload(run):
 	by_quiz = attempts(hw)
 	result = reports([a.name for rows in by_quiz.values() for a in rows], hw.name)
 	rows = remaining_files(hw, files, by_quiz, result)
-	text, images = materials(hw) if rows else ("", [])
+	page_index = []
+	text, images = materials(hw, page_index=page_index) if rows else ("", [])
 	sources = len(images)
 	guides, answers = [], []
 	length = len(text)
@@ -279,6 +284,7 @@ def payload(run):
 	config["model"] = frappe.conf.get("lms_quiz_grader_model") or client.MODEL
 	return dict(
 		operation="homework",
+		page_index=page_index,
 		config=config,
 		images=images,
 		body=dict(material=text, source_pages=sources, guides=guides, answers=answers),
@@ -288,11 +294,18 @@ def payload(run):
 def finish(run, events, failed):
 	report = {}
 	try:
-		_, files = validate(run)
+		hw, files = validate(run)
 		allowed = {f.name for f in files}
 		for e in events:
 			if e.get("file") in allowed and isinstance(e.get("review"), dict):
 				report[e["file"]] = e["review"]
+		if failed:
+			by_quiz = attempts(hw)
+			result = reports([a.name for rows in by_quiz.values() for a in rows], hw.name)
+			for row in remaining_files(hw, files, by_quiz, result):
+				report.setdefault(
+					row.name, dict(status="manual", reason="Разбор листа не завершён. Оцените его вручную.")
+				)
 	except ValueError:
 		failed = True
 	state = "timeout" if runs.remaining(run) <= 0 else "failed" if failed else "done"

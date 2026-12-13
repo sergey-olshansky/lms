@@ -483,6 +483,15 @@
 					@uploading="solutionUploading = $event"
 				/>
 
+				<LearnerCheck
+					v-if="detail.data.viewer_is_student && !detail.data.cancelled && detail.data.status !== 'Done'"
+					:key="detail.data.name"
+					:assignment="detail.data.name"
+					:revision="solutionRows.map(row => row.name).join(',')"
+					:disabled="solutionUploading"
+					@updated="detail.reload()"
+				/>
+
 				<!-- E06: a work that must be solved by file never auto-submits.
 				     When its materials are done the card sits In Progress,
 				     "ready to submit", until the student attaches a solution
@@ -658,6 +667,7 @@ import {
 import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import { reviewsByFile, solutionFiles as collectFiles } from '@/utils/solutionReview'
 import HomeworkKeys from '@/components/HomeworkKeys.vue'
+import LearnerCheck from '@/components/Assessment/LearnerCheck.vue'
 import GraderPanel from '@/components/Assessment/GraderPanel.vue'
 import HomeworkQuizReviews from '@/components/HomeworkQuizReviews.vue'
 import { useRoute, useRouter } from 'vue-router'

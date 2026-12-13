@@ -249,9 +249,6 @@ def _collect(redis, group):
 	run = group[0]
 	stream = _stream(run)
 	events = [json.loads(fields[b"data"]) for _, fields in redis.xrange(stream)]
-	for event in events:
-		if event.get("error_type"):
-			frappe.logger("lms").warning("Agent failed (%s): %s", run.name, event["error_type"])
 	failed = not grading.enabled() or runs.remaining(run) <= 0 or any(e.get("failed") for e in events)
 	preparing = run.state != "checking"
 	if not failed and not any(e.get("done") for e in events):
@@ -260,6 +257,9 @@ def _collect(redis, group):
 			for r in group:
 				frappe.db.set_value(runs.RUN, r.name, "state", stages[-1])
 		return
+	for event in events:
+		if event.get("error_type"):
+			frappe.logger("lms").error("Agent failed (%s): %s", run.name, event["error_type"])
 	if not run.submission:
 		homework.finish(run, events, failed)
 	elif preparing and not failed:
@@ -299,7 +299,7 @@ def _launch(redis, pool, group):
 		data["until"] = time.time() + runs.remaining(group[0])
 		pool.submit(invoke, redis, stream, data)
 	except Exception as exc:
-		frappe.logger("lms").warning("Agent input rejected (%s): %s", group[0].name, type(exc).__name__)
+		frappe.logger("lms").error("Agent input rejected (%s): %s", group[0].name, type(exc).__name__)
 		_publish(redis, stream, {"failed": True})
 	return True
 

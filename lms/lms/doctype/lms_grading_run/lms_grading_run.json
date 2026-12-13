@@ -21,7 +21,7 @@
    "fieldname": "assignment",
    "fieldtype": "Data",
    "label": "Assignment",
-   "search_index": 0
+   "search_index": 1
   },
   {
    "fieldname": "state",
@@ -63,6 +63,17 @@
    "fieldname": "spent",
    "fieldtype": "Int",
    "label": "Seconds spent preparing"
+  },
+  {
+   "fieldname": "learner_scope",
+   "fieldtype": "Data",
+   "label": "Learner check scope",
+   "search_index": 1
+  },
+  {
+   "fieldname": "solution_hashes",
+   "fieldtype": "Long Text",
+   "label": "Submitted solution hashes"
   }
  ],
  "field_order": [
@@ -75,7 +86,9 @@
   "targets",
   "fingerprint",
   "report",
-  "spent"
+  "spent",
+  "learner_scope",
+  "solution_hashes"
  ],
  "permissions": [
   {
@@ -83,5 +96,5 @@
    "read": 1
   }
  ],
- "modified": "2026-12-13 14:15:00.000000"
+ "modified": "2026-12-13 20:05:00.000000"
 }

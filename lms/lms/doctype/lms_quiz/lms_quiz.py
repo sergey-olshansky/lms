@@ -331,6 +331,7 @@ def submit_quiz(
 	ai_review = any(row.ai_status == "pending" for row in submission.result)
 	if ai_review:
 		grading.enqueue(submission)
+		ai_review = any(row.ai_status == "pending" for row in submission.result)
 
 	# The attempt report email (#34) is a side effect of completion, never of
 	# grading: it rides after commit so the queued job reads a submission that

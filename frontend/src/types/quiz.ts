@@ -110,6 +110,7 @@ export interface QuizAttachmentRow {
  * verdict on an open answer (task #35): without it, a pending mark and a
  * deliberate zero are numerically identical in the database. */
 export interface GradingSnapshot {
+	learner_check?: boolean
 	stage?: string
 	submission: string
 	score: number

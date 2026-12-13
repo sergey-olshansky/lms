@@ -431,3 +431,74 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 			frappe.set_user(self.student.name)
 			with self.assertRaises(frappe.PermissionError):
 				runs.panel(submission=name)
+
+	def test_large_homework_selects_sources_and_preserves_partial_results(self):
+		body = dict(
+			material="",
+			source_pages=30,
+			guides=[dict(images=[31], text="key")],
+			answers=[dict(id=str(n), images=[32 + n], text="") for n in range(9)],
+		)
+		index = [dict(document=1, page=n, text="condition", visual=n == 3) for n in range(1, 31)]
+		data = dict(body=body, page_index=index, images=list(range(1, 41)))
+
+		def ask(prompt, request, images):
+			if prompt == agent.PAGE_INDEX:
+				self.assertEqual(images, [3])
+				return {"pages": [dict(page=1, description="reaction")]}
+			if prompt == agent.SELECT:
+				self.assertEqual(len(images), 3)
+				self.assertEqual(len(request["pages"]), 30)
+				self.assertEqual(request["pages"][3]["graphics"], "reaction")
+				return {
+					"matches": [
+						dict(id=a["id"], pages=[3, 4, 4, 0, 31, 100], tasks="reaction")
+						for a in request["answers"]
+					]
+				}
+			self.assertEqual(prompt, agent.HOMEWORK)
+			self.assertEqual(images[:3], [3, 4, 31])
+			self.assertEqual(request["source_pages"], 2)
+			self.assertEqual(request["guides"][0]["images"], [3])
+			self.assertEqual(request["answers"][0]["images"], [4])
+			if images[3] == 35:
+				raise ValueError("incomplete response")
+			return dict(
+				results=[
+					dict(
+						id=a["id"],
+						sources=[1],
+						correct=True,
+						status="checked",
+						question="Q",
+						reason="OK",
+						criteria=[dict(met=True, reason="ok")],
+					)
+					for a in request["answers"]
+				]
+			)
+
+		events = []
+		agent.check_homework(data, ask, events.append)
+		self.assertTrue(events[-1]["failed"])
+		reviews = {e["file"]: e["review"]["status"] for e in events if "file" in e}
+		self.assertEqual(len(reviews), 9)
+		self.assertEqual([k for k, v in reviews.items() if v == "manual"], ["3", "4", "5"])
+		self.assertEqual(sum(v == "accepted" for v in reviews.values()), 6)
+		self.assertIn(
+			"Материал 1, стр. 3", next(e["review"]["reason"] for e in events if e.get("file") == "0")
+		)
+
+	def test_homework_rejects_another_sheets_condition(self):
+		body = dict(
+			source_pages=2,
+			locations=["a", "b"],
+			material="",
+			candidates={"photo": dict(pages=[2])},
+			answers=[dict(id="photo")],
+		)
+		for refs in ([], [1], [3], ["guides"], [True], ["material"]):
+			result = dict(id="photo", sources=refs, correct=True, status="checked", question="q", reason="ok")
+			out = []
+			agent._check_batch(body, [], lambda *args: {"results": [result]}, out.append)
+			self.assertEqual(out[0]["review"]["status"], "manual")
