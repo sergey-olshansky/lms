@@ -36,7 +36,17 @@ beforeEach(() => {
 		switch (method.split('.').pop()) {
 			case 'catalog':
 				return {
-					slots: [{ slot: 1, title: 'Атом', source: 'ФИПИ' }],
+					slots: [
+						{ slot: 1, title: 'Атом', source: 'ФИПИ', total: 11, ready: 8 },
+						{ slot: 1, title: 'Атом', source: 'Другой', total: 10, ready: 9 },
+						{
+							slot: 4,
+							title: 'Химическая связь',
+							source: 'Другой',
+							total: 2,
+							ready: 1,
+						},
+					],
 					samples: [
 						{ id: 'sample1', source: 'ФИПИ', title: 'Демоверсия', size: 45 },
 					],
@@ -116,14 +126,39 @@ it('waits for missing keys and saves the same sample once', async () => {
 		expect(page.text()).toContain('Осталось 2 из 34')
 		expect(mocks.push).not.toHaveBeenCalled()
 		await vi.advanceTimersByTimeAsync(5000)
-		expect(mocks.call).toHaveBeenLastCalledWith('lms.lms.laboratory.api.create', {
-			sample: 'sample1',
-			keys: [],
-			waiting: 1,
-		})
+		expect(mocks.call).toHaveBeenLastCalledWith(
+			'lms.lms.laboratory.api.create',
+			{
+				sample: 'sample1',
+				keys: [],
+				waiting: 1,
+			}
+		)
 		expect(mocks.push).toHaveBeenCalledTimes(1)
 	} finally {
 		vi.useRealTimers()
 		page.unmount()
 	}
+})
+
+it('counts whole blocks, filters topics by source and switches the main list', async () => {
+	const page = mountPage()
+	await flushPromises()
+	expect(page.get('.topic-volume').text()).toContain('11 блоков')
+	await page.get('.browse').trigger('click')
+	const fourth = page.findAll('button.topic-line')[1]
+	expect(fourth.attributes('disabled')).toBeDefined()
+	await page.get('.synthesis select').setValue('')
+	await flushPromises()
+	expect(page.get('.topic-volume').text()).toContain('21 блок')
+	expect(page.get('.topic-volume').text()).toContain('Без ожидания · 17')
+	expect(page.get('.synthesis option').text()).toContain('65 заданий')
+	await fourth.trigger('click')
+	await flushPromises()
+	expect(page.get('.topic-volume').text()).toContain('2 задания')
+	expect(page.get('.browse').attributes('aria-expanded')).toBe('false')
+	expect(mocks.call).toHaveBeenLastCalledWith(
+		'lms.lms.laboratory.api.choices',
+		expect.objectContaining({ slot: 4, source: '' })
+	)
 })

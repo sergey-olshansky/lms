@@ -53,3 +53,13 @@ class TestBank(unittest.TestCase):
 		self.assertEqual(
 			bank.numbered("<ul><li>Na</li><li>K</li></ul>"), "<div><b>1)</b> Na</div><div><b>2)</b> K</div>"
 		)
+
+	def test_catalog_counts_complete_blocks_and_search_ignores_outside_pin(self):
+		self.db.execute("ATTACH ':memory:' AS grading")
+		self.db.execute("CREATE TABLE grading.ready(entry PRIMARY KEY)")
+		self.db.execute("INSERT INTO grading.ready VALUES ('1')")
+		self.add(1, "other")
+		rows = bank.catalog(self.db)["slots"]
+		self.assertEqual((rows[0]["total"], rows[0]["ready"]), (2, 1))
+		self.assertEqual(bank.find(self.db, 1, "", "missing", 0, "1")["total"], 0)
+		self.assertEqual(bank.find(self.db, 1, "", "test", 0, "1")["total"], 2)

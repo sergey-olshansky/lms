@@ -115,9 +115,11 @@
 										:class="{ gold: source === fi }"
 										:disabled="busy"
 									>
-										<option value="">Все компоненты</option>
+										<option value="">
+											Все компоненты · {{ fmt(volume()) }} заданий
+										</option>
 										<option v-for="s in sources" :key="s" :value="s">
-											{{ mark(s) }} {{ s }} · {{ coverage(s) }} из 34
+											{{ mark(s) }} {{ s }} · {{ fmt(volume(s)) }} зад.
 										</option>
 									</select></label
 								>
@@ -140,17 +142,67 @@
 							</p>
 						</div>
 						<div class="panel stack" ref="heading">
-							<h2>№ {{ range(slot) }} · {{ topics[slot] }}</h2>
-							<small v-if="size(slot) > 1"
-								>Общее условие · {{ size(slot) }} задания выбираются
-								вместе</small
-							>
+							<div class="between topic-heading">
+								<h2>№ {{ range(slot) }} · {{ topics[slot] }}</h2>
+								<button
+									class="browse"
+									:aria-expanded="browse"
+									aria-controls="topic-list"
+									@click="browse = !browse"
+								>
+									<span class="lucide-list size-4" aria-hidden="true" />{{
+										browse ? 'Свернуть темы' : 'Все темы'
+									}}
+								</button>
+							</div>
+							<div class="topic-volume">
+								<strong>{{ quantity(slot) }}</strong>
+								<span v-if="size(slot) > 1">по {{ size(slot) }} задания</span>
+								<span v-if="counts[slot].total"
+									>Без ожидания · {{ readyCount(slot) }}</span
+								>
+								<span v-else>В этом источнике нет заданий по теме</span>
+							</div>
+							<div v-show="browse" id="topic-list">
+								<p class="meta">
+									№ 1–3 и 29–30 считаются блоками. В колонке «Без ожидания» —
+									задания, для которых не нужно рассчитывать ключи.
+								</p>
+								<div class="topic-line topic-labels">
+									<span>№</span><span>Тема</span><span>Всего</span
+									><span>Без ожидания</span>
+								</div>
+								<template v-for="(part, i) in parts" :key="i">
+									<h3>
+										Часть {{ i + 1 }} ·
+										{{ i ? 'Развёрнутый ответ' : 'Краткий ответ' }}
+									</h3>
+									<button
+										v-for="n in part"
+										:key="n"
+										class="topic-line"
+										:aria-pressed="slot === n"
+										:disabled="busy || !counts[n].total"
+										@click="focus(n)"
+									>
+										<span>{{ range(n) }}</span><span>{{ topics[n] }}</span
+										><b>{{ fmt(counts[n].total) }}</b
+										><span>{{ readyCount(n) }}</span>
+									</button>
+								</template>
+							</div>
 							<input
 								type="search"
 								v-model="query"
 								placeholder="Тема, текст или ID"
 								aria-label="Найти задание"
 							/>
+							<small
+								v-if="query.trim() && !loading && found !== null"
+								role="status"
+								>Найдено · {{ fmt(found) }} из
+								{{ fmt(counts[slot].total) }}</small
+							>
 						</div>
 						<p v-if="loading" role="status">Подбираем задания…</p>
 						<article
@@ -191,7 +243,13 @@
 								:items="row.items"
 							/>
 						</article>
-						<p v-if="!loading && !rows.some((r) => r.id !== cart[slot]?.id)">
+						<p
+							v-if="
+								counts[slot].total &&
+								!loading &&
+								!rows.some((r) => r.id !== cart[slot]?.id)
+							"
+						>
 							Нет других заданий. Измените источник или поисковый запрос.
 						</p>
 						<button v-if="more" @click="load(true)" :disabled="loading">
@@ -234,6 +292,9 @@
 						<small role="status"
 							>✓ Заполнено {{ total }} · Свободно {{ 34 - total }}</small
 						>
+						<button class="mobile-topics" :disabled="busy" @click="showTopics">
+							Все темы и количество заданий
+						</button>
 						<div v-for="(part, i) in parts" :key="i">
 							<small>{{
 								i ? 'Часть 2 · Развёрнутый ответ' : 'Часть 1 · Краткий ответ'
@@ -464,6 +525,39 @@ const total = computed(() =>
 	Object.values(totals.value).reduce((a, b) => a + b, 0)
 )
 const allGold = computed(() => totals.value[fi] === 34)
+const browse = ref(false)
+const found = ref(null)
+const fmt = new Intl.NumberFormat('ru-RU').format
+const plural = new Intl.PluralRules('ru-RU')
+const volume = (s) =>
+	catalog.value.slots.reduce(
+		(sum, r) => sum + (!s || r.source === s ? size(r.slot) * r.total : 0),
+		0
+	)
+const counts = computed(() => {
+	const result = Object.fromEntries(
+		numbers.map((n) => [n, { total: 0, ready: 0 }])
+	)
+	for (const row of catalog.value.slots) {
+		if (source.value && source.value !== row.source) continue
+		result[row.slot].total += row.total
+		result[row.slot].ready += row.ready
+	}
+	return result
+})
+function readyCount(n) {
+	const ready = counts.value[n].ready
+	return Number.isFinite(ready) ? fmt(ready) : '—'
+}
+function quantity(n) {
+	const count = counts.value[n].total
+	const forms =
+		size(n) > 1
+			? ['блок', 'блока', 'блоков']
+			: ['задание', 'задания', 'заданий']
+	const form = plural.select(count)
+	return fmt(count) + ' ' + forms[form === 'one' ? 0 : form === 'few' ? 1 : 2]
+}
 const available = (n, s) =>
 	catalog.value.slots.some((r) => r.slot === n && (!s || s === r.source))
 const coverage = (s) =>
@@ -480,6 +574,8 @@ const description = (n) =>
 	' · ' +
 	topics.value[n] +
 	' · ' +
+	quantity(n) +
+	' · ' +
 	(cart.value[n] ? 'Заполнено · ' + cart.value[n].source : 'Свободно')
 let request = 0,
 	timer,
@@ -488,6 +584,7 @@ async function load(append = false) {
 	clearTimeout(timer)
 	const serial = ++request
 	if (!append) {
+		found.value = null
 		rows.value = []
 		offset = 0
 		more.value = false
@@ -503,6 +600,7 @@ async function load(append = false) {
 			selected,
 		})
 		if (serial !== request) return
+		found.value = result.total ?? null
 		rows.value.push(...result.rows)
 		offset += result.rows.filter((r) => r.id !== selected).length
 		more.value = result.more
@@ -527,7 +625,13 @@ onUnmounted(() => {
 	clearTimeout(timer)
 	request++
 })
+async function showTopics() {
+	browse.value = true
+	await nextTick()
+	heading.value?.scrollIntoView?.({ block: 'start' })
+}
 async function focus(n) {
+	browse.value = false
 	slot.value = n
 	query.value = ''
 	replacing.value = false
@@ -791,6 +895,82 @@ aside {
 .lab .picked {
 	border: 2px solid #16acb5;
 }
+.topic-heading h2 {
+	flex: 1 1 240px;
+	min-width: 0;
+}
+.lab .browse,
+.topic-volume strong {
+	color: #087985;
+}
+.topic-volume {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+	align-items: baseline;
+	font-size: 14px;
+}
+.topic-volume strong {
+	font-size: 18px;
+}
+.topic-volume span:last-child {
+	margin-left: auto;
+	color: var(--ink-gray-7);
+}
+#topic-list {
+	border: 1px solid #bed3dc;
+	border-radius: 12px;
+	overflow: hidden;
+}
+#topic-list p,
+#topic-list h3 {
+	padding: 10px;
+	font-size: 13px;
+}
+#topic-list h3 {
+	background: var(--surface-gray-2);
+}
+.lab .topic-line {
+	display: grid;
+	grid-template-columns: 44px minmax(0, 1fr) 54px 100px;
+	gap: 6px;
+	width: 100%;
+	padding: 10px;
+	align-items: center;
+	text-align: left;
+	border: 0;
+	border-top: 1px solid #bed3dc55;
+	border-radius: 0;
+	font-variant-numeric: tabular-nums;
+}
+.topic-line > :nth-child(n + 3) {
+	text-align: right;
+}
+.topic-line > :last-child {
+	color: #087985;
+}
+.topic-labels {
+	font-size: 12px;
+	color: var(--ink-gray-7);
+}
+.lab .topic-line[aria-pressed='true'],
+.lab .topic-line:hover:not(:disabled):is(button) {
+	background: #e5f7f6;
+	color: #056570;
+	box-shadow: none;
+}
+@media (max-width: 620px) {
+	.lab .topic-line {
+		font-size: 12px;
+		grid-template-columns: 2.8em minmax(0, 1fr) 3em 4.9em;
+		gap: 3px;
+		padding: 8px 4px;
+		overflow-wrap: anywhere;
+	}
+	.topic-volume span:last-child {
+		width: 100%;
+	}
+}
 .wide {
 	width: min(840px, 95vw);
 }
@@ -799,7 +979,14 @@ aside {
 		grid-template-columns: 1fr;
 	}
 }
+.lab .mobile-topics {
+	display: none;
+}
 @media (max-width: 900px) {
+	.lab .mobile-topics {
+		display: inline-flex;
+		color: #087985;
+	}
 	.layout {
 		grid-template-columns: minmax(0, 1fr);
 	}
