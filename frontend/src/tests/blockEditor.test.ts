@@ -7,7 +7,7 @@ vi.mock('@/utils', () => ({
 	// 'markdown' is the editor's defaultBlock and what the trailing-block
 	// affordance inserts; alias it to Paragraph so the test editor can create it.
 	getEditorTools: () => ({
-		paragraph: Paragraph,
+		paragraph: { class: Paragraph, config: { preserveBlank: true } },
 		markdown: Paragraph,
 		upload: Paragraph,
 	}),
@@ -78,6 +78,22 @@ describe('BlockEditor', () => {
 	it('makes the native settings button draggable (editorjs-drag-drop)', () => {
 		const settings = document.querySelector('.ce-toolbar__settings-btn')
 		expect(settings?.getAttribute('draggable')).toBe('true')
+	})
+
+	it('preserves a stored final separator when saving and appending images', async () => {
+		await editorApi.render({
+			blocks: [
+				{ id: 'existing', type: 'paragraph', data: { text: 'Notes' } },
+				{ id: 'blank', type: 'paragraph', data: { text: '' } },
+			],
+		})
+		expect((await editorApi.save())?.blocks).toHaveLength(2)
+		editorApi.insertImages([{ text: 'image.png' }])
+		expect((await editorApi.save())?.blocks.map((b) => b.data.text)).toEqual([
+			'Notes',
+			'',
+			'image.png',
+		])
 	})
 
 	it('appends a batch in order without losing text or saving a trailing placeholder', async () => {

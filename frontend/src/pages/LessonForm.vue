@@ -97,6 +97,7 @@
 				</summary>
 				<BlockEditor
 					ref="instructorEditor"
+					@input.capture="onEditorInput"
 					class="instructor-notes-editor border-t border-outline-gray-2 py-3"
 					:uploadContext="instructorUploadContext"
 					@change="markDirty"
@@ -111,6 +112,7 @@
 			/>
 			<BlockEditor
 				ref="editor"
+				@input.capture="onEditorInput"
 				:uploadContext="contentUploadContext"
 				@change="markDirty"
 			/>
@@ -271,6 +273,16 @@ function warnUnreadable() {
 }
 
 const isDirty = ref(false)
+let revision = 0
+let writes = Promise.resolve()
+
+// EditorJS batches changes. A switch to a different lesson may unmount us
+// before its change event, so arm the teardown flush on the native edit.
+function onEditorInput(event) {
+	if (event.target?.isContentEditable && initialLoadComplete) {
+		markDirty({ deferCapture: true })
+	}
+}
 // Set once the Course Lesson exists. Its Lesson Reference is a second request,
 // and a retry after that one fails must link this lesson, not create another.
 const createdLesson = ref(null)
@@ -285,14 +297,15 @@ const autoSave = useDebounceFn(() => {
 	if (isDirty.value && lessonDetails.data?.lesson) saveLesson()
 }, 800)
 
-function markDirty({ fromTitle = false } = {}) {
-	if (lessonDeleted) return
+function markDirty({ fromTitle = false, deferCapture = false } = {}) {
+	if (lessonDeleted || isUnmounting) return
 	if (!lessonDetails.data?.lesson) return
 	// render() fires onChange; gate non-title saves until loaded.
 	if (!fromTitle && !initialLoadComplete) return
+	revision++
 	isDirty.value = true
 	// Capture block data now so a later flush persists latest, not stale.
-	if (!fromTitle) captureEditors()
+	if (!fromTitle && !deferCapture) captureEditors(revision)
 	autoSave()
 }
 
@@ -446,7 +459,7 @@ const editLesson = createResource({
 		return {
 			doctype: 'Course Lesson',
 			name: values.lesson,
-			fieldname: lesson,
+			fieldname: values.snapshot ?? lesson,
 		}
 	},
 })
@@ -498,13 +511,13 @@ const foldEditorData = (bodyData, notesData) => {
 }
 
 // Serialise live editors into lesson on @change, before any teardown race.
-const captureEditors = async () => {
+const captureEditors = async (version) => {
 	if (lessonDeleted) return
 	const [bodyData, notesData] = await Promise.all([
 		serialise(editor.value),
 		serialise(instructorEditor.value),
 	])
-	foldEditorData(bodyData, notesData)
+	if (version === revision && !isUnmounting) foldEditorData(bodyData, notesData)
 }
 
 function saveLesson({ flush = false } = {}) {
@@ -514,26 +527,32 @@ function saveLesson({ flush = false } = {}) {
 
 	// Both serialise() calls are made before either is awaited, so the editors
 	// are read before unmount destroys them.
-	Promise.all([
+	const version = revision
+	const pending = Promise.all([
 		serialise(editor.value),
 		serialise(instructorEditor.value),
-	]).then(([bodyData, notesData]) => persistLesson(bodyData, notesData, flush))
+	])
+	// Capture editor contents immediately, but never let overlapping requests
+	// overwrite a newer upload with an older copy of the lesson.
+	const save = async () => {
+		const [bodyData, notesData] = await pending
+		if (lessonDeleted || version !== revision || (isUnmounting && !flush)) return
+		return persistLesson(bodyData, notesData, version)
+	}
+	writes = writes.then(save, save)
+	return writes
 }
 
-function persistLesson(bodyData, notesData, flush) {
+function persistLesson(bodyData, notesData, version) {
 	const bodyHasContent = foldEditorData(bodyData, notesData)
 
 	// Nothing to save: no title, no body.
 	if (shouldSkipLessonSave(lesson.title, bodyHasContent)) return
 
-	// During teardown only an explicit flush may persist.
-	if (isUnmounting && !flush) return
-	if (lessonDeleted) return
 	if (lessonDetails.data?.lesson) {
-		editCurrentLesson()
-	} else {
-		createNewLesson()
+		return editCurrentLesson(version, { ...lesson })
 	}
+	return createNewLesson()
 }
 
 const removeEmptyBlocks = (outputData) => {
@@ -604,18 +623,20 @@ const linkLesson = (lessonName) =>
 		}
 	)
 
-const editCurrentLesson = (isRetry = false) => {
+const editCurrentLesson = (version, snapshot, isRetry = false) => {
 	// Catch the re-thrown rejection: a save racing a delete 404s harmlessly.
-	editLesson
+	return editLesson
 		.submit(
 			{
 				lesson: lessonDetails.data.lesson.name,
+				snapshot,
 			},
 			{
 				validate() {
 					return validateLesson()
 				},
 				onSuccess() {
+					if (lessonDeleted || revision !== version) return
 					isDirty.value = false
 					emit('saved', {
 						name: lessonDetails.data.lesson.name,
@@ -632,11 +653,11 @@ const editCurrentLesson = (isRetry = false) => {
 			// editor; re-resolve it by index and retry once (a plain reload would
 			// drop the unsaved edits we're saving).
 			if (!isRetry && err?.exc_type === 'DoesNotExistError') {
-				resolveLessonName().then((name) => {
-					if (name) editCurrentLesson(true)
-					else toast.error(err.messages?.[0] || err.message || err)
+				return resolveLessonName().then((name) => {
+					if (lessonDeleted || revision !== version) return
+					if (name) return editCurrentLesson(version, snapshot, true)
+					toast.error(err.messages?.[0] || err.message || err)
 				})
-				return
 			}
 			toast.error(err.messages?.[0] || err.message || err)
 		})
