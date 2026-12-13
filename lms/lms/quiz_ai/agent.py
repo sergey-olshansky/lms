@@ -154,7 +154,11 @@ answers — работы ученика. Нумерация изображени
 Сопоставляй по данным, варианту, рисункам, формулам и подписям, не по одному номеру.
 Поле candidates, если есть, содержит предварительные совпадения для каждого id.
 Проверь их по исходным страницам. Если ни одно не подтвердилось, верни unchecked.
+Сначала вычисли ожидаемый ответ по условию независимо от ученика. Проверь каждое равенство
+пошагово, подставляя значения заново. Только потом сравни с фото. Не копируй вычисления ученика.
+Один итог без данных условия при нескольких вариантах не позволяет выбрать вариант.
 В sources перечисли номера изображений с условиями из первых source_pages, использованных для этого файла.
+Номера страниц указывай только в sources. В тексте разбора указывай номера заданий и их данные.
 Если условие есть в тексте material или в guides, вместо номера можно указать "material" или "guides".
 Фотографии ученика не могут быть источником условия. В обосновании укажи отличительные данные условия.
 Если есть guides, сопоставь задачу с эталоном по номеру и условию, проверь каждый пункт по критериям
@@ -170,9 +174,11 @@ answers — работы ученика. Нумерация изображени
 Если ответов много, не повторяй сами условия и правильные ответы без ошибок.
 В reason обоснуй оценку по каждой задаче, в reference_answer укажи правильные ответы.
 Пиши на русском. При отсутствии guides верни пустой criteria.
-{"results":[{"id":"id файла","sources":[1],"question":"условие","status":"checked|unchecked",
-"correct":true,"reason":"объяснение","reference_answer":"правильный ответ",
-"criteria":[{"met":true,"reason":"а) Конкретный шаг и его оценка"}]}]}"""
+Обязательно запиши расчёт и сравнение до выставления correct.
+{"results":[{"id":"id файла","sources":[1],"question":"условие",
+"reference_answer":"независимо вычисленный правильный ответ","reason":"расчёт и сравнение с фото",
+"criteria":[{"met":true,"reason":"а) Конкретный шаг и его оценка"}],
+"status":"checked|unchecked","correct":true}]}"""
 
 
 def _criteria(item):
@@ -204,9 +210,11 @@ SELECT = """Выбери страницы с условиями для фото�
 каждое решение по варианту, рисункам, веществам, формулам и числам. Номер сам по себе недостаточен.
 Найди условия для ВСЕХ примеров на фото, включая продолжения в том же документе.
 Для каждого id из answers укажи страницы в порядке важности и КАКИЕ задания решал ученик,
-по каким деталям это видно. При сомнении перечисли альтернативы для проверки по оригиналу.
+по каким деталям это видно. При сомнении перечисли альтернативы и укажи certain=false.
+Один итог при повторяющемся номере без данных варианта ВСЕГДА требует certain=false.
+Не включай номера страниц и ответы ученика в tasks.
 Если совпадений нет, верни пустой список страниц. Ничего не решай.
-{"matches":[{"id":"id файла","pages":[3,4],"tasks":"номера задач и признаки совпадения"}]}"""
+{"matches":[{"id":"id файла","pages":[3,4],"certain":true,"tasks":"номера задач и признаки совпадения"}]}"""
 
 
 def _index_pages(data, ask):
@@ -254,7 +262,7 @@ def _batch_request(data, answers, index, ask):
 		for row in answers:
 			match = matches.get(row["id"], {})
 			valid = dict.fromkeys(n for n in match.get("pages", []) if type(n) is int and n in pages)
-			candidates[row["id"]] = dict(pages=list(valid), tasks=str(match.get("tasks") or "")[:1200])
+			candidates[row["id"]] = dict(pages=list(valid), certain=match.get("certain") is True)
 		# Interleave candidates so one busy sheet cannot use the entire context.
 		order = [(i, n) for m in candidates.values() for i, n in enumerate(m["pages"])]
 		pages = list(dict.fromkeys(n for _, n in sorted(order, key=lambda pair: pair[0])))[:8]
@@ -338,7 +346,8 @@ def _sources(body, item):
 	labels = []
 	for ref in refs:
 		if type(ref) is int and 1 <= ref <= len(body["locations"]):
-			if body.get("candidates") and ref not in body["candidates"][item["id"]]["pages"]:
+			candidate = body.get("candidates", {}).get(item["id"])
+			if candidate and (not candidate.get("certain") or ref not in candidate["pages"]):
 				return None
 			labels.append(body["locations"][ref - 1])
 		elif ref == "material" and body["material"]:
@@ -350,11 +359,33 @@ def _sources(body, item):
 	return list(dict.fromkeys(labels))
 
 
+AUDIT = """Независимо перепроверь работу по исходным изображениям. Сначала реши примеры по
+условиям самостоятельно, не полагайся на результат ученика. Выпиши кратко в calculation
+промежуточные шаги и итог. Раскрой скобки и проверь арифметику, формулы, индексы и коэффициенты.
+Затем сравни с рукописью. Не засчитывай чужое условие или совпадение только по ответу.
+Первые source_pages изображений — условия, guides — ключи учителя, answers — работы ученика.
+Укажи sources — номера изображений с условиями, считая с 1, либо "material" для текстового
+условия или "guides" для ключа. Верни correct=null при неоднозначности или частичном решении.
+{"results":[{"id":"id файла","sources":[1],"calculation":"расчёт и сравнение","correct":true}]}"""
+
+
 def _check_batch(body, images, ask, emit):
 	items = {}
 	if body["answers"] and (body["material"] or body["source_pages"] or body.get("guides")):
-		reply = ask(HOMEWORK, body, images)
+		# Only local image numbers go to the model. Original PDF page numbers
+		# would introduce a second, incompatible numbering scheme.
+		request = {k: v for k, v in body.items() if k != "locations"}
+		reply = ask(HOMEWORK, request, images)
 		items = index_unique(reply.get("results") or [], "id")
+	audit = {}
+	if body["source_pages"] and any(
+		(item := items.get(row["id"])) and item.get("status") == "checked" and _sources(body, item)
+		for row in body["answers"]
+	):
+		# A second pass over the originals sees neither the proposed answer
+		# nor the first verdict.
+		check = ask(AUDIT, request, images)
+		audit = index_unique(check.get("results") or [], "id")
 	for row in body["answers"]:
 		item = items.get(row["id"], {})
 		question = str(item.get("question") or "")[:2500]
@@ -365,7 +396,7 @@ def _check_batch(body, images, ask, emit):
 		elif not consistent and item.get("status") == "checked":
 			reason = "ИИ не дал разбора по критериям. Проверьте решение вручную."
 		sources = _sources(body, item)
-		if sources is None and item.get("status") == "checked":
+		if sources is None and item:
 			reason = "Не удалось подтвердить, к какому условию относится решение. Проверьте вручную."
 		elif sources and reason.strip():
 			reason = ", ".join(sources) + "\n" + reason
@@ -378,7 +409,17 @@ def _check_batch(body, images, ask, emit):
 			and item.get("status") == "checked"
 			and type(item.get("correct")) is bool
 		):
-			verdict = "accepted" if item["correct"] else "rejected"
+			other = audit.get(row["id"], {})
+			if body["source_pages"] and (
+				other.get("correct") is not item["correct"]
+				or not str(other.get("calculation") or "").strip()
+				or sorted(_sources(body, other) or []) != sorted(sources)
+			):
+				reason = (
+					", ".join(sources) + "\nОценки при перепроверке разошлись. Проверьте решение вручную."
+				)
+			else:
+				verdict = "accepted" if item["correct"] else "rejected"
 		emit(
 			dict(
 				file=row["id"],
@@ -387,7 +428,7 @@ def _check_batch(body, images, ask, emit):
 					question=question,
 					reason=reason
 					or "В материалах не удалось найти однозначное условие. Проверьте решение вручную.",
-					reference=str(item.get("reference_answer") or "")[:2000],
+					reference=str(item.get("reference_answer") or "")[:2000] if verdict != "manual" else "",
 				),
 			)
 		)
@@ -398,7 +439,7 @@ def run(data, emit):
 		config = dict(
 			data["config"],
 			transcription=prompt in (EXTRACT, READ, SELECT, PAGE_INDEX),
-			direct_review=prompt == HOMEWORK,
+			direct_review=prompt in (HOMEWORK, AUDIT),
 		)
 		return client.ask(config, prompt, body, images, deadline=data["until"])
 

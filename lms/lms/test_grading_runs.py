@@ -452,11 +452,11 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 				self.assertEqual(request["pages"][3]["graphics"], "reaction")
 				return {
 					"matches": [
-						dict(id=a["id"], pages=[3, 4, 4, 0, 31, 100], tasks="reaction")
+						dict(id=a["id"], pages=[3, 4, 4, 0, 31, 100], certain=True, tasks="reaction")
 						for a in request["answers"]
 					]
 				}
-			self.assertEqual(prompt, agent.HOMEWORK)
+			self.assertIn(prompt, (agent.HOMEWORK, agent.AUDIT))
 			self.assertEqual(images[:3], [3, 4, 31])
 			self.assertEqual(request["source_pages"], 2)
 			self.assertEqual(request["guides"][0]["images"], [3])
@@ -468,6 +468,7 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 					dict(
 						id=a["id"],
 						sources=[1],
+						calculation="ok",
 						correct=True,
 						status="checked",
 						question="Q",
@@ -494,7 +495,7 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 			source_pages=2,
 			locations=["a", "b"],
 			material="",
-			candidates={"photo": dict(pages=[2])},
+			candidates={"photo": dict(pages=[2], certain=True)},
 			answers=[dict(id="photo")],
 		)
 		for refs in ([], [1], [3], ["guides"], [True], ["material"]):
@@ -529,3 +530,43 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 			with self.assertRaises(client.ProviderStopped) as caught:
 				agent.run(data, lambda event: None)
 			self.assertNotIn("private", str(caught.exception))
+
+	def test_photo_verdict_requires_consistent_audit_and_unambiguous_source(self):
+		body = dict(
+			source_pages=2,
+			locations=["a", "b"],
+			material="",
+			candidates={"photo": dict(pages=[1, 2], certain=True)},
+			answers=[dict(id="photo")],
+		)
+		for ref, correct, certain, status in [
+			(1, False, True, "manual"),
+			(1, True, False, "manual"),
+			(2, True, True, "manual"),
+			(1, True, True, "accepted"),
+		]:
+			body["candidates"]["photo"]["certain"] = certain
+
+			def ask(prompt, request, images):
+				self.assertNotIn("locations", request)
+				if prompt == agent.HOMEWORK:
+					return dict(
+						results=[
+							dict(
+								id="photo",
+								sources=[1],
+								correct=True,
+								status="checked",
+								question="Q",
+								reason="OK",
+							)
+						]
+					)
+				self.assertTrue(certain)
+				self.assertEqual(prompt, agent.AUDIT)
+				self.assertNotIn("results", request)
+				return dict(results=[dict(id="photo", sources=[ref], correct=correct, calculation="check")])
+
+			out = []
+			agent._check_batch(body, [], ask, out.append)
+			self.assertEqual(out[0]["review"]["status"], status)
