@@ -7,9 +7,15 @@
 			]"
 		/>
 		<main class="workspace study stack">
-			<div>
-				<h1>Лаборатория</h1>
-				<p class="meta">ЕГЭ по химии · 34 задания · 210 минут</p>
+			<div class="between">
+				<div>
+					<h1>Лаборатория</h1>
+					<p class="meta">ЕГЭ по химии · 34 задания · 210 минут</p>
+				</div>
+				<button v-if="canAuthor" type="button" @click="showPdfImport = true">
+					<span class="lucide-file-up size-4" aria-hidden="true" />
+					{{ __('Import PDF Trainer') }}
+				</button>
 			</div>
 			<p role="alert" v-if="error && !modal" class="warn">{{ error }}</p>
 			<template v-if="catalog">
@@ -329,6 +335,7 @@
 			</div>
 		</StudyDialog>
 	</div>
+	<ImportChemedgePdfTrainerModal v-if="canAuthor" v-model="showPdfImport" />
 </template>
 <script setup>
 import {
@@ -343,6 +350,7 @@ import {
 import { useRouter } from 'vue-router'
 import { call, toast } from 'frappe-ui'
 import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
+import ImportChemedgePdfTrainerModal from '@/components/Modals/ImportChemedgePdfTrainerModal.vue'
 import StudyDialog from '@/components/Study/StudyDialog.vue'
 import { resourceErrorMessage } from '@/utils/resource'
 import '@/components/Study/study.css'
@@ -350,6 +358,10 @@ import Questions from './Questions.vue'
 
 const router = useRouter(),
 	user = inject('$user')
+const showPdfImport = ref(false)
+const canAuthor = computed(
+	() => user.data?.is_instructor && !window.read_only_mode,
+)
 const api = (method, args = {}) =>
 	call('lms.lms.laboratory.api.' + method, args)
 const fi = 'ФИПИ'
@@ -576,8 +588,7 @@ function save(p) {
 	})
 }
 onMounted(() => {
-	if (!user.data?.is_instructor || window.read_only_mode)
-		return router.replace({ name: 'Courses' })
+	if (!canAuthor.value) return router.replace({ name: 'Courses' })
 	run(async () => {
 		catalog.value = await api('catalog')
 		await load()

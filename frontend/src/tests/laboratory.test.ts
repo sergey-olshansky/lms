@@ -15,9 +15,16 @@ vi.mock('frappe-ui', () => ({
 vi.mock('@/components/Layouts/pages/PageHeader.vue', () => ({
 	default: { template: '<header />' },
 }))
+vi.mock('@/components/Modals/ImportChemedgePdfTrainerModal.vue', () => ({
+	default: {
+		props: ['modelValue'],
+		template: '<div v-if="modelValue" data-testid="pdf-import" />',
+	},
+}))
 const mountPage = (teacher = true) =>
 	mount(Laboratory, {
 		global: {
+			mocks: { __: (text: string) => text },
 			provide: { $user: { data: { is_instructor: teacher } } },
 			stubs: { StudyDialog: { template: '<section><slot/></section>' } },
 		},
@@ -52,7 +59,8 @@ beforeEach(() => {
 	})
 })
 it('keeps the bank out of the student route', async () => {
-	mountPage(false)
+	const page = mountPage(false)
+	expect(page.find('.lucide-file-up').exists()).toBe(false)
 	await flushPromises()
 	expect(mocks.call).not.toHaveBeenCalled()
 	expect(mocks.replace).toHaveBeenCalledWith({ name: 'Courses' })
@@ -85,4 +93,13 @@ it('keeps a linked block selected for replacement', async () => {
 	await flushPromises()
 	expect(page.get('.picked').text()).toContain('B')
 	expect(page.text()).toContain('Заполнено 3')
+})
+
+it('opens the PDF importer from the shared laboratory header even without bank data', async () => {
+	mocks.call.mockRejectedValueOnce(new Error('Bank unavailable'))
+	const page = mountPage()
+	await flushPromises()
+	expect(page.find('[data-testid="pdf-import"]').exists()).toBe(false)
+	await page.get('main > .between button').trigger('click')
+	expect(page.get('[data-testid="pdf-import"]').exists()).toBe(true)
 })
