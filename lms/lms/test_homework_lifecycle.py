@@ -7,7 +7,7 @@ evidence and pending grading, automatic Review, teacher decisions, deadlines,
 revocation, and the authority checks along the way. Matrix A10-A32 (server)."""
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -908,6 +908,30 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 		frappe.set_user(self.student.email)
 		with self.assertRaises(frappe.PermissionError):
 			homework_api.get_homework(template)
+
+	def test_week_summary_uses_deadlines_and_submission_states_before_board_filters(self):
+		self._enroll(self.student)
+		template = self._template("Week test", [self.lesson_plain])
+		name = self._assign(template, self.student, "week-one")["name"]
+		teacher_view = homework_api.get_homework_board(student=self.student.email, week_offset=0)
+		self.assertNotIn("week", teacher_view)
+		frappe.set_user(self.student.email)
+		now = homework_api.now_datetime()
+		monday = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now.weekday())
+
+		def summary(**values):
+			frappe.db.set_value("LMS Homework Assignment", name, values)
+			return homework_api.get_homework_board(search="no-match", week_offset=0)["week"]
+
+		first = summary(due_at=monday)
+		self.assertEqual(first["total"], 1)
+		self.assertEqual(first["next"]["name"], name)
+		self.assertEqual(summary(status=homework_api.STATUS_REVIEW)["submitted"], 1)
+		self.assertEqual(summary(status=homework_api.STATUS_DONE)["submitted"], 1)
+		self.assertEqual(summary(status=homework_api.STATUS_IN_PROGRESS)["submitted"], 0)
+		self.assertEqual(summary(due_at=monday + timedelta(days=7))["total"], 0)
+		self.assertEqual(summary(due_at=monday - timedelta(seconds=1))["total"], 0)
+		self.assertEqual(summary(due_at=monday, cancelled=1)["total"], 0)
 
 	def test_board_counts_and_course_filter(self):
 		self._enroll(self.student)

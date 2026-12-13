@@ -112,6 +112,20 @@ onBeforeUnmount(() => {
 })
 
 defineExpose({
+	insertImages(images) {
+		if (!editor) return
+		const count = editor.blocks.getBlocksCount()
+		const last = count && editor.blocks.getBlockByIndex(count - 1)
+		const index =
+			last && last.isEmpty && ['markdown', 'paragraph'].includes(last.name)
+				? count - 1
+				: count
+		images.forEach((file, i) =>
+			editor.blocks.insert('upload', file, {}, index + i, false)
+		)
+		emit('change')
+		ensureTrailingBlock()
+	},
 	// All editor-instance access below is null-guarded: a debounced parent
 	// autosave can call these after onBeforeUnmount has nulled `editor`.
 	isReady: () => editor?.isReady ?? Promise.resolve(),

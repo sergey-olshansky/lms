@@ -1,6 +1,6 @@
 <template>
 	<div class="py-6 sm:py-10">
-		<div class="mx-0 space-y-6 px-4 sm:mx-10 sm:px-20">
+		<div class="space-y-6 px-4" :class="narrow && !isMobile ? 'mx-auto max-w-[390px]' : 'mx-0 sm:mx-10 sm:px-20'">
 			<button
 				v-if="isMobile"
 				type="button"
@@ -11,7 +11,7 @@
 				{{ __('Lesson details') }}
 			</button>
 
-			<div v-else class="flex items-center justify-between gap-3">
+			<div v-else class="flex flex-wrap items-center justify-between gap-3">
 				<div class="flex items-center gap-3">
 					<Switch
 						v-model="lesson.include_in_preview"
@@ -34,6 +34,9 @@
 						</Tooltip>
 					</div>
 				</div>
+				<Button :aria-pressed="narrow" @click="toggleWidth">
+					{{ narrow ? __('Full width') : __('Phone width') }}
+				</Button>
 			</div>
 
 			<BottomSheet v-model="showLessonDetails" :title="__('Lesson details')">
@@ -100,6 +103,12 @@
 				/>
 			</details>
 
+			<LessonImagePicker
+				v-if="imagesReady && contentUploadContext.docname && !unreadable.content"
+				:key="contentUploadContext.docname"
+				:docname="contentUploadContext.docname"
+				@insert="editor?.insertImages($event)"
+			/>
 			<BlockEditor
 				ref="editor"
 				:uploadContext="contentUploadContext"
@@ -142,6 +151,7 @@ import {
 import { convertBodyToBlocks as convertToJSON } from '@/utils/lessonMacros'
 import { resourceErrorMessage, submitResource } from '@/utils/resource'
 import { hasVideoContent } from '@/utils/video'
+import LessonImagePicker from '@/components/LessonImagePicker.vue'
 import BlockEditor from '@/components/BlockEditor.vue'
 import BottomSheet from '@/components/BottomSheet.vue'
 import { useScreenSize } from '@/utils/composables'
@@ -196,6 +206,12 @@ function onInstructorNotesToggle(event) {
 	if (event.target.open) instructorEditor.value?.focus()
 }
 
+const narrow = ref(false)
+function toggleWidth() {
+	narrow.value = !narrow.value
+	nextTick(autoGrowTitle)
+}
+
 function autoGrowTitle() {
 	const el = titleRef.value
 	if (!el) return
@@ -220,6 +236,7 @@ const { updateOnboardingStep } = useOnboarding('learning')
 const emit = defineEmits(['saved'])
 
 // True after initial render, so render()'s onChange doesn't autosave.
+const imagesReady = ref(false)
 let initialLoadComplete = false
 
 // An unreadable field renders as empty, which looks exactly like a lesson with
@@ -347,6 +364,7 @@ const lessonDetails = createResource({
 						// Editor render events are ignored by markDirty until this point.
 						// Keep any title the user typed while the editors were loading dirty.
 						initialLoadComplete = true
+						imagesReady.value = true
 						// A freshly created lesson opens empty as "Untitled lesson".
 						// Focus the title so it can be named (and so the block editor
 						// doesn't grab the caret out from under the title). Existing

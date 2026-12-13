@@ -439,3 +439,12 @@ code.inline-code {
 	white-space: pre-wrap;
 	min-height: 1lh;
 }
+
+.lesson-reading .ce-block__content,
+.bn-editor .ce-block__content {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.lesson-reading .ce-block {
+	scroll-margin-top: 5rem;
+}
