@@ -17,11 +17,36 @@ class TestLaboratory(IntegrationTestCase):
 		student = BaseTestUtils._create_user(f"lab-s-{token}@example.com", "Lab", "Student", ["LMS Student"])
 		self.addCleanup(frappe.set_user, frappe.session.user)
 		frappe.set_user(teacher.name)
-		entries = [{"items": [{"html": "<p>Statement</p>", "marks": 2}]}]
-		result = api._insert(None, entries, "Sample " + token, "sample")
+		entries = [
+			{
+				"id": "sample",
+				"items": [
+					{"label": str(i), "html": f"<p>Statement {i}</p>", "marks": 2} for i in range(1, 5)
+				],
+			}
+		]
+		keys = [
+			dict(answers=["25"], count=5, unordered=True),
+			dict(answers=["212", "314"], count=0, unordered=False),
+			dict(answers=["2,5"], count=0, unordered=False),
+			{},
+		]
+		with patch.object(api.bank, "grading", side_effect=keys):
+			result = api._insert(None, entries, "Sample " + token, "sample")
 		quiz = frappe.get_doc("LMS Quiz", result["name"])
 		self.assertIn(quiz.name, [q.name for q in quiz_catalog.library()["quizzes"]])
-		self.assertEqual(quiz.total_marks, 2)
+		self.assertEqual(quiz.total_marks, 8)
+		from lms.lms.doctype.lms_quiz.lms_quiz import check_input_answers, verify_answer
+
+		self.assertEqual(
+			[q.type for q in quiz.questions], ["Choices", "User Input", "User Input", "Open Ended"]
+		)
+		a, b, c, _ = [q.question for q in quiz.questions]
+		self.assertTrue(verify_answer(a, ["5", "2"]))
+		self.assertFalse(verify_answer(a, ["5"]))
+		self.assertTrue(check_input_answers(b, "314"))
+		self.assertFalse(check_input_answers(b, "221"))
+		self.assertTrue(check_input_answers(c, "2.50"))
 		with self.assertRaises(frappe.PermissionError):
 			quiz.laboratory_origin = ""
 			quiz.save()

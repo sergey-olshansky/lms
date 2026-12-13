@@ -19,7 +19,7 @@ def _catalog():
 	if frappe.session.user == "Guest" or "Course Creator" not in frappe.get_roles():
 		frappe.throw("Лаборатория доступна только преподавателям.", frappe.PermissionError)
 	path = Path(frappe.get_site_path("private", "laboratory.sqlite"))
-	if not path.is_file():
+	if not path.is_file() or not path.with_name("laboratory-keys.sqlite").is_file():
 		frappe.throw("Банк заданий пока не подключён.")
 	with closing(bank.connect(path)) as db:
 		try:
@@ -40,7 +40,12 @@ def _image(db, key):
 
 def _preview(db, rows):
 	for entry in rows:
-		for item in entry["items"]:
+		for i, item in enumerate(entry["items"]):
+			key = bank.grading(db, entry["id"], i, item)
+			item["mode"] = (
+				"pending" if key is None else "written" if not key else "choices" if key["count"] else "input"
+			)
+			item["html"] = bank.numbered(item["html"])
 			item["html"] = ASSET.sub(
 				lambda m: "data:image/png;base64," + base64.b64encode(_image(db, m[1])).decode(), item["html"]
 			)
@@ -98,6 +103,9 @@ def create(keys: list, sample: str = "", title: str = ""):
 
 
 def _insert(db, entries, title, origin):
+	from lms.lms.chemedge_pdf_import import trainer_question_fields
+	from lms.lms.quiz_ai.solve import verify_saved_key
+
 	# The request transaction includes every question, its private images and the quiz.
 	quiz = frappe.get_doc(
 		dict(
@@ -132,15 +140,31 @@ def _insert(db, entries, title, origin):
 		return urls[key]
 
 	for entry in entries:
-		for item in entry["items"]:
-			html = sanitize_html(ASSET.sub(attach, item["html"]))
+		for i, item in enumerate(entry["items"]):
+			key = bank.grading(db, entry["id"], i, item)
+			if key is None:
+				frappe.throw(f"Задание №{item['label']} ещё не прошло проверку ключа.")
+			task = bank.trainer_task(key, len(quiz.questions) + 1)
+			html = sanitize_html(ASSET.sub(attach, bank.numbered(item["html"])))
 			if not html.strip() or len(html.encode()) > 65535:
 				frappe.throw("Не удалось сохранить условие задания целиком.")
-			# The bank does not guarantee a verified answer for this exact ordering.
-			question = frappe.get_doc(
-				dict(doctype="LMS Question", type="Open Ended", question=html, marks=item["marks"])
-			)
+			fields = trainer_question_fields(task, html, task.get("options"), task.get("written_solution"))
+			fields["marks"] = item["marks"]
+			if fields["type"] == "User Input":
+				for n, alternative in enumerate(key["answers"][1:], 2):
+					fields[f"possibility_{n}"] = alternative
+			question = frappe.get_doc(fields)
 			question.insert()
+			if not task.get("written_solution"):
+				frappe.get_doc(
+					dict(
+						doctype="LMS Quiz Reference",
+						question=question.name,
+						reference=task["answer"],
+						unordered=int(task["unordered"]),
+					)
+				).insert(ignore_permissions=True)
+				verify_saved_key(question, task)
 			quiz.append(
 				"questions",
 				dict(

@@ -23,8 +23,36 @@ Each item supplies a string `label`, statement-only `html`, positive integer
 `marks` and, for selectable blocks, an original question `id` and a content
 signature `sig` for duplicate detection. Image paths are relative to the second
 argument and must resolve inside its parent export directory. The offline tool
-converts images to PNG. No answer key is imported. Check formulas, historical
+converts images to PNG. This stage imports statements only. Check formulas, historical
 marks and page cuts against the original before distributing work to students.
+
+## Answer keys
+
+Run the following on the private export host. The root contains
+`chemistry-private/laboratory.sqlite`, `chemistry-sources/{reshu,webege}.jsonl`
+and `fipi-chemistry-bank/questions.jsonl` from the same export. An optional
+`chemistry-private/checked.json` maps SHA-256 of label, NUL and exact compiled HTML
+to objects containing a source and a payload (answers, count, unordered).
+
+```sh
+umask 077
+python3 scripts/laboratory/seed_keys.py /private/export /private/output/laboratory-keys.sqlite
+```
+
+Install both SQLite files in the same site private directory. The web API
+opens both read-only. Only the offline enrichment job writes the key index.
+Run one copy from the bench with the configured GLM account and private site
+path. This sends public tasks and their images to GLM, never submissions.
+It may take a long time. Rerunning resumes missing passes. Keep a backup of
+the key index before changing the source export.
+
+```sh
+env/bin/python apps/lms/scripts/laboratory/solve_bank.py sites/SITE
+```
+
+AI keys require two matching responses, which can still share a mistake.
+Review conflicts in the private attempts table. Incomplete samples allow
+preview only. Incomplete blocks stay out of automatic and manual selection.
 
 ## Runtime
 
@@ -36,6 +64,6 @@ Previous quizzes keep their own questions and private File attachments.
 
 The server resolves IDs, validates a complete template or a single sample,
 and creates a normal LMS Quiz. The existing catalogue places it in
-«Варианты ЕГЭ». The teacher assigns it from there. The quiz uses written
-solutions with manual grading. Samples are immutable. Changes to ordinary
+«Варианты ЕГЭ». The teacher assigns it from there. Short questions use the PDF trainer fields and server-side key replay.
+Written solutions use the file bundle. Samples are immutable. Changes to ordinary
 assemblies are handled by the standard quiz editor.

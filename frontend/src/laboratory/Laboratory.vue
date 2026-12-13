@@ -49,8 +49,9 @@
 						/>
 					</div>
 					<p class="meta">
-						Сохранение сразу добавит тест в общий список. Решения проверяет
-						учитель. Эталон можно назначить ученику, редактирование отключено.
+						Эталон сохраняется в общий список без редактирования. В первой части
+						ответы проверяются автоматически, во второй ученик прикрепляет
+						решение от руки.
 					</p>
 					<p v-if="!collections.length">По вашему запросу ничего не найдено.</p>
 					<section
@@ -67,17 +68,26 @@
 								class="panel stack"
 								v-for="p in group.rows.slice(
 									0,
-									expanded[group.source] ? undefined : 3,
+									expanded[group.source] ? undefined : 3
 								)"
 								:class="{ gold: p.source === fi }"
 								:key="p.id"
 							>
 								<h3>{{ p.title }}</h3>
-								<span class="meta">Заданий · {{ p.size }}</span>
+								<span class="meta"
+									>Заданий · {{ p.size
+									}}<template v-if="p.ready === 0">
+										· Не все ответы проверены</template
+									></span
+								>
 								<div class="actions">
 									<button @click="preview([p.id], p)" :disabled="busy">
 										Просмотр</button
-									><button class="primary" :disabled="busy" @click="save(p)">
+									><button
+										class="primary"
+										:disabled="busy || p.ready === 0"
+										@click="save(p)"
+									>
 										Сохранить тест
 									</button>
 								</div>
@@ -289,7 +299,7 @@
 				<p v-if="error" class="warn" role="alert">{{ error }}</p>
 				<template v-if="previewRows.length">
 					<button
-						v-if="sample"
+						v-if="sample && sample.ready !== 0"
 						:disabled="busy"
 						class="primary"
 						@click="save(sample)"
@@ -320,7 +330,10 @@
 				</button>
 				<template v-else>
 					<label>Название теста<input v-model="title" maxlength="140" /></label>
-					<p>Тест появится в общем списке. Ответы проверяет учитель.</p>
+					<p>
+						Тест появится в общем списке. № 1–28 — автопроверка, № 29–34 —
+						решение от руки.
+					</p>
 					<button
 						class="primary"
 						:disabled="busy || !title.trim()"
@@ -360,7 +373,7 @@ const router = useRouter(),
 	user = inject('$user')
 const showPdfImport = ref(false)
 const canAuthor = computed(
-	() => user.data?.is_instructor && !window.read_only_mode,
+	() => user.data?.is_instructor && !window.read_only_mode
 )
 const api = (method, args = {}) =>
 	call('lms.lms.laboratory.api.' + method, args)
@@ -398,7 +411,7 @@ const modal = ref(''),
 const size = (n) => (n === 1 ? 3 : n === 29 ? 2 : 1)
 const range = (n) => (size(n) === 1 ? n : n + '–' + (n + size(n) - 1))
 const numbers = Array.from({ length: 34 }, (_, i) => i + 1).filter(
-	(n) => ![2, 3, 30].includes(n),
+	(n) => ![2, 3, 30].includes(n)
 )
 const parts = [numbers.filter((n) => n < 29), numbers.filter((n) => n >= 29)]
 const topics = computed(() => ({
@@ -429,8 +442,8 @@ const collections = computed(() => {
 					terms.every((t) =>
 						/^\d+$/.test(t)
 							? (p.title.match(/\d+/g) || []).includes(t)
-							: (source + ' ' + p.title).toLowerCase().includes(t),
-					),
+							: (source + ' ' + p.title).toLowerCase().includes(t)
+					)
 			),
 		}))
 		.filter((g) => g.rows.length)
@@ -443,7 +456,7 @@ const totals = computed(() => {
 	return result
 })
 const total = computed(() =>
-	Object.values(totals.value).reduce((a, b) => a + b, 0),
+	Object.values(totals.value).reduce((a, b) => a + b, 0)
 )
 const allGold = computed(() => totals.value[fi] === 34)
 const available = (n, s) =>
@@ -453,7 +466,7 @@ const coverage = (s) =>
 const canFill = computed(
 	() =>
 		total.value < 34 &&
-		numbers.every((n) => cart.value[n] || available(n, source.value)),
+		numbers.every((n) => cart.value[n] || available(n, source.value))
 )
 const canReplace = computed(() => coverage(source.value) === 34)
 const description = (n) =>
@@ -503,7 +516,7 @@ watch(
 		loading.value = true
 		timer = setTimeout(() => load(), 250)
 	},
-	{ flush: 'sync' },
+	{ flush: 'sync' }
 )
 onUnmounted(() => {
 	clearTimeout(timer)
@@ -581,7 +594,7 @@ function save(p) {
 	run(async () => {
 		const result = await api(
 			'create',
-			p ? { sample: p.id, keys: [] } : { keys: keys.value, title: title.value },
+			p ? { sample: p.id, keys: [] } : { keys: keys.value, title: title.value }
 		)
 		toast.success('Тест добавлен в общий список')
 		await router.push({ name: 'Quizzes', query: { group: result.group } })

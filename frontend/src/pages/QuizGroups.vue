@@ -7,13 +7,6 @@
 		<PageHeader :breadcrumbs="crumbs">
 			<template #actions>
 				<Button
-					v-if="user.data?.is_instructor && !readonly"
-					variant="outline"
-					@click="router.push({ name: 'Laboratory' })"
-				>
-					<span class="lucide-flask-conical mr-1 size-4" />Лаборатория
-				</Button>
-				<Button
 					variant="outline"
 					@click="router.push({ name: 'QuizManagement' })"
 					>Управление</Button

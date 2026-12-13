@@ -11,11 +11,13 @@ class TestBank(unittest.TestCase):
 		self.addCleanup(self.db.close)
 		self.db.row_factory = sqlite3.Row
 		self.db.execute("CREATE TABLE entries (id,source,title,slot,size,searchable,items)")
+		self.db.execute("CREATE TABLE eligible (entry PRIMARY KEY)")
 		for n in (*bank.SLOTS, 0):
 			self.add(n, str(n))
 		self.add(7, "pinned")
 
 	def add(self, n, key):
+		self.db.execute("INSERT INTO eligible VALUES (?)", (key,))
 		items = [dict(label=str(i), sig=key + str(i), uid=key) for i in bank.BLOCKS.get(n, [n])]
 		self.db.execute(
 			"INSERT INTO entries VALUES (?,?,?,?,?,?,?)",
@@ -37,3 +39,18 @@ class TestBank(unittest.TestCase):
 		self.assertEqual([r["id"] for r in result["rows"]], ["pinned"])
 		with self.assertRaises(ValueError):
 			bank.find(self.db, 1, "", "", 0, "pinned")
+
+	def test_missing_keys_excluded_from_generation(self):
+		self.db.execute("delete from eligible where entry='4'")
+		self.assertFalse(bank.find(self.db, 4, "", "", 0, "")["rows"])
+		with self.assertRaises(ValueError):
+			bank.assemble(self.db, [], "bank")
+		with self.assertRaises(ValueError):
+			bank.trainer_task(None, 1)
+		with self.assertRaises(ValueError):
+			bank.trainer_task(dict(answers=["16"], count=5, unordered=True), 4)
+
+	def test_explicit_numbers(self):
+		self.assertEqual(
+			bank.numbered("<ul><li>Na</li><li>K</li></ul>"), "<div><b>1)</b> Na</div><div><b>2)</b> K</div>"
+		)
