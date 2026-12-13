@@ -46,7 +46,13 @@ def reports(names, assignment):
 			order_by="creation asc, name asc",
 		):
 			if r.report and (not r.assignment or r.assignment == assignment):
-				out.setdefault(r.submission, {}).update(json.loads(r.report))
+				entries = json.loads(r.report)
+				for item in entries.values():
+					item["ai_decision"] = {
+						"Зачтено": "accepted",
+						"Не зачтено": "rejected",
+					}.get(item.get("verdict"), "manual")
+				out.setdefault(r.submission, {}).update(entries)
 	return out
 
 
@@ -300,6 +306,7 @@ def _attempt(doc, report, common):
 				name=row.name,
 				number=row.source_number or row.quiz_position or row.idx,
 				status=status,
+				ai_decision=entry.get("ai_decision"),
 				question=strip_html(row.question or ""),
 				question_html=row.question if "<img" in (row.question or "").lower() else None,
 				answer=strip_html(row.answer or ""),
@@ -360,6 +367,7 @@ def review(assignment: str):
 				files=[f],
 				question=entry.get("question"),
 				status=entry.get("status", "waiting"),
+				ai_decision=entry.get("status"),
 				reason=entry.get("reason"),
 				reference=entry.get("reference"),
 			)

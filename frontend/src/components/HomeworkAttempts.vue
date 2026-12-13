@@ -8,40 +8,95 @@
 		>
 			<div class="flex flex-wrap items-center justify-between gap-2">
 				<strong class="text-base">{{ test.title }}</strong>
-				<span class="text-sm text-ink-gray-6">
+				<span v-if="test.limit" class="text-sm text-ink-gray-6">
 					{{
-						test.limit
-							? __('Attempts left for the student: {0}').format(
-									String(Math.max(0, test.limit - test.attempts.length))
-								)
-							: __('Unlimited attempts')
+						__('Attempts left for the student: {0}').format(
+							String(Math.max(0, test.limit - test.attempts.length)),
+						)
 					}}
 				</span>
 			</div>
-			<div v-if="!draftsOnly" class="flex flex-wrap gap-2">
-				<router-link
-					v-for="a in test.attempts"
-					:key="a.name"
-					:to="{
-						name: 'QuizSubmission',
-						params: { submission: a.name },
-						query: { hw: assignment },
-					}"
-					class="rounded-6 border border-outline-gray-2 px-3 py-2 text-sm hover:underline"
-					:class="{ 'best-result': a.best }"
-				>
-					{{ __('Attempt {0}').format(String(a.attempt_number)) }} ·
-					{{ a.pending ? (a.score ? a.score + ' / ' + a.score_out_of : 'Без итоговой оценки') : a.percentage + '%' }}
-					<b v-if="a.ai_manual" class="block text-ink-orange-6">Сдано · ожидает проверки</b>
-					<span v-else-if="a.pending" class="block">{{ a.ai_pending ? 'Тест проверяется' : __('Awaiting grading') }}</span>
-					<b v-if="a.best" class="block text-xs">{{ __('Best attempt') }}</b>
-				</router-link>
-				<span
-					v-if="!test.attempts.length && !test.draft.length"
-					class="text-sm text-ink-gray-5"
-					>{{ __('Not started') }}</span
-				>
+			<div
+				v-for="a in test.attempts"
+				:key="a.name"
+				class="space-y-3 border-t border-outline-gray-2 pt-3"
+			>
+				<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+					<router-link
+						:to="{
+							name: 'QuizSubmission',
+							params: { submission: a.name },
+							query: { hw: assignment },
+						}"
+						class="inline-flex items-center gap-1 text-sm font-medium text-ink-teal-7 hover:underline"
+						:aria-label="
+							test.title +
+							' · ' +
+							__('Attempt {0}').format(String(a.attempt_number))
+						"
+					>
+						{{ __('Attempt {0}').format(String(a.attempt_number)) }}
+						<span class="lucide-chevron-right size-4" aria-hidden="true" />
+					</router-link>
+					<span
+						v-if="
+							!a.pending ||
+							a.score ||
+							reviews?.[a.name]?.items.some((r) => r.marks != null)
+						"
+						class="text-sm font-semibold"
+					>
+						{{ a.score }} / {{ a.score_out_of ?? a.total }}
+					</span>
+					<span
+						v-if="a.pending"
+						class="rounded-4 bg-surface-orange-1 px-2 py-1 text-xs font-medium text-ink-orange-7"
+						role="status"
+					>
+						{{
+							a.ai_pending
+								? 'Тест проверяется'
+								: reviews?.[a.name]?.can_finish
+									? 'Осталось подтвердить баллы'
+									: 'Нужна проверка'
+						}}
+					</span>
+					<span
+						v-else-if="a.best && test.attempts.length > 1"
+						class="best-result rounded-4 px-2 py-1 text-xs"
+						>{{ __('Best attempt') }}</span
+					>
+					<ReviewNotes
+						v-if="reviews?.[a.name]?.typed.length"
+						:items="reviews[a.name].typed"
+						label="Разбор ответов"
+						@saved="$emit('saved')"
+					/>
+					<button
+						v-if="reviews?.[a.name]?.can_finish"
+						class="text-sm font-medium text-ink-teal-7 hover:underline"
+						type="button"
+						:disabled="saving"
+						@click="finish(a.name)"
+					>
+						Завершить проверку
+					</button>
+				</div>
+				<HomeworkPhotos
+					v-if="reviews?.[a.name]?.sheets.length"
+					compact
+					include-documents
+					:scope="'quiz-' + a.name"
+					:rows="reviews[a.name].sheets"
+					:reviews="fileReviews"
+					@saved="$emit('saved')"
+				/>
 			</div>
+			<span
+				v-if="!test.attempts.length && !test.draft.length"
+				class="text-sm text-ink-gray-6"
+				>{{ __('Not started') }}</span
+			>
 			<details
 				v-if="test.draft.length"
 				class="rounded-6 bg-surface-orange-1 p-3 text-sm"
@@ -50,7 +105,7 @@
 					{{
 						__('Draft · {0} of {1} answered').format(
 							String(test.draft.filter((r) => r.answer).length),
-							String(test.draft.length)
+							String(test.draft.length),
 						)
 					}}
 					· {{ test.updated.slice(0, 16) }}
@@ -58,7 +113,7 @@
 				<p class="my-3">
 					{{
 						__(
-							'The student has not submitted this attempt. It does not count towards the score.'
+							'The student has not submitted this attempt. It does not count towards the score.',
 						)
 					}}
 				</p>
@@ -86,26 +141,69 @@
 	</section>
 </template>
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
-import { call } from 'frappe-ui'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { call, toast } from 'frappe-ui'
+import HomeworkPhotos from './HomeworkPhotos.vue'
+import ReviewNotes from './Assessment/ReviewNotes.vue'
 const props = defineProps({
 	assignment: { type: String, required: true },
 	live: Boolean,
-	draftsOnly: Boolean,
+	reviews: Object,
+	fileReviews: Object,
+	tests: Array,
 })
-const items = ref([])
+const emit = defineEmits(['saved', 'changed'])
+const saving = ref(false)
+async function finish(submission) {
+	if (
+		saving.value ||
+		!window.confirm(
+			'Завершить проверку? Ученик увидит итоговый балл. Изменить его после этого нельзя.',
+		)
+	)
+		return
+	saving.value = true
+	try {
+		await call(
+			'lms.lms.doctype.lms_quiz_submission.lms_quiz_submission.finalize_submission_review',
+			{ submission },
+		)
+		emit('saved')
+		toast.success('Проверка завершена')
+	} catch {
+		toast.error('Не удалось завершить проверку.')
+	} finally {
+		saving.value = false
+	}
+}
+const history = ref([])
+const items = computed(() => {
+	const tests = new Map(history.value.map((test) => [test.quiz, test]))
+	for (const test of props.tests || []) {
+		if (!tests.has(test.quiz)) tests.set(test.quiz, { ...test, draft: [] })
+	}
+	return [...tests.values()]
+})
 let busy = false
 let timer
 async function refresh() {
 	if (busy || document.hidden) return
 	busy = true
 	try {
-		const rows = await call('lms.lms.quiz_history.homework_attempts', {
+		const next = await call('lms.lms.quiz_history.homework_attempts', {
 			assignment: props.assignment,
 		})
-		items.value = props.draftsOnly ? rows.filter(row => row.draft.length) : rows
+		const attempts = (tests) =>
+			tests
+				.flatMap((t) =>
+					t.attempts.map((a) => [a.name, a.score, a.pending, a.ai_state]),
+				)
+				.join()
+		if (history.value.length && attempts(next) !== attempts(history.value))
+			emit('changed')
+		history.value = next
 	} catch {
-		items.value = []
+		// Keep the last snapshot and the review gallery available between polls.
 	} finally {
 		busy = false
 	}

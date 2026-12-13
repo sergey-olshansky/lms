@@ -27,14 +27,6 @@
 						{{ __('Accept') }}
 					</Button>
 					<Button
-						v-if="['To Do', 'In Progress'].includes(detail.data.status)"
-						variant="solid"
-						data-testid="accept-anyway-button"
-						@click="confirmAcceptance = true"
-					>
-						{{ __('Accept anyway') }}
-					</Button>
-					<Button
 						v-if="detail.data?.status === 'Review'"
 						variant="subtle"
 						data-testid="return-button"
@@ -51,7 +43,7 @@
 						{{ __('Reopen') }}
 					</Button>
 					<Dropdown :options="teacherMenu">
-						<Button variant="ghost">
+						<Button variant="ghost" aria-label="Действия с домашней работой">
 							<template #icon>
 								<span
 									class="lucide-more-horizontal size-4"
@@ -73,83 +65,29 @@
 			</div>
 			<article
 				v-else
-				class="mx-auto max-w-3xl space-y-6"
+				class="mx-auto max-w-3xl space-y-5 pt-5"
 				data-testid="homework-detail"
 			>
-				<header v-if="teacherReview" class="space-y-1.5 pt-4">
-					<h2 class="text-xl font-semibold text-ink-gray-9">{{ detail.data.title }}</h2>
-					<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-gray-6">
-						<span class="font-medium text-ink-gray-8">{{ detail.data.student_name }}</span>
-						<span>· {{ statusLabel(detail.data.status) }}</span>
-						<span :class="detail.data.overdue && 'text-ink-red-5'">· До {{ formatDueAt(detail.data.due_at_iso) }}</span>
-						<span v-if="detail.data.submitted_late" class="text-ink-orange-6">{{ __('Submitted after the deadline') }}</span>
-					</div>
-				</header>
-				<HomeworkReview v-if="teacherReview" :key="detail.data.name" :assignment="detail.data.name"
-					:live="['To Do', 'In Progress'].includes(detail.data.status)" @updated="detail.reload()" />
-				<component :is="teacherReview ? 'details' : 'header'" class="space-y-3" v-if="!teacherReview || detail.data.details || materialRows.length">
-					<summary v-if="teacherReview" class="cursor-pointer text-sm font-medium text-ink-gray-6">Условие и материалы</summary>
-					<template v-if="!teacherReview">
-					<p v-if="detail.data.viewer_can_teach" class="text-xl font-semibold text-ink-gray-9">{{ detail.data.student_name }}</p>
-					<p v-else class="flex items-center gap-2 font-semibold text-ink-gray-8">
-						<span class="lucide-graduation-cap size-5" />{{ __('From your teacher') }} · {{ detail.data.teacher_name }}
-					</p>
+				<header class="space-y-2">
 					<div class="flex flex-wrap items-center gap-2">
-						<h2 class="text-xl font-semibold text-ink-gray-9">
-							{{ detail.data.title }}
-						</h2>
-						<span
-							class="rounded-4 bg-surface-gray-3 px-2 py-0.5 text-sm text-ink-gray-7"
-						>
+						<h1 class="text-xl font-semibold text-ink-gray-9">
+							{{ detail.data.viewer_can_teach ? detail.data.student_name : detail.data.title }}
+						</h1>
+						<span class="rounded-4 bg-surface-gray-2 px-2 py-1 text-sm text-ink-gray-7">
 							{{ statusLabel(detail.data.status) }}
 						</span>
 					</div>
-					<p class="text-sm text-ink-gray-6">
-
-						{{
-							__('Assigned by {0} on {1}').format(
-								detail.data.teacher_name,
-								siteWallClock(detail.data.assigned_at_iso)
-							)
-						}}
+					<h2 v-if="detail.data.viewer_can_teach" class="text-base font-medium text-ink-gray-8">{{ detail.data.title }}</h2>
+					<p v-else class="text-sm text-ink-gray-7">
+						{{ __('Assigned by {0} on {1}').format(detail.data.teacher_name, siteWallClock(detail.data.assigned_at_iso)) }}
 					</p>
-					<div class="flex flex-wrap gap-2">
-						<Button
-							v-if="detail.data.viewer_can_teach"
-							variant="subtle"
-							size="sm"
-							@click="copyStudentLink"
-							>{{
-								copied ? __('Link copied') : __('Copy link for student')
-							}}</Button
-						>
-						<Button
-							v-if="!detail.data.cancelled || detail.data.viewer_can_teach"
-							variant="outline"
-							class="file-download"
-							@click="downloadAssignmentPdf"
-							><template #prefix><span class="lucide-download size-4" /></template>{{ __('Download PDF') }}</Button
-						>
-					</div>
-					<div
-						class="rounded-6 border-l-4 border-outline-teal-5 bg-surface-gray-1 p-4 text-sm leading-5 text-ink-gray-7"
-						data-testid="homework-next-step"
-					>
-						<p class="font-medium">
-							{{
-								__('{0} of {1} items completed').format(
-									String(detail.data.completed_requirements),
-									String(detail.data.total_requirements)
-								)
-							}}
-						</p>
-						<p class="mt-1">{{ nextStepHint }}</p>
-					</div>
-					<p class="text-sm text-ink-gray-6">
-						{{ __('Due') }}:
-						<span class="text-ink-gray-9">
-							{{ formatDueAt(detail.data.due_at_iso) }}
+					<div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-ink-gray-7" data-testid="homework-next-step">
+						<span v-if="detail.data.total_requirements" class="inline-flex items-center gap-2 font-medium">
+							<progress class="hw-progress h-1.5 w-16" :value="detail.data.completed_requirements"
+								:max="detail.data.total_requirements" aria-label="Выполнено заданий" />
+							{{ __('{0} of {1} items completed').format(String(detail.data.completed_requirements), String(detail.data.total_requirements)) }}
 						</span>
+						<span>{{ __('Due') }} {{ formatDueAt(detail.data.due_at_iso) }}</span>
 						<span
 							v-if="detail.data.overdue"
 							class="ml-2 rounded-4 bg-surface-red-2 px-1.5 py-0.5 text-xs text-ink-red-5"
@@ -162,8 +100,15 @@
 						>
 							{{ __('Submitted after the deadline') }}
 						</span>
-					</p>
-					</template>
+						<Button v-if="detail.data.viewer_is_student && !detail.data.cancelled" variant="outline" @click="downloadAssignmentPdf">
+							<template #prefix><span class="lucide-download size-4" /></template>{{ __('Download PDF') }}
+						</Button>
+					</div>
+					<p v-if="detail.data.viewer_is_student && !detail.data.cancelled" class="text-sm leading-5 text-ink-gray-7">{{ nextStepHint }}</p>
+				</header>
+
+				<component v-if="detail.data.details || materialRows.length" :is="reviewAssignment ? 'details' : 'div'" class="space-y-3">
+					<summary v-if="reviewAssignment" class="cursor-pointer text-sm font-medium text-ink-gray-8">Условие и материалы</summary>
 					<!-- E05: rich details render as the sanitized HTML they are;
 					     a legacy plain-text description keeps its line breaks. -->
 					<div
@@ -239,63 +184,21 @@
 					{{ detail.data.cancellation_reason }}
 				</div>
 
-				<HomeworkSolutionFiles v-if="!teacherReview"
-					:detail="detail"
-					ref="solutionFiles"
-					@state="onSolutionState"
-					@uploading="solutionUploading = $event"
-				/>
-
-				<!-- E06: a work that must be solved by file never auto-submits.
-				     When its materials are done the card sits In Progress,
-				     "ready to submit", until the student attaches a solution
-				     and presses Send -- the button is disabled (with the
-				     reason) until both hold. -->
-				<div
-					v-if="
-						detail.data.viewer_is_student &&
-						detail.data.require_solution &&
-						detail.data.status === 'In Progress' &&
-						!detail.data.needs_revision &&
-						!detail.data.cancelled
-					"
-					class="rounded-6 border border-outline-gray-2 bg-surface-gray-1 p-3 text-sm"
-					data-testid="solution-submit-panel"
-				>
-					<p class="font-medium text-ink-gray-9">
-						{{
-							allConfirmed
-								? hasSolutionFile
-									? __('Ready to submit')
-									: __('Attach your solution to continue')
-								: __('Finish the work first')
-						}}
-					</p>
-					<p class="mt-1 text-ink-gray-6">
-						{{
-							__(
-								'This homework needs your file solution: attach it below, then send the work for review.'
-							)
-						}}
-					</p>
-					<Button
-						variant="solid"
-						size="sm"
-						class="mt-2"
-						data-testid="solution-submit-button"
-						:disabled="!allConfirmed || !hasSolutionFile || solutionUploading"
-						@click="submitSolution"
-					>
-						{{ __('Send for review') }}
+				<GraderPanel v-if="reviewAssignment" ref="grader" :key="'grader-' + reviewAssignment"
+					:assignment="reviewAssignment" @updated="refreshGrading(false)">
+					<Button v-if="review?.has_report" variant="outline" size="sm" @click="downloadReview">
+						<template #prefix><span class="lucide-download size-4" /></template>
+						Скачать проверку
 					</Button>
-					<p
-						v-if="allConfirmed && !hasSolutionFile"
-						class="mt-1 text-xs text-ink-gray-5"
-					>
-						{{ __('Attach at least one solution file first.') }}
-					</p>
-				</div>
-
+				</GraderPanel>
+				<HomeworkAttempts ref="quizAttempts" v-if="reviewAssignment && detail.data.quizzes_total"
+					:key="detail.data.name" :assignment="detail.data.name" :reviews="attemptReviews"
+					:tests="review?.tests" :file-reviews="fileReviews"
+					:live="['To Do','In Progress'].includes(detail.data.status)" @saved="refreshGrading" @changed="loadReview" />
+				<section v-if="looseFiles.length" class="space-y-3 rounded-7 border border-outline-gray-2 p-4" data-testid="homework-solution-files">
+					<h3 class="text-lg font-semibold">{{ __('Solution files') }}</h3>
+					<HomeworkPhotos compact include-documents :rows="looseFiles" scope="solution" :reviews="fileReviews" @saved="refreshGrading" />
+				</section>
 				<div
 					v-if="detail.data.needs_revision"
 					class="rounded-6 border border-outline-gray-2 bg-surface-orange-1 p-3 text-sm text-ink-gray-9"
@@ -329,9 +232,6 @@
 					</p>
 				</div>
 
-				<component :is="teacherReview ? 'details' : 'div'" class="space-y-4">
-					<summary v-if="teacherReview" class="cursor-pointer text-sm font-medium text-ink-gray-6">План работы и история</summary>
-					<HomeworkAttempts v-if="teacherReview && detail.data.quizzes_total" :assignment="detail.data.name" drafts-only />
 				<!-- Checklist grouped by course and chapter (spec 5.3) -->
 				<section
 					v-for="(chapters, courseName) in groupedRequirements"
@@ -495,7 +395,7 @@
 								expandable sub-rows of that lesson, each with its own
 								state and, when passed, the attempt link. -->
 								<div
-									v-if="!teacherReview && quizzesOf(row).length"
+									v-if="!review?.tests?.length && quizzesOf(row).length"
 									class="mt-1 ms-8 divide-y divide-outline-gray-1 rounded-4 border border-outline-gray-2"
 								>
 									<button
@@ -572,23 +472,55 @@
 					</div>
 				</section>
 
-				<!-- Progress summary -->
-				<section
-					class="rounded-6 bg-surface-gray-1 p-4 text-sm text-ink-gray-7"
-				>
-					{{
-						__('{0} of {1} requirements done').format(
-							String(detail.data.completed_requirements),
-							String(detail.data.total_requirements)
-						)
-					}}
-				</section>
+				<HomeworkSolutionFiles
+					v-if="!reviewAssignment || reviewFailed"
+					:detail="detail"
+					ref="solutionFiles"
+					@state="onSolutionState"
+					@uploading="solutionUploading = $event"
+				/>
 
-				<!-- History (spec 5.3.5) -->
-				<section class="space-y-2">
-					<h3 class="text-sm font-medium text-ink-gray-7">
+				<!-- E06: a work that must be solved by file never auto-submits.
+				     When its materials are done the card sits In Progress,
+				     "ready to submit", until the student attaches a solution
+				     and presses Send -- the button is disabled (with the
+				     reason) until both hold. -->
+				<div
+					v-if="
+						detail.data.viewer_is_student &&
+						detail.data.require_solution &&
+						detail.data.status === 'In Progress' &&
+						!detail.data.needs_revision &&
+						!detail.data.cancelled
+					"
+					class="rounded-6 border border-outline-gray-2 bg-surface-gray-1 p-3 text-sm"
+					data-testid="solution-submit-panel"
+				>
+					<p class="font-medium text-ink-gray-9">
+						{{
+							allConfirmed
+								? hasSolutionFile
+									? __('Ready to submit')
+									: __('Attach your solution to continue')
+								: __('Finish the work first')
+						}}
+					</p>
+					<Button
+						variant="solid"
+						size="sm"
+						class="mt-2"
+						data-testid="solution-submit-button"
+						:disabled="!allConfirmed || !hasSolutionFile || solutionUploading"
+						@click="submitSolution"
+					>
+						{{ __('Send for review') }}
+					</Button>
+				</div>
+
+				<details v-if="detail.data.history?.length" class="space-y-2 border-t border-outline-gray-2 pt-4">
+					<summary class="cursor-pointer text-sm font-medium text-ink-gray-7">
 						{{ __('History') }}
-					</h3>
+					</summary>
 					<ol class="space-y-2">
 						<li
 							v-for="event in detail.data.history"
@@ -614,14 +546,7 @@
 							</p>
 						</li>
 					</ol>
-				</section>
-				</component>
-			<div v-if="canAttach && detail.data.viewer_is_student && !detail.data.cancelled" class="upload-dock">
-					<button type="button" :disabled="solutionUploading" @click="solutionFiles?.chooseFiles()">
-						<span class="lucide-upload size-5" />
-						{{ solutionUploading ? __('Uploading…') : __('Upload solution files') }}
-					</button>
-				</div>
+				</details>
 			</article>
 		</div>
 
@@ -728,7 +653,8 @@ import {
 	toast,
 } from 'frappe-ui'
 import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
-import HomeworkReview from '@/components/HomeworkReview.vue'
+import { reviewsByFile, solutionFiles as collectFiles } from '@/utils/solutionReview'
+import GraderPanel from '@/components/Assessment/GraderPanel.vue'
 import HomeworkQuizReviews from '@/components/HomeworkQuizReviews.vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
@@ -751,7 +677,60 @@ const dayjs = inject('$dayjs')
 // no user data at all).
 const user = inject('$user')
 
-const teacherReview = computed(() => detail.data?.viewer_can_teach && !detail.data?.cancelled)
+const quizAttempts = ref()
+const grader = ref()
+const review = ref()
+const reviewFailed = ref(false)
+const looseFiles = computed(() => collectFiles(review.value?.loose || []))
+const reviewAssignment = computed(() => detail.data?.viewer_can_teach && !detail.data.cancelled ? detail.data.name : null)
+const attemptReviews = computed(() => {
+	const map = {}
+	for (const test of review.value?.tests || []) {
+		for (const attempt of test.attempts) {
+			const items = attempt.items.map(row => ({ ...row, submission: attempt.name }))
+			map[attempt.name] = {
+				...attempt,
+				sheets: collectFiles(attempt.items, attempt.files),
+				typed: items.filter(row => row.reason && !row.files.length),
+				items,
+			}
+		}
+	}
+	return map
+})
+const fileReviews = computed(() => {
+	const attempts = Object.values(attemptReviews.value)
+	return reviewsByFile(
+		[...(review.value?.loose || []), ...attempts.flatMap(a => a.items)],
+		attempts.filter(a => a.items.some(row => row.ai_decision)).flatMap(a => a.files)
+	)
+})
+let revision = 0
+async function loadReview() {
+	const assignment = reviewAssignment.value
+	const request = ++revision
+	if (!assignment) return
+	try {
+		const next = await call('lms.lms.quiz_ai.homework.review', { assignment })
+		if (request !== revision) return
+		review.value = next
+		reviewFailed.value = false
+	} catch {
+		if (request !== revision) return
+		reviewFailed.value = !review.value
+		toast.error('Не удалось получить результаты проверки')
+	}
+}
+function downloadReview() {
+	downloadViaAnchor('/api/method/lms.lms.quiz_ai.homework.download?assignment=' + encodeURIComponent(reviewAssignment.value))
+}
+function refreshGrading(refreshQueue = true) {
+	detail.reload()
+	quizAttempts.value?.refresh()
+	solutionFiles.value?.reload()
+	loadReview()
+	if (refreshQueue) grader.value?.load()
+}
 
 const props = defineProps({ assignmentID: { type: String, required: true } })
 
@@ -765,37 +744,12 @@ const statusLabel = (status) => __(STATUS_LABELS[status] || status || '')
 const nextStepHint = computed(() => {
 	const data = detail.data
 	if (!data) return ''
-	if (data.cancelled) return __('This homework was recalled by the teacher.')
 	if (data.status === 'Done') return __('Accepted by the teacher.')
-	if (data.status === 'Review')
-		return data.viewer_can_teach
-			? __(
-					'Check the completed work and solution files, then accept it or return it with a comment.'
-				)
-			: __('Your work has been sent to the teacher. Wait for their review.')
-	if (data.needs_revision)
-		return data.viewer_can_teach
-			? __(
-					'The work was returned to the student. Wait for them to send the corrected solution for review.'
-				)
-			: __(
-					'Read the teacher comment, fix the work and send it for review again.'
-				)
-	if (data.viewer_can_teach)
-		return data.status === 'To Do'
-			? __(
-					'The homework is assigned and visible on the student board. You can also send them its link or PDF.'
-				)
-			: __(
-					'The student is working. Progress updates automatically; completed work will move to Review for your decision.'
-				)
+	if (data.status === 'Review') return __('Your work has been sent to the teacher. Wait for their review.')
+	if (data.needs_revision) return __('Read the teacher comment, fix the work and send it for review again.')
 	return data.require_solution
-		? __(
-				'Complete the checklist, attach your solution files below and press Send for review. All solution files together may use up to 100 MB.'
-			)
-		: __(
-				'Open each material and pass the required tests. When every item is complete, the work is sent to the teacher automatically.'
-			)
+		? 'Выполните задания, прикрепите решение и отправьте работу на проверку.'
+		: 'Когда вы выполните все задания, работа автоматически уйдёт учителю.'
 })
 
 const EVENT_LABELS = {
@@ -821,6 +775,12 @@ const detail = createResource({
 // E03: the solution-files panel reloads with the card so a status change
 // (review submitted, accepted, returned) flips its editability at once.
 const solutionFiles = ref(null)
+watch(reviewAssignment, () => {
+	review.value = undefined
+	reviewFailed.value = false
+	loadReview()
+})
+
 watch(
 	() => detail.data?.status,
 	() => {
@@ -886,8 +846,8 @@ const groupedRequirements = computed(() => {
 			.map(rowKey)
 	)
 	for (const row of all) {
-		if (teacherReview.value && row.requirement_type === 'Pass Quiz') continue
 		if (nested.has(rowKey(row))) continue
+		if (row.requirement_type === 'Pass Quiz' && review.value?.tests.some(test => test.quiz === row.quiz)) continue
 		const course = row.course || '—'
 		const chapter = row.chapter_title || ''
 		groups[course] = groups[course] || {}
@@ -920,12 +880,10 @@ const materialRows = computed(() => {
 
 // E06: the student's current solution files -- the explicit Send waits for
 // both the requirements and a file to exist.
-const canAttach = ref(false)
 const solutionRows = ref([])
 const solutionUploading = ref(false)
 const hasSolutionFile = computed(() => solutionRows.value.length > 0)
 const onSolutionState = (payload) => {
-	canAttach.value = Boolean(payload?.can_upload)
 	solutionRows.value = payload?.rows || []
 }
 
@@ -973,7 +931,14 @@ watch(() => detail.data?.requirements, (rows) => {
 // R18: a detail left open goes stale while the other side works; a controlled
 // refetch on visibility/focus keeps it current, with listeners cleaned up.
 const refetchIfVisible = () => {
-	if (document.visibilityState === 'visible' && detail.data) detail.reload()
+	if (document.visibilityState === 'visible' && detail.data) {
+		detail.reload()
+		if (reviewAssignment.value) {
+			loadReview()
+			grader.value?.load()
+			solutionFiles.value?.reload()
+		}
+	}
 }
 onMounted(() => {
 	window.addEventListener('focus', refetchIfVisible)
@@ -1116,13 +1081,8 @@ const revokeOpen = ref(false)
 const revokeReason = ref('')
 
 const teacherMenu = computed(() => [
-	{
-		label: 'Скачать все решения (ZIP)',
-		icon: 'lucide-folder-down',
-		onClick: () => downloadViaAnchor('/api/method/lms.lms.homework_attachments.download_assignment_archive?assignment=' + encodeURIComponent(props.assignmentID)),
-	},
-	...(detail.data?.status === 'Review'
-		? [{ label: __('Accept anyway'), onClick: () => { confirmAcceptance.value = true } }]
+	...(['Review', 'To Do', 'In Progress'].includes(detail.data?.status)
+		? [{ label: __('Accept anyway'), icon: 'lucide-check-check', onClick: () => { confirmAcceptance.value = true } }]
 		: []),
 	{
 		// E01: the card's own permanent address, ready to paste into any
@@ -1135,10 +1095,17 @@ const teacherMenu = computed(() => [
 	},
 	{
 		// E02: the frozen snapshot PDF -- student, term, materials with links.
-		label: __('Download PDF'),
+		label: 'Скачать задание (PDF)',
 		icon: 'lucide-file-down',
 		onClick: downloadAssignmentPdf,
 	},
+	...(looseFiles.value.length || Object.values(attemptReviews.value).some(a => a.sheets.length)
+		? [{
+			label: 'Скачать все решения (ZIP)',
+			icon: 'lucide-file-archive',
+			onClick: () => downloadViaAnchor('/api/method/lms.lms.homework_attachments.download_assignment_archive?assignment=' + encodeURIComponent(reviewAssignment.value)),
+		}]
+		: []),
 	{
 		label: __('Change deadline'),
 		icon: 'lucide-calendar-clock',
@@ -1295,15 +1262,14 @@ usePageMeta(() => ({ title: __('Homework workspace') }))
 </script>
 
 <style>
+.hw-progress {appearance:none;border:0;border-radius:4px;overflow:hidden;background:var(--surface-gray-3)}
+.hw-progress::-webkit-progress-bar {background:var(--surface-gray-3)}
+.hw-progress::-webkit-progress-value {background:var(--surface-teal-7)}
+.hw-progress::-moz-progress-bar {background:var(--surface-teal-7)}
 [data-testid="homework-detail"] .file-download {
 	display:inline-flex; align-items:center; justify-content:center; gap:6px; flex-shrink:0;
 	background:var(--surface-teal-2);color:var(--ink-teal-7)!important;border-radius:8px;
 	font-size:14px;font-weight:600;min-height:38px;padding:8px 12px;text-decoration:none!important;
 }
 [data-testid="homework-detail"] .file-download:hover {background:var(--surface-teal-3)}
-[data-testid="homework-detail"] .upload-dock{position:sticky;bottom:0;z-index:5;display:flex;justify-content:center;padding:10px 0 max(10px,env(safe-area-inset-bottom));background:var(--surface-base);border-top:1px solid var(--outline-gray-2)}
-.upload-dock button{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:14px 12px;background:var(--surface-teal-8);border-radius:12px;color:var(--ink-base);font-size:16px;font-weight:600}
-.upload-dock button:hover{background:var(--surface-teal-9)}
-.upload-dock button:disabled{opacity:.6}
-[data-testid="homework-detail"] [data-testid="homework-solution-files"]{border:2px solid var(--outline-teal-4);border-radius:14px}
 </style>

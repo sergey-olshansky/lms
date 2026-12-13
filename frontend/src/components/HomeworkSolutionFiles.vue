@@ -10,7 +10,7 @@
 		data-testid="homework-solution-files"
 	>
 		<div class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-gray-2 px-4 py-2">
-			<span class="text-ink-gray-8">{{ __('Solution files') }} · К домашнему заданию</span>
+			<span class="text-ink-gray-8">{{ __('Solution files') }}</span>
 			<span class="flex flex-wrap items-center gap-3">
 				<span v-if="!state.loading" class="text-xs text-ink-gray-5" data-testid="solution-quota">
 					{{ __('{0} of {1} MB used').format(mbUsed, mbQuota) }}
@@ -49,8 +49,8 @@
 						<span class="block truncate text-sm text-ink-gray-8" :title="row.file_name">
 							{{ row.file_name }}
 						</span>
-						<span class="block text-xs text-ink-gray-5">
-							{{ formatSize(row.file_size) }} · {{ row.uploaded_by_name }} ·
+						<span class="block text-xs text-ink-gray-6">
+							{{ formatSize(row.file_size) }} ·
 							{{ formatDate(row.uploaded_at) }}
 						</span>
 					</span>
@@ -81,7 +81,7 @@
 					</Button>
 				</div>
 			</div>
-			<p v-else class="px-4 py-3 text-sm text-ink-gray-5">
+			<p v-else-if="!state.can_upload" class="px-4 py-3 text-sm text-ink-gray-5">
 				{{ __('No files attached yet.') }}
 			</p>
 			<p
@@ -95,7 +95,7 @@
 				}}
 			</p>
 
-			<p class="px-4 pb-2 text-xs text-ink-gray-5" v-if="state.can_upload">
+			<p class="px-4 py-2 text-xs text-ink-gray-6" v-if="state.can_upload">
 				{{ __('Images, documents, PDF and text files — up to {0} MB total.').format(mbQuota) }}
 			</p>
 
@@ -120,7 +120,7 @@
 					<template #default="{ uploading, progress, openFileSelector }">
 						<div class="flex flex-wrap items-center gap-3">
 							<Button
-								variant="outline"
+								variant="solid"
 								class="w-full"
 								size="lg"
 								:disabled="uploading || busy"
@@ -152,22 +152,21 @@
 		     never mistaken for the homework's common solution files above.
 		     Read-only here in both views: the bundle is managed (uploaded,
 		     removed) on the test itself, one set of files for the whole test. -->
-		<section
+		<details
 			v-for="bundle in quizBundles"
 			:key="bundle.submission"
 			class="mt-3 rounded-4 border border-outline-gray-2 bg-surface-gray-1"
 			:data-testid="`quiz-bundle-${bundle.quiz}`"
 		>
-			<div
-					class="flex items-center justify-between gap-2 border-b border-outline-gray-2 px-4 py-2"
+			<summary
+					class="cursor-pointer px-4 py-3 text-sm font-medium"
 			>
 				<span class="text-ink-gray-8">
 					{{ __('Quiz files') }} · {{ bundle.quiz_title }} · Попытка {{ bundle.attempt_number }}
-					<b v-if="bundle.ai_manual" class="block text-ink-orange-6">Сдано · ожидает проверки</b>
+					<b v-if="bundle.ai_manual" class="ml-1 text-ink-orange-7">Сдано · ожидает проверки</b>
 					<span v-else-if="bundle.ai_pending" class="block">Проверяет ИИ</span>
 				</span>
-				<span class="lucide-paperclip size-4 shrink-0 text-ink-gray-5" aria-hidden="true" />
-			</div>
+			</summary>
 			<HomeworkPhotos :scope="'quiz-' + bundle.submission" :rows="bundle.rows.map(row => ({...row, file_url: bundleUrl(row.name)}))" />
 			<div class="divide-y divide-outline-gray-1">
 				<div
@@ -186,13 +185,7 @@
 						</span>
 					</span>
 					<a
-						:href="
-							safeUrl(
-								`/api/method/lms.lms.homework_attachments.download_quiz_bundle_file?assignment=${encodeURIComponent(
-										detail.data?.name || ''
-									)}&attachment=${encodeURIComponent(row.name)}`
-								)
-							"
+						:href="safeUrl(bundleUrl(row.name))"
 						:download="row.file_name || undefined"
 						class="shrink-0 text-xs text-ink-gray-5 underline"
 						:data-testid="`quiz-bundle-download-${row.name}`"
@@ -201,14 +194,7 @@
 					</a>
 				</div>
 			</div>
-			<p class="border-t border-outline-gray-2 px-4 py-2 text-xs text-ink-gray-5">
-				{{
-						__(
-							'These files were attached to the test «{0}» — one set for the whole test, not the homework’s common files.'
-						).format(bundle.quiz_title)
-				}}
-			</p>
-		</section>
+		</details>
 
 		<!-- #1904-B: the teacher's one-click export of everything at once —
 		     the homework's common solution files plus every quiz bundle. -->

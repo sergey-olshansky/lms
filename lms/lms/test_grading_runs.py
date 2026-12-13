@@ -265,6 +265,7 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 			frappe.set_user(self.teacher.name)
 			report = homework.review(self.assignment)
 			self.assertEqual(report["loose"][0]["status"], "rejected")
+			self.assertEqual(report["loose"][0]["ai_decision"], "rejected")
 			self.assertIn("Сложите 2 и 3", report["loose"][0]["question"])
 			self.assertFalse(report["tests"][0]["attempts"])
 			report["loose"][0]["reason"] = "<script>test</script>"
@@ -381,8 +382,14 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 			self.assertEqual(grading.status(name)["score"], 7)
 			self.assertEqual(grading.status(name)["review_status"], "final")
 			self.assertIsNone(runs.active(name))
-			self.assertTrue(runs.panel(submission=name)["report"])
-			self.assertFalse(homework.review(self.assignment)["loose"])
+			report = runs.panel(submission=name)["report"]
+			self.assertIn("accepted", [item["ai_decision"] for item in report.values()])
+			review = homework.review(self.assignment)
+			self.assertFalse(review["loose"])
+			items = review["tests"][0]["attempts"][0]["items"]
+			for item in items:
+				if item["name"] in report:
+					self.assertEqual(item["ai_decision"], report[item["name"]]["ai_decision"])
 			self.assertEqual(homework.latest(self.assignment).state, "done")
 			frappe.set_user(self.student.name)
 			with self.assertRaises(frappe.PermissionError):
