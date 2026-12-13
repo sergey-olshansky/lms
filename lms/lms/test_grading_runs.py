@@ -2,6 +2,7 @@
 
 import io
 import json
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from unittest.mock import patch
@@ -248,10 +249,15 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 				with (
 					patch.object(frappe.db, "commit"),
 					patch.object(dispatcher.client, "settings", return_value=config),
+					patch.object(dispatcher, "time", wraps=time) as clock,
 				):
 					group = [frappe.get_doc(runs.RUN, runs.active(name).name)]
 					data = dispatcher._payload(group, get_redis_conn(), True)
 					self.assertEqual(len(data["sheets"]), 2)
+					# RQ intake closes during preparation. Grading must continue
+					# immediately even without a second wake-up from the scheduler.
+					ticks = iter([0, 599])
+					clock.monotonic.side_effect = lambda: next(ticks, 601)
 					dispatcher.pump()
 			finally:
 				server.shutdown()

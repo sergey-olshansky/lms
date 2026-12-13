@@ -342,12 +342,18 @@ def pump():
 					if group[0].deadline:
 						_collect(redis, group)
 						running = True
-				if time.monotonic() < stop:
-					for group in groups.values():
-						if not group[0].deadline:
-							if not _launch(redis, pool, group):
-								break
-							running = True
+				for group in groups.values():
+					run = group[0]
+					if run.deadline:
+						continue
+					# After intake closes, finish prepared attempts if their remaining
+					# budget still fits within the RQ job's drain window.
+					overtime = time.monotonic() - stop
+					if overtime >= 0 and (run.state != "ready" or overtime > run.spent + 5):
+						continue
+					if not _launch(redis, pool, group):
+						break
+					running = True
 				if not running or time.monotonic() > stop + 620:
 					break
 				time.sleep(1)
