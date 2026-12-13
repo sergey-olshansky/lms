@@ -8,6 +8,7 @@ from urllib.parse import unquote
 import frappe
 from frappe.utils import strip_html
 
+from lms.lms import homework_keys
 from lms.lms.quiz_history import history
 from lms.lms.quiz_submission_attachments import _bound_rows, _public_rows
 
@@ -128,6 +129,7 @@ def _folder_files(hw):
 
 def snapshot(hw, files):
 	keys = [hw.student, hw.cancelled, hw.details, hw.title]
+	keys.extend((r.name, r.digest) for r in homework_keys.assigned(hw.name))
 	keys.extend(_folder_files(hw))
 	for r in [*files, *hw.materials]:
 		keys.append((r.name, r.file, frappe.db.get_value("File", r.file, "content_hash")))
@@ -251,26 +253,35 @@ def payload(run):
 	rows = remaining_files(hw, files, by_quiz, result)
 	text, images = materials(hw) if rows else ("", [])
 	sources = len(images)
-	answers = []
-	for row in rows:
-		pages, words = grading._pages([row], FILES)
-		answers.append(
+	guides, answers = [], []
+	length = len(text)
+
+	def append(target, pages, words, **metadata):
+		nonlocal length
+		length += sum(map(len, words))
+		if len(images) + len(pages) > 40 or length > 100000:
+			raise ValueError("Homework too large")
+		target.append(
 			dict(
-				id=row.name,
+				**metadata,
 				images=list(range(len(images) + 1, len(images) + 1 + len(pages))),
 				text="\n".join(words),
 			)
 		)
 		images.extend(pages)
-		if len(images) > 40 or sum(len(a["text"]) for a in answers) + len(text) > 100000:
-			raise ValueError("Homework too large")
+
+	if rows:
+		for key in homework_keys.assigned(hw.name):
+			append(guides, *homework_keys.pages(key))
+	for row in rows:
+		append(answers, *grading._pages([row], FILES), id=row.name)
 	config = client.settings()
 	config["model"] = frappe.conf.get("lms_quiz_grader_model") or client.MODEL
 	return dict(
 		operation="homework",
 		config=config,
 		images=images,
-		body=dict(material=text, source_pages=sources, answers=answers),
+		body=dict(material=text, source_pages=sources, guides=guides, answers=answers),
 	)
 
 
@@ -356,7 +367,8 @@ def review(assignment: str):
 		tests.append(dict(quiz=r.quiz, title=r.label or r.quiz, attempts=attempt_list))
 	last = latest(assignment)
 	report = {}
-	if last and last.report and last.fingerprint == snapshot(hw, files):
+	stale = bool(last and last.report and last.fingerprint != snapshot(hw, files))
+	if last and last.report and not stale:
 		report = json.loads(last.report)
 	loose = []
 	for f in _public_rows(remaining_files(hw, files, by_quiz, results)):
@@ -375,6 +387,7 @@ def review(assignment: str):
 	return dict(
 		tests=tests,
 		loose=loose,
+		stale=stale and bool(loose),
 		has_report=bool(report or any(results.values())),
 		title=hw.title,
 		student=frappe.utils.get_fullname(hw.student),
@@ -418,7 +431,7 @@ def report_html(data):
 		if row.get("answer"):
 			parts.append(f"<p>Ответ ученика · {esc(row['answer'])}</p>")
 		if row.get("reason"):
-			parts.append(f"<p><b>Разбор ИИ</b> · {esc(row['reason'])}</p>")
+			parts.append(f'<p style="white-space:pre-line"><b>Разбор ИИ</b> · {esc(row["reason"])}</p>')
 		if row.get("reference"):
 			parts.append(f"<p>Вариант ответа ИИ · {esc(row['reference'])}</p>")
 		parts.append("<small>" + ", ".join(esc(f["file_name"]) for f in row["files"]) + "</small></section>")

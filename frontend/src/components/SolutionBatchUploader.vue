@@ -8,7 +8,7 @@
 	     atomic on the server. A failed file reports its cause and stops the
 	     queue; the files already uploaded stay. -->
 	<div data-testid="solution-batch-uploader">
-		<input ref="input" type="file" multiple class="hidden" @change="onFilesPicked" />
+		<input ref="input" type="file" :accept="accept" multiple class="hidden" @change="onFilesPicked" />
 		<slot
 			v-bind="{
 				uploading: busy,
@@ -24,9 +24,9 @@
 
 		<!-- Per-photo feedback: name, size, live progress and the failed
 		     file's cause-named verdict, in pick order. -->
-		<ul v-if="queue.length" class="mt-3 space-y-1" data-testid="solution-batch-queue">
+		<ul v-if="visibleQueue.length" class="mt-3 space-y-1" data-testid="solution-batch-queue">
 			<li
-				v-for="item in queue"
+				v-for="item in visibleQueue"
 				:key="item.id"
 				class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs"
 				:data-testid="`batch-item-${item.id}`"
@@ -79,6 +79,8 @@ const props = defineProps({
 	doctype: { type: String, default: '' },
 	docname: { type: String, default: '' },
 	isPrivate: { type: Boolean, default: true },
+	accept: String,
+	hideSuccess: Boolean,
 	// Per-file gate called BEFORE each POST (falsy = allowed, truthy
 	// message/Error = blocked). The parent feeds it the CURRENT cumulative
 	// remaining bytes, so a batch cannot outsmart the quota client-side --
@@ -90,6 +92,9 @@ const emit = defineEmits(['uploading', 'file-success', 'file-failure', 'batch-do
 const input = ref(null)
 const queue = ref([])
 const busy = ref(false)
+const visibleQueue = computed(() =>
+	props.hideSuccess ? queue.value.filter(item => item.status !== 'success') : queue.value
+)
 
 const overallProgress = computed(() => {
 	const items = queue.value

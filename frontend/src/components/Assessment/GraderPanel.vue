@@ -5,11 +5,15 @@
 			class="flex flex-wrap items-center gap-x-4 gap-y-2"
 		>
 			<p
-				v-if="completed && !running && !sending"
+				v-if="(stale || completed) && !running && !sending"
 				role="status"
 				class="w-full font-medium leading-5 text-ink-gray-8"
 			>
-				{{ verdict }}
+				{{
+					stale
+						? 'Материалы или ответы изменились. Проверьте работу заново.'
+						: verdict
+				}}
 			</p>
 			<button
 				v-if="available && !running"
@@ -108,6 +112,7 @@ const props = defineProps({
 	assignment: String,
 	submission: String,
 	disabled: Boolean,
+	stale: Boolean,
 	results: Array,
 })
 const emit = defineEmits(['updated', 'report'])
@@ -136,8 +141,9 @@ const outcomes = computed(() =>
 )
 const completed = computed(
 	() =>
-		data.value?.last_state === 'done' ||
-		(!data.value?.last_state && outcomes.value.length > 0),
+		!props.stale &&
+		(data.value?.last_state === 'done' ||
+			(!data.value?.last_state && outcomes.value.length > 0)),
 )
 const verdict = computed(() => {
 	const rows = outcomes.value.filter((row) => !row.overridden)

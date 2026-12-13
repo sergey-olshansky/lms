@@ -184,7 +184,10 @@
 					{{ detail.data.cancellation_reason }}
 				</div>
 
-				<GraderPanel v-if="reviewAssignment" ref="grader" :key="'grader-' + reviewAssignment"
+				<HomeworkKeys v-if="reviewAssignment" :key="reviewAssignment"
+					doctype="LMS Homework Assignment" :docname="reviewAssignment"
+					@busy="keysBusy = $event" @changed="loadReview" />
+				<GraderPanel :disabled="keysBusy" :stale="review?.stale" v-if="reviewAssignment" ref="grader" :key="'grader-' + reviewAssignment"
 					:assignment="reviewAssignment" :results="reviewRows" @updated="refreshGrading(false)">
 					<Button v-if="review?.has_report" variant="outline" size="sm" @click="downloadReview">
 						<template #prefix><span class="lucide-download size-4" /></template>
@@ -654,6 +657,7 @@ import {
 } from 'frappe-ui'
 import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import { reviewsByFile, solutionFiles as collectFiles } from '@/utils/solutionReview'
+import HomeworkKeys from '@/components/HomeworkKeys.vue'
 import GraderPanel from '@/components/Assessment/GraderPanel.vue'
 import HomeworkQuizReviews from '@/components/HomeworkQuizReviews.vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -679,6 +683,7 @@ const user = inject('$user')
 
 const quizAttempts = ref()
 const grader = ref()
+const keysBusy = ref(false)
 const review = ref()
 const reviewFailed = ref(false)
 const looseFiles = computed(() => collectFiles(review.value?.loose || []))

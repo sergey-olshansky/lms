@@ -169,3 +169,21 @@ it('counts answers once across all sheets and skips teacher overrides', async ()
 	)
 	wrapper.unmount()
 })
+
+it('requires a new review after the marking guide changes', async () => {
+	vi.mocked(call).mockResolvedValue({
+		enabled: true,
+		shared_count: 1,
+		choices: [],
+		items: [],
+		last_state: 'done',
+	})
+	const wrapper = mount(GraderPanel, {
+		props: { assignment: 'work', stale: true, results: [{ ai_decision: 'accepted' }] },
+	})
+	await flushPromises()
+	expect(wrapper.text()).toContain('Проверьте работу заново')
+	expect(wrapper.text()).not.toContain('завершена')
+	expect(wrapper.text()).toContain('Проверить всё с ИИ')
+	wrapper.unmount()
+})

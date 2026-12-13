@@ -12,7 +12,7 @@ from frappe.utils import add_to_date, now_datetime
 from frappe.utils.background_jobs import get_redis_conn
 from PIL import Image
 
-from lms.lms import homework_attachments
+from lms.lms import homework_attachments, homework_keys
 from lms.lms.quiz_ai import agent, dispatcher, grading, homework, runs
 from lms.lms.test_homework_quiz_files import HomeworkQuizFilesBase, _multipart
 
@@ -38,8 +38,11 @@ class StubGLM(BaseHTTPRequestHandler):
 						status="checked",
 						correct=False,
 						question=data["material"],
-						reason="Ответ не совпадает",
+						reason="Ответ не совпадает с " + data["guides"][0]["text"]
+						if data.get("guides")
+						else "Ответ не совпадает",
 						reference_answer="5",
+						criteria=[dict(met=False, reason="Сумма вычислена неверно")],
 					)
 					for a in data["answers"]
 				]
@@ -178,7 +181,10 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 			with patch.dict(frappe.flags, in_test=False):
 				enqueue(doc)
 
-		with patch.object(grading, "enabled", return_value=True), patch.object(grading, "enqueue", queue_attempt):
+		with (
+			patch.object(grading, "enabled", return_value=True),
+			patch.object(grading, "enqueue", queue_attempt),
+		):
 			name = self._sit_quiz_with_bundle()["submission"]
 			frappe.set_user(self.student.name)
 			job = runs.active(name)
@@ -270,6 +276,8 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 					with self.assertRaises(frappe.PermissionError):
 						method(assignment=self.assignment)
 			frappe.set_user(self.teacher.name)
+			with _multipart("key.txt", b"2+3=5"):
+				homework_keys.upload(runs.HW, self.assignment)
 			self.assertEqual(runs.start(assignment=self.assignment)["started"], 1)
 			self.assertEqual(runs.start(assignment=self.assignment)["started"], 0)
 			self.assertTrue(runs.panel(assignment=self.assignment)["items"])
@@ -290,6 +298,7 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 			self.assertEqual(report["loose"][0]["status"], "rejected")
 			self.assertEqual(report["loose"][0]["ai_decision"], "rejected")
 			self.assertIn("Сложите 2 и 3", report["loose"][0]["question"])
+			self.assertIn("2+3=5", report["loose"][0]["reason"])
 			self.assertFalse(report["tests"][0]["attempts"])
 			report["loose"][0]["reason"] = "<script>test</script>"
 			self.assertIn("&lt;script&gt;", homework.report_html(report))
@@ -368,6 +377,8 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 			frappe.set_user(self.teacher.name)
 			self.assertEqual(runs.panel(assignment=self.assignment)["choices"][0]["name"], name)
 			self.assertIn("Без оценки", homework.report_html(homework.review(self.assignment)))
+			with _multipart("key.txt", b"secret-guide"):
+				guide = homework_keys.upload(runs.HW, self.assignment)
 			args = dict(assignment=self.assignment)
 			self.assertEqual(runs.start(**args)["started"], 1)
 			self.assertEqual(runs.start(**args)["started"], 0)
@@ -390,6 +401,7 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 					group = [frappe.get_doc(runs.RUN, runs.active(name).name)]
 					data = dispatcher._payload(group, get_redis_conn(), True)
 					self.assertEqual(len(data["sheets"]), 2)
+					self.assertNotIn("secret-guide", str(data))
 					# RQ intake closes during preparation. Grading must continue
 					# immediately even without a second wake-up from the scheduler.
 					ticks = iter([0, 599])
@@ -414,6 +426,8 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 				if item["name"] in report:
 					self.assertEqual(item["ai_decision"], report[item["name"]]["ai_decision"])
 			self.assertEqual(homework.latest(self.assignment).state, "done")
+			homework_keys.remove(runs.HW, self.assignment, guide["name"])
+			self.assertEqual(homework.review(self.assignment)["tests"], review["tests"])
 			frappe.set_user(self.student.name)
 			with self.assertRaises(frappe.PermissionError):
 				runs.panel(submission=name)

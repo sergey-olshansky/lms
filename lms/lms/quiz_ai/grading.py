@@ -137,11 +137,15 @@ def _pages(rows, doctype):
 
 def file_pages(f):
 	"""Render a file after its owning submission or material was authorized."""
-	pages, texts = [], []
 	content = f.get_content()
 	if isinstance(content, str):
 		content = content.encode()
-	if content.startswith(b"%PDF"):
+	return document_pages(f.file_name, content)
+
+
+def document_pages(file_name, content):
+	pages, texts = [], []
+	if content.lstrip().startswith(b"%PDF"):
 		with pdfplumber.open(io.BytesIO(content)) as pdf:
 			if len(pdf.pages) > 20:
 				raise ValueError("Review long submissions manually")
@@ -151,7 +155,7 @@ def file_pages(f):
 						page.to_image(resolution=min(170, 150000 / max(page.width, page.height))).original
 					)
 				)
-	elif f.file_name.lower().endswith(".txt"):
+	elif file_name.lower().endswith(".txt"):
 		texts.append(content.decode("utf8"))
 	else:
 		with Image.open(io.BytesIO(content)) as im:
