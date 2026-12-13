@@ -74,8 +74,8 @@
 						class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
 						:class="statusClass[item.row.status]"
 					>
-						{{ item.source.ai_status === 'manual' ? 'Проверить вручную' :
-							item.source.ai_status === 'pending' ? 'Проверяет ИИ' : attemptRowStatusLabel(item.row.status) }}
+						{{ item.source.ai_status === 'manual' ? 'Нужна оценка учителя' :
+							item.source.ai_status === 'pending' ? 'Проверяется' : attemptRowStatusLabel(item.row.status) }}
 					</span>
 					<!-- The marks cell is the one place a review page needs its own
 					     hand: a grader edits the pending marks here (#31). Left

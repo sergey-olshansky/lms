@@ -187,6 +187,7 @@ class TestQuizGrading(HomeworkQuizFilesBase):
 		)
 		self.assertEqual([r["status"] for r in grading.status(name)["rows"]], ["manual", "manual"])
 		doc = frappe.get_doc("LMS Quiz Submission", name)
+		self.assertEqual(doc.ai_state, "pending")
 		frappe.set_user(self.teacher.name)
 		save_submission_grades(name, [{"name": r.name, "marks": 0} for r in doc.result])
 		grading._finish(name, {r.name: ("late answer", True) for r in doc.result}, final=True)

@@ -113,3 +113,59 @@ it('keeps the work busy between the last quiz and the remaining solutions', asyn
 	expect(wrapper.find('button.grade-action').exists()).toBe(false)
 	wrapper.unmount()
 })
+
+it('keeps the result visible when an uncertain task is eligible for another run', async () => {
+	const panel = {
+		enabled: true,
+		occupied: 0,
+		items: [],
+		choices: [{ name: 'A', busy: false }],
+		last_state: 'done',
+		submission_modified: 'v1',
+		report: {
+			one: { number: 1, ai_decision: 'manual' },
+			two: { number: 2, ai_decision: 'accepted' },
+		},
+	}
+	vi.mocked(call).mockResolvedValue(panel)
+	const wrapper = mount(GraderPanel, { props: { submission: 'A' } })
+	await flushPromises()
+	expect(wrapper.get('[role="status"]').text()).toContain('Верно — № 2')
+	expect(wrapper.get('[role="status"]').text()).toContain(
+		'Оцените вручную — № 1',
+	)
+	expect(wrapper.get('.grade-retry').text()).toContain('повторно')
+	vi.mocked(call).mockResolvedValueOnce({
+		...panel,
+		submission_modified: 'v2',
+		choices: [],
+		report: { ...panel.report, one: { number: 1, ai_decision: 'rejected' } },
+	})
+	window.dispatchEvent(new Event('focus'))
+	await flushPromises()
+	expect(wrapper.get('[role="status"]').text()).toContain('Неверно — № 1')
+	expect(wrapper.emitted('updated')).toHaveLength(1)
+	expect(wrapper.find('.grade-retry').exists()).toBe(false)
+	wrapper.unmount()
+})
+
+it('counts answers once across all sheets and skips teacher overrides', async () => {
+	vi.mocked(call).mockResolvedValue({
+		enabled: true,
+		items: [],
+		choices: [],
+		last_state: 'done',
+		shared_count: 2,
+	})
+	const results = [
+		{ ai_decision: 'accepted', files: [{ name: 'A' }, { name: 'B' }] },
+		{ ai_decision: 'manual' },
+		{ ai_decision: 'manual', overridden: true },
+	]
+	const wrapper = mount(GraderPanel, { props: { assignment: 'work', results } })
+	await flushPromises()
+	expect(wrapper.get('[role="status"]').text()).toBe(
+		'Проверка ИИ завершена · Верно — 1 · Оцените вручную — 1',
+	)
+	wrapper.unmount()
+})

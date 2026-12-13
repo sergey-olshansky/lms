@@ -171,6 +171,29 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 			self.assertFalse(result["ai_review"])
 			self.assertEqual(result["review_status"], "pending_review")
 
+	def test_learner_only_submits_and_reads_status(self):
+		enqueue = grading.enqueue
+
+		def queue_attempt(doc):
+			with patch.dict(frappe.flags, in_test=False):
+				enqueue(doc)
+
+		with patch.object(grading, "enabled", return_value=True), patch.object(grading, "enqueue", queue_attempt):
+			name = self._sit_quiz_with_bundle()["submission"]
+			frappe.set_user(self.student.name)
+			job = runs.active(name)
+			self.assertEqual(job.state, "queued")
+			for params in ({"submission": name}, {"assignment": self.assignment}):
+				for method in (runs.start, runs.panel):
+					with self.assertRaises(frappe.PermissionError):
+						method(**params)
+			status = grading.status(name)
+			self.assertNotIn("report", status)
+			self.assertIn("pending", [row["status"] for row in status["rows"]])
+			self.assertEqual(runs.active(name).name, job.name)
+			frappe.set_user(self.teacher.name)
+			self.assertTrue(runs.panel(submission=name)["choices"][0]["busy"])
+
 	def test_submit_and_late_teacher_grade(self):
 		from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import save_submission_grades
 
@@ -243,7 +266,7 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 		with patch.object(grading, "enabled", return_value=True):
 			for user in [self.student.name, self.outsider.name]:
 				frappe.set_user(user)
-				for method in (homework.review, homework.download, runs.start):
+				for method in (homework.review, homework.download, runs.start, runs.panel):
 					with self.assertRaises(frappe.PermissionError):
 						method(assignment=self.assignment)
 			frappe.set_user(self.teacher.name)

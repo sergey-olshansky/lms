@@ -20,7 +20,7 @@
 				<div v-for="(row, i) in state.rows" :key="i" class="flex items-center gap-2 rounded-4 bg-surface-gray-1 px-2 py-1.5 text-sm">
 					<b>№ {{ row.number }}</b>
 					<template v-if="row.status === 'pending'">
-						<span class="lucide-loader-circle size-4 animate-spin" aria-hidden="true" /> Проверяет ИИ
+						<span class="lucide-loader-circle size-4 animate-spin" aria-hidden="true" /> Проверяется
 					</template>
 					<span v-else-if="row.status === 'manual'" class="text-ink-orange-6">Нужен учитель</span>
 					<template v-else>

@@ -4,10 +4,18 @@
 			v-if="data?.enabled"
 			class="flex flex-wrap items-center gap-x-4 gap-y-2"
 		>
+			<p
+				v-if="completed && !running && !sending"
+				role="status"
+				class="w-full font-medium leading-5 text-ink-gray-8"
+			>
+				{{ verdict }}
+			</p>
 			<button
 				v-if="available && !running"
 				type="button"
-				class="grade-action inline-flex min-h-8 items-center gap-2 rounded-5 px-3 py-2 font-medium disabled:opacity-50"
+				:class="completed ? 'grade-retry' : 'grade-action'"
+				class="inline-flex min-h-8 items-center gap-2 rounded-5 px-3 py-2 font-medium disabled:opacity-50"
 				:disabled="sending || disabled"
 				@click="start"
 			>
@@ -15,9 +23,11 @@
 				{{
 					sending
 						? 'Добавляем в очередь…'
-						: assignment
-							? 'Проверить всё с ИИ'
-							: 'Проверить этот тест с ИИ'
+						: completed
+							? 'Проверить повторно с ИИ'
+							: assignment
+								? 'Проверить всё с ИИ'
+								: 'Проверить этот тест с ИИ'
 				}}
 			</button>
 			<span
@@ -30,12 +40,6 @@
 					aria-hidden="true"
 				/>
 				{{ progress }}
-			</span>
-			<span
-				v-if="!available && !running && data.last_state === 'done'"
-				class="font-medium text-ink-gray-7"
-			>
-				Проверка ИИ завершена
 			</span>
 			<slot v-if="!running" />
 			<button
@@ -59,10 +63,10 @@
 		<p v-if="error" role="alert" class="text-ink-orange-6">
 			{{ error }} <button class="underline" @click="load">Обновить</button>
 		</p>
-		<p v-if="data?.last_state === 'timeout'" role="status">
+		<p v-if="!running && data?.last_state === 'timeout'" role="status">
 			Время истекло. Проверьте оставшиеся задания вручную.
 		</p>
-		<p v-if="data?.last_state === 'failed'" role="status">
+		<p v-if="!running && data?.last_state === 'failed'" role="status">
 			ИИ не смог завершить проверку. Проверьте файлы и повторите запуск.
 		</p>
 		<div
@@ -104,6 +108,7 @@ const props = defineProps({
 	assignment: String,
 	submission: String,
 	disabled: Boolean,
+	results: Array,
 })
 const emit = defineEmits(['updated', 'report'])
 const stages = {
@@ -124,6 +129,38 @@ const available = computed(
 		data.value?.choices?.some((a) => !a.busy) ||
 		(props.assignment && data.value?.shared_count),
 )
+const outcomes = computed(() =>
+	(props.results || Object.values(data.value?.report || {})).filter(
+		(row) => row.ai_decision,
+	),
+)
+const completed = computed(
+	() =>
+		data.value?.last_state === 'done' ||
+		(!data.value?.last_state && outcomes.value.length > 0),
+)
+const verdict = computed(() => {
+	const rows = outcomes.value.filter((row) => !row.overridden)
+	const summary = ['Проверка ИИ завершена']
+	for (const [key, label] of [
+		['accepted', 'Верно'],
+		['rejected', 'Неверно'],
+		['manual', 'Оцените вручную'],
+	]) {
+		const group = rows.filter((row) => row.ai_decision === key)
+		if (!group.length) continue
+		const detail =
+			props.submission && group.length <= 5 && group.every((row) => row.number)
+				? '№ ' +
+					group
+						.map((row) => row.number)
+						.sort((a, b) => a - b)
+						.join(', ')
+				: group.length
+		summary.push(label + ' — ' + detail)
+	}
+	return summary.join(' · ')
+})
 const tests = computed(
 	() => data.value?.choices?.filter((a) => a.busy).length || 0,
 )
@@ -173,14 +210,17 @@ async function load() {
 		if (disposed || request !== revision || !next) return
 		error.value = ''
 		const previous = running.value
+		const changed =
+			data.value && next.submission_modified !== data.value.submission_modified
 		data.value = next
 		if (!next.enabled) return
 		if (props.submission) emit('report', next.report || {})
-		if (running.value < previous) emit('updated')
+		if (running.value < previous || changed) emit('updated')
 		if (expanded.value || running.value) timer = setTimeout(load, 4000)
 	} catch {
-		if (!disposed && request === revision)
-			error.value = 'Не удалось получить очередь проверок.'
+		if (disposed || request !== revision) return
+		error.value = 'Не удалось обновить результат проверки.'
+		if (running.value || sending.value) timer = setTimeout(load, 4000)
 	}
 }
 function toggle() {
@@ -190,10 +230,12 @@ function toggle() {
 async function start() {
 	sending.value = true
 	try {
-		await call('lms.lms.quiz_ai.runs.start', context())
+		const result = await call('lms.lms.quiz_ai.runs.start', context())
 		if (disposed) return
-		emit('updated')
+		if (props.assignment) emit('updated')
 		await load()
+		if (result?.started === 0 && !running.value && !error.value)
+			error.value = 'Нет новых ответов для проверки.'
 	} catch {
 		error.value = 'Не удалось запустить проверку.'
 	} finally {
@@ -201,14 +243,32 @@ async function start() {
 	}
 }
 defineExpose({ load })
-onMounted(load)
+function refreshVisible() {
+	if (!document.hidden && !sending.value && !props.disabled) load()
+}
+onMounted(() => {
+	load()
+	if (props.submission) {
+		window.addEventListener('focus', refreshVisible)
+		document.addEventListener('visibilitychange', refreshVisible)
+	}
+})
 onUnmounted(() => {
+	window.removeEventListener('focus', refreshVisible)
+	document.removeEventListener('visibilitychange', refreshVisible)
 	disposed = true
 	clearTimeout(timer)
 })
 </script>
 
 <style scoped>
+.grade-retry {
+	color: var(--ink-teal-7);
+	background: var(--surface-teal-2);
+}
+.grade-retry:hover {
+	background: var(--surface-teal-3);
+}
 .grade-action {
 	background: var(--surface-teal-8);
 	color: var(--ink-base);

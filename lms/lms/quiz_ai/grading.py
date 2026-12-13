@@ -340,7 +340,11 @@ def status(submission: str):
 
 	doc = _submission_for_viewer(submission)
 	if any(r.ai_status == "pending" for r in doc.result) and (not enabled() or _remaining(doc) <= 0):
-		doc = _finish(doc.name, {}, final=True)
+		# Status reads never drive grading. The dispatcher and scheduler persist expiry.
+		for row in doc.result:
+			if row.ai_status == "pending":
+				row.ai_status = "manual"
+		doc.ai_state = "manual"
 	return snapshot(doc)
 
 

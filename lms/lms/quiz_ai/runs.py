@@ -211,6 +211,7 @@ def panel(submission: str | None = None, assignment: str | None = None, show_que
 	choices = []
 	report = {}
 	last_state = None
+	submission_modified = None
 	if assignment:
 		from . import homework
 
@@ -221,6 +222,7 @@ def panel(submission: str | None = None, assignment: str | None = None, show_que
 		doc = frappe.get_doc(SUB, submission)
 		if not _teacher(doc):
 			frappe.throw("Нет права проверять попытку", frappe.PermissionError)
+		submission_modified = doc.modified
 		if (
 			doc.review_status == "pending_review"
 			and _targets(doc)
@@ -321,6 +323,7 @@ def panel(submission: str | None = None, assignment: str | None = None, show_que
 		shared_count=shared_count,
 		enabled=True,
 		last_state=last_state,
+		submission_modified=submission_modified,
 		occupied=len(slots),
 		items=items,
 		report=report,

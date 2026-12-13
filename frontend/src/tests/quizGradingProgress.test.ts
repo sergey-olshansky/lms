@@ -46,6 +46,8 @@ it('preserves automatic credit and shows only one pending spinner in the list', 
 	await flushPromises()
 	expect(wrapper.text()).toContain('1 из 2 баллов')
 	expect(wrapper.findAll('.grid .animate-spin')).toHaveLength(1)
+	expect(wrapper.text()).not.toContain('ИИ')
+	expect(wrapper.find('button').exists()).toBe(false)
 	expect(wrapper.get('progress').attributes('value')).toBe('1')
 	await vi.advanceTimersByTimeAsync(3000)
 	expect(wrapper.text()).toContain('Учитель должен проверить задания 29')

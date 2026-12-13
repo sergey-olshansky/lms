@@ -126,7 +126,7 @@
 						"
 					>
 						{{ __('Attempt {0}').format(String(a.attempt_number)) }} ·
-						{{ a.pending ? __('Awaiting grading') : a.percentage + '%' }}
+						{{ a.ai_pending ? 'Проверяется' : a.ai_manual ? 'Нужна оценка учителя' : a.pending ? __('Awaiting grading') : a.percentage + '%' }}
 						<span
 							v-if="a.best"
 							class="block text-xs font-medium text-ink-green-5"
@@ -144,8 +144,8 @@
 					     what the open part is graded against. One bundle for the
 					     whole submission; the ZIP rides the reviewer-only
 					     archive endpoint. -->
-					<GraderPanel v-if="!isOwnSubmission && (hasAI || hasOpenQuestions || reviewStatus === 'pending_review')" :key="props.submission"
-						:submission="props.submission" :disabled="!!dirtyRows.size || finishing" @report="reports = $event" @updated="refreshGrading" />
+					<GraderPanel v-if="isReviewer && (hasAI || hasOpenQuestions || reviewStatus === 'pending_review')" :key="props.submission"
+						:submission="props.submission" :results="Object.values(reviews)" :disabled="!!dirtyRows.size || finishing" @report="reports = $event" @updated="refreshGrading" />
 					<QuizGradingProgress v-if="hasAI && isOwnSubmission" :submission="props.submission" :refresh="gradingVersion" @update="onGrading" />
 					<QuizFileAttachments
 						:submission="props.submission"
@@ -156,7 +156,7 @@
 						class="mb-4"
 					/>
 					<AnswerFragment
-						v-if="fragmentRows.length && !isOwnSubmission"
+						v-if="fragmentRows.length && isReviewer"
 						:key="props.submission"
 						:submission="props.submission"
 						:files="files"
@@ -180,7 +180,7 @@
 						}}
 					</p>
 
-					<p v-if="canGrade && hasOpenQuestions && reviewStatus !== 'final'" role="status" class="mb-4 text-sm font-medium text-ink-gray-8">
+					<p v-if="canGrade && !hasAI && hasOpenQuestions && reviewStatus !== 'final'" role="status" class="mb-4 text-sm font-medium text-ink-gray-8">
 						{{ __('Written-solution tasks graded: {0} of {1}.').format(
 							openRows.filter(r => r.graded).length, openRows.length
 						) }}
@@ -288,7 +288,7 @@
 									"
 									aria-hidden="true"
 								/>
-								{{ hasAI && !submissionDetails.doc.reviewed_on ? (reviewStatus === 'final' ? 'Проверено' : 'Проверка не завершена') : reviewStatusLabel(reviewStatus) }}
+								{{ resultLabel }}
 							</span>
 							<div
 								v-if="reviewStatus === 'final' && submissionDetails.doc.reviewed_on"
@@ -550,12 +550,11 @@ const { brand } = sessionStore()
 const router = useRouter()
 const user = inject('$user')
 
+const staff = computed(() =>
+	user.data?.is_instructor || user.data?.is_moderator || user.data?.is_system_manager
+)
 onMounted(() => {
-	if (
-		!user.data?.is_instructor &&
-		!user.data?.is_moderator &&
-		!user.data?.is_system_manager
-	)
+	if (!staff.value)
 		router.push({ name: 'Courses' })
 })
 
@@ -731,6 +730,7 @@ const isOwnSubmission = computed(
 	() =>
 		!!user.data?.name && submissionDetails.doc?.member === user.data.name
 )
+const isReviewer = computed(() => !!staff.value && !!submissionDetails.doc?.member && !isOwnSubmission.value)
 const attemptHistory = createResource({
 	url: 'lms.lms.quiz_history.review_attempts',
 	makeParams: () => ({ submission: props.submission }),
@@ -745,7 +745,7 @@ const files = ref([])
 const reports = ref({})
 const reviews = computed(() => {
 	const map = Object.create(null)
-	if (isOwnSubmission.value) return map
+	if (!isReviewer.value) return map
 	for (const r of resultRows.value) {
 		const entry = reports.value[r.name]
 		if (entry) map[r.name] = { ...entry, name: r.name, number: r.source_number || r.quiz_position || entry.number, question_html: r.question,
@@ -761,7 +761,7 @@ const fileReviews = computed(() => {
 const reviewStatus = computed(() => submissionReviewStatus(submissionDetails.doc))
 
 const finishing = ref(false)
-const canGrade = computed(() => !!submissionDetails.doc && !isOwnSubmission.value && !submissionDetails.doc.reviewed_on && (reviewStatus.value !== 'final' || hasAI.value))
+const canGrade = computed(() => isReviewer.value && !submissionDetails.doc.reviewed_on && (reviewStatus.value !== 'final' || hasAI.value))
 const resultRows = computed(() => submissionDetails.doc?.result || [])
 function refreshGrading() {
 	if (dirtyRows.value.size || finishing.value) return
@@ -774,6 +774,12 @@ const fragmentRows = computed(() =>
 	resultRows.value.filter((row) => row.question_type === 'Open Ended' || row.ai_status)
 )
 const hasAI = computed(() => resultRows.value.some(r => r.ai_status))
+const resultLabel = computed(() => {
+	if (!hasAI.value || submissionDetails.doc.reviewed_on) return reviewStatusLabel(reviewStatus.value)
+	if (reviewStatus.value === 'final') return 'Проверено'
+	if (resultRows.value.some(r => r.ai_status === 'pending')) return 'Тест проверяется'
+	return openUngradedCount.value ? 'Нужна оценка учителя' : 'Осталось подтвердить баллы'
+})
 const onGrading = snapshot => {
 	if (dirtyRows.value.size || finishing.value || snapshot.submission !== props.submission) return
 	const key = values => values.sort().join(',')

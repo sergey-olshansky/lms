@@ -164,7 +164,7 @@
 				<span class="text-ink-gray-8">
 					{{ __('Quiz files') }} · {{ bundle.quiz_title }} · Попытка {{ bundle.attempt_number }}
 					<b v-if="bundle.ai_manual" class="ml-1 text-ink-orange-7">Сдано · ожидает проверки</b>
-					<span v-else-if="bundle.ai_pending" class="block">Проверяет ИИ</span>
+					<span v-else-if="bundle.ai_pending" class="block">Проверяется</span>
 				</span>
 			</summary>
 			<HomeworkPhotos :scope="'quiz-' + bundle.submission" :rows="bundle.rows.map(row => ({...row, file_url: bundleUrl(row.name)}))" />

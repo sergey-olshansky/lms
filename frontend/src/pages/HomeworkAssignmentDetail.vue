@@ -185,7 +185,7 @@
 				</div>
 
 				<GraderPanel v-if="reviewAssignment" ref="grader" :key="'grader-' + reviewAssignment"
-					:assignment="reviewAssignment" @updated="refreshGrading(false)">
+					:assignment="reviewAssignment" :results="reviewRows" @updated="refreshGrading(false)">
 					<Button v-if="review?.has_report" variant="outline" size="sm" @click="downloadReview">
 						<template #prefix><span class="lucide-download size-4" /></template>
 						Скачать проверку
@@ -682,7 +682,7 @@ const grader = ref()
 const review = ref()
 const reviewFailed = ref(false)
 const looseFiles = computed(() => collectFiles(review.value?.loose || []))
-const reviewAssignment = computed(() => detail.data?.viewer_can_teach && !detail.data.cancelled ? detail.data.name : null)
+const reviewAssignment = computed(() => detail.data?.viewer_can_teach && !detail.data.viewer_is_student && !detail.data.cancelled ? detail.data.name : null)
 const attemptReviews = computed(() => {
 	const map = {}
 	for (const test of review.value?.tests || []) {
@@ -698,10 +698,14 @@ const attemptReviews = computed(() => {
 	}
 	return map
 })
+const reviewRows = computed(() => [
+	...(review.value?.loose || []),
+	...Object.values(attemptReviews.value).flatMap(a => a.items),
+])
 const fileReviews = computed(() => {
 	const attempts = Object.values(attemptReviews.value)
 	return reviewsByFile(
-		[...(review.value?.loose || []), ...attempts.flatMap(a => a.items)],
+		reviewRows.value,
 		attempts.filter(a => a.items.some(row => row.ai_decision)).flatMap(a => a.files)
 	)
 })
