@@ -8,6 +8,7 @@
  "engine": "InnoDB",
  "field_order": [
   "title",
+  "laboratory_origin",
   "authors",
   "max_attempts",
   "show_answers",
@@ -36,6 +37,14 @@
   "course"
  ],
  "fields": [
+  {
+   "fieldname": "laboratory_origin",
+   "fieldtype": "Data",
+   "label": "Laboratory origin",
+   "hidden": 1,
+   "no_copy": 1,
+   "read_only": 1
+  },
   {
    "fieldname": "title",
    "fieldtype": "Data",

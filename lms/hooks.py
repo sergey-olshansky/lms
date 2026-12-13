@@ -196,6 +196,7 @@ doc_events = {
 	# is checked for `write` on the destination only, and reaches the child gate never.
 	"LMS Quiz": {
 		"validate": CHILD_ROW_MOVE_GATE,
+		"before_save": "lms.lms.laboratory.protection.guard_quiz",
 		"on_update": "lms.lms.quiz_catalog.organize",
 		"on_trash": "lms.lms.quiz_catalog.remove_placements",
 	},
@@ -222,8 +223,14 @@ doc_events = {
 		"on_change": "lms.lms.homework_service.on_course_folder_changed",
 		"after_delete": "lms.lms.homework_service.on_course_folder_deleted",
 	},
-	"LMS Question": {"validate": CHILD_ROW_MOVE_GATE},
-	"LMS Quiz Question": {"validate": CHILD_ROW_MOVE_GATE},
+	"LMS Question": {
+		"validate": CHILD_ROW_MOVE_GATE,
+		"before_save": "lms.lms.laboratory.protection.guard_question",
+	},
+	"LMS Quiz Question": {
+		"validate": CHILD_ROW_MOVE_GATE,
+		"before_save": "lms.lms.laboratory.protection.guard_question",
+	},
 	"LMS Test Case": {"validate": CHILD_ROW_MOVE_GATE},
 	"LMS Content Author": {"validate": CHILD_ROW_MOVE_GATE},
 	# LMS Program carries `authors` too -- composed into its own has_permission hook
