@@ -17,11 +17,7 @@
 			class="space-y-3 rounded-6 border border-outline-gray-2 p-3"
 		>
 			<p>
-				{{
-					__(
-						'Images will be added to the end of the lesson. Adjacent images appear as a gallery.'
-					)
-				}}
+				{{ __('Images will be added to the end of the lesson.') }}
 			</p>
 			<div
 				v-for="(item, i) in items"
@@ -123,13 +119,13 @@ async function send() {
 		}
 		emit(
 			'insert',
-			items.value.map((item) => item.uploaded!)
+			items.value.map((item) => item.uploaded!),
 		)
 		while (items.value.length) remove(0)
 	} catch {
 		if (!controller.signal.aborted)
 			toast.error(
-				__('Could not upload images. Retry or remove the failed file.')
+				__('Could not upload images. Retry or remove the failed file.'),
 			)
 	} finally {
 		busy.value = false

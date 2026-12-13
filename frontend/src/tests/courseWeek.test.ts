@@ -35,15 +35,26 @@ describe('Lesson images', () => {
 		expect(view[3]).toBe(blocks[4])
 		expect(JSON.stringify(blocks)).toBe(original)
 	})
-	it('supports keyboard navigation with wraparound', async () => {
+	it('shows every image inline and opens the selected one directly', async () => {
 		const gallery = mount(LessonGallery, {
 			props: { images: ['/one', '/two'] },
 			global,
 		})
-		await gallery.trigger('keydown', { key: 'ArrowLeft' })
-		expect(gallery.find('img').attributes('src')).toBe('/two')
-		await gallery.trigger('keydown', { key: 'ArrowRight' })
-		expect(gallery.find('img').attributes('src')).toBe('/one')
+		const inline = () =>
+			gallery.findAll('button img').map((img) => img.attributes('src'))
+		expect(inline()).toEqual(['/one', '/two'])
+		const dialog = gallery.get('dialog')
+		Object.defineProperty(dialog.element, 'showModal', { value: vi.fn() })
+		await gallery.get('[aria-label="Enlarge image 2"]').trigger('click')
+		expect(dialog.element.showModal).toHaveBeenCalledOnce()
+		expect(dialog.get('img').attributes('src')).toBe('/two')
+		await dialog.trigger('keydown', { key: 'ArrowRight' })
+		expect(dialog.get('img').attributes('src')).toBe('/one')
+		await dialog.trigger('keydown', { key: 'ArrowLeft' })
+		expect(dialog.get('img').attributes('src')).toBe('/two')
+		await dialog.trigger('close')
+		expect(inline()).toEqual(['/one', '/two'])
+		expect(dialog.find('img').exists()).toBe(false)
 	})
 	it('retains the chosen order and retries only failed private files', async () => {
 		vi.spyOn(URL, 'createObjectURL')

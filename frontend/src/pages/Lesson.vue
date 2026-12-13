@@ -61,7 +61,7 @@
 			</Button>
 		</div>
 
-		<div class="grid sm:h-[94vh]" :class="hidePlan ? 'grid-cols-1' : 'md:grid-cols-[70%,30%]'">
+		<div class="grid md:grid-cols-[70%,30%] sm:h-[94vh]">
 			<div v-if="lesson.data.no_preview" class="sm:border-e">
 				<div class="shadow rounded-5 w-3/4 mt-10 mx-auto text-center p-4">
 					<div class="flex items-center justify-center mt-4 gap-x-2">
@@ -152,9 +152,6 @@
 								v-if="!zenModeEnabled && !isMobile"
 								class="flex items-center gap-x-2 mt-2 md:mt-0"
 							>
-								<Button :label="hidePlan ? __('Show course outline') : __('Hide course outline')" @click="hidePlan = !hidePlan">
-									<template #icon><span class="lucide-panel-right size-4"/></template>
-								</Button>
 								<Tooltip v-if="canGoZen()" :text="__('Zen Mode')">
 									<Button @click="goFullScreen()" :label="__('Zen Mode')">
 										<template #icon>
@@ -263,9 +260,6 @@
 							@mouseup="toggleInlineMenu"
 							class="ProseMirror prose prose-table:table-fixed prose-td:p-2 prose-th:p-2 prose-td:border prose-th:border prose-td:border-outline-gray-2 prose-th:border-outline-gray-2 prose-td:relative prose-th:relative prose-th:bg-surface-gray-2 prose-sm max-w-none !whitespace-normal mt-8"
 						>
-							<nav v-if="materials.length > 1" class="not-prose mb-4 flex flex-wrap gap-2" :aria-label="__('Lesson materials')">
-								<Button v-for="item in materials" :key="item.index" @click="goToMaterial(item.index)">{{item.label}}</Button>
-							</nav>
 							<div id="editor" class="lesson-reading"></div>
 						</div>
 						<div
@@ -314,7 +308,7 @@
 					</div>
 				</div>
 			</div>
-			<aside v-if="!isMobile" v-show="!hidePlan" class="sticky top-10 h-[94vh]">
+			<aside v-if="!isMobile" class="sticky top-10 h-[94vh]">
 				<StudentLessonSidebar
 					:courseName="courseName"
 					:courseTitle="lesson.data.course_title"
@@ -506,7 +500,6 @@ const editor = ref<EditorJS | null>(null)
 const instructorEditor = ref<EditorJS | null>(null)
 const lessonProgress = ref(0)
 const lessonContainer = ref<HTMLElement | null>(null)
-const hidePlan = ref(false)
 const zenModeEnabled = ref(false)
 const hasQuiz = ref(false)
 const discussionsContainer = ref<HTMLElement | null>(null)
@@ -593,10 +586,6 @@ const lesson = createResource({
 // The stored body would not parse, so there is nothing to render and nothing
 // the student can do about it. Say so rather than show a lesson with no body.
 const contentUnreadable = ref(false)
-const materials = ref<{ index: number; label: string }[]>([])
-function goToMaterial(index: number) {
-	editor.value?.blocks?.getBlockByIndex(index)?.holder.scrollIntoView({ block: 'start' })
-}
 
 // A single stored block is EditorJS's empty default, so notes only count from
 // two up. Unreadable notes render nothing at all.
@@ -627,7 +616,6 @@ const setupLesson = (data: LessonPayload): void => {
 	}
 	lessonProgress.value = data.membership?.progress ?? 0
 	contentUnreadable.value = false
-	materials.value = []
 	if (data.content) {
 		editor.value = renderEditor('editor', data.content)
 		contentUnreadable.value = !editor.value
@@ -675,21 +663,6 @@ const renderEditor = (holder: string, content: string): EditorJS | null => {
 	if (!data) return null
 	if (holder === 'editor' && Array.isArray(data.blocks)) {
 		data.blocks = groupLessonImages(data.blocks)
-		const labels = data.blocks.map((block) => {
-			if (block?.type === 'quiz') return __('Quiz')
-			if (block?.type === 'videoArchive') return __('Video')
-			if (block?.type !== 'upload') return ''
-			if (block.data?.file_type === 'PDF') return 'PDF'
-			return Array.isArray(block.data?.readerImages) ? __('Images') : ''
-		})
-		const seen = new Map<string, number>()
-		materials.value = labels.flatMap((label, index) => {
-			if (!label) return []
-			const n = (seen.get(label) || 0) + 1
-			seen.set(label, n)
-			const unique = labels.indexOf(label) === labels.lastIndexOf(label)
-			return [{ index, label: unique ? label : label + ' ' + n }]
-		})
 	}
 	// A fresh child per editor, so a late destroy() of the previous one cannot
 	// empty it. Attached after render: the holder is under v-if="lesson.data".
