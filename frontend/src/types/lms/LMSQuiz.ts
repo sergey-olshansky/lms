@@ -23,6 +23,7 @@ export interface LMSQuiz {
 	course?: string
 	/**	Show Answers : Check	*/
 	show_answers?: 0 | 1
+	allow_self_check?: 0 | 1
 	/**	Show Submission History : Check	*/
 	show_submission_history?: 0 | 1
 	/**	Passing Percentage : Int	*/

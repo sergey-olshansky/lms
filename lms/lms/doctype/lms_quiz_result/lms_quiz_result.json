@@ -17,7 +17,10 @@
   "is_correct",
   "teacher_override",
   "ai_status",
-  "source_number"
+  "source_number",
+  "quiz_position",
+  "teacher_note",
+  "solution_fragment"
  ],
  "fields": [
   {
@@ -101,12 +104,30 @@
    "label": "Source Number",
    "fieldtype": "Int",
    "read_only": 1
+  },
+  {
+   "fieldname": "quiz_position",
+   "label": "Position in Test",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "teacher_note",
+   "fieldtype": "Small Text",
+   "label": "Teacher feedback",
+   "read_only": 1
+  },
+  {
+   "fieldname": "solution_fragment",
+   "fieldtype": "Small Text",
+   "label": "Solution fragment",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-13 12:00:00.000000",
+ "modified": "2026-12-13 12:01:00.000000",
  "modified_by": "Administrator",
  "module": "LMS",
  "name": "LMS Quiz Result",

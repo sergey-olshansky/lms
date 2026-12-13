@@ -47,11 +47,8 @@
 				{{ (row as { score_out_of: number }).score_out_of }}
 			</span>
 			<span v-else-if="column.key === 'percentage'">{{ value }}%</span>
-			<!-- Card #47: the two-part attempt's review state. Empty for
-			     attempts that never awaited a teacher (plain auto-checked
-			     quizzes keep their row exactly as before). -->
 			<span
-				v-else-if="column.key === 'review_status' && (value === 'pending_review' || row.reviewed_on || row.ai_state)"
+				v-else-if="column.key === 'review_status' && (value === 'pending_review' || row.reviewed_on || row.reviewed_by || row.ai_state)"
 				class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
 				:class="
 					value === 'final'
@@ -66,7 +63,7 @@
 				/>
 				{{
 					row.ai_state === 'manual' ? 'Сдано · проверить вручную' : row.ai_state === 'pending' ? 'Проверяет ИИ' : value === 'final'
-						? (row.reviewed_on ? __('Checked by teacher') : 'Проверено')
+						? (row.reviewed_on || row.reviewed_by ? __('Checked by teacher') : 'Проверено автоматически')
 						: __('Awaiting teacher review')
 				}}
 			</span>
@@ -76,7 +73,7 @@
 			>
 				{{ value }}
 			</div>
-			<span v-else-if="column.key === 'review_status'">—</span>
+			<span v-else-if="column.key === 'review_status'" class="text-ink-blue-6">Проверено автоматически</span>
 			<div v-else>{{ value }}</div>
 		</template>
 
@@ -164,6 +161,7 @@ const submissions = createListResource<LMSQuizSubmission>({
 		'percentage',
 		'review_status',
 		'reviewed_on',
+		'reviewed_by',
 		'ai_state',
 		'course',
 		'creation',

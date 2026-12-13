@@ -2028,6 +2028,9 @@ def get_ordered_lesson_rows(course: str) -> list:
 	).run(as_dict=True)
 
 	root_names = [c.chapter_name for c in root_chapters]
+	# A directly linked quiz can be graded before the outline has any roots.
+	if not root_names:
+		return []
 	root_idx = {c.chapter_name: c.chapter_idx for c in root_chapters}
 	section_rows = get_outline_sections(root_names)
 
@@ -2718,6 +2721,13 @@ def get_quiz_with_questions(quiz: str) -> dict:
 		from lms.lms.quiz_history import draft_version
 
 		quiz_doc["homework_draft_version"] = draft_version(quiz)
+		if not privileged:
+			from lms.lms import quiz_sheet
+
+			quiz_doc["check_revision"] = quiz_sheet.version(quiz)
+			quiz_doc["checked_answers"] = {
+				name: check for name, check in quiz_sheet.current(quiz).items() if name in questions_by_name
+			}
 	return {"quiz": quiz_doc, "questions_by_name": questions_by_name}
 
 

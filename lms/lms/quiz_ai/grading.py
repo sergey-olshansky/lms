@@ -324,11 +324,11 @@ def snapshot(doc):
 		review_status=doc.review_status,
 		rows=[
 			dict(
-				number=r.source_number or r.idx,
+				number=r.source_number or r.get("quiz_position") or r.idx,
 				status=r.ai_status or "auto",
 				marks=r.marks,
 				total=r.marks_out_of,
 			)
-			for r in sorted(doc.result, key=lambda r: r.source_number or r.idx)
+			for r in sorted(doc.result, key=lambda r: r.source_number or r.get("quiz_position") or r.idx)
 		],
 	)

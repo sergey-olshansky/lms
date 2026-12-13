@@ -2,6 +2,9 @@
 	<div class="flex h-full min-w-0 flex-col overflow-y-auto">
 		<PageHeader :breadcrumbs="breadcrumbs">
 			<template #actions>
+				<router-link :to="{ name: 'StudySchedule', query: student ? { student } : {} }" aria-label="Расписание занятий" title="Расписание занятий" class="inline-flex items-center gap-1 p-2 text-sm text-ink-gray-7">
+					<span class="lucide-calendar-days size-4"/><span class="hidden md:inline">Расписание</span>
+				</router-link>
 				<Button
 					v-if="canCreateHomework"
 					variant="solid"

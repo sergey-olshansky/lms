@@ -227,6 +227,13 @@
 						@blur="createIfNamed"
 						@keydown.enter.prevent="createIfNamed"
 					/>
+					<Button
+						v-if="doc.name && !readOnlyMode"
+						variant="outline"
+						@click="router.push({ name: 'Quizzes', query: { arrange: doc.name } })"
+					>
+						Группы теста
+					</Button>
 					<FormControl
 						type="number"
 						v-model="doc.max_attempts"
@@ -262,6 +269,13 @@
 					<h2 class="text-lg font-semibold text-ink-gray-9">
 						{{ __('Settings') }}
 					</h2>
+					<BooleanSwitch
+						v-model="doc.allow_self_check"
+						size="sm"
+						label="Самопроверка"
+						description="Ученик может проверить и зафиксировать отдельный ответ до сдачи. Ключи остаются скрытыми."
+						:disabled="!!doc.enable_proctoring"
+					/>
 					<BooleanSwitch
 						v-model="doc.show_answers"
 						size="sm"

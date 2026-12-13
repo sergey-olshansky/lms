@@ -164,7 +164,12 @@ export const routes = [
 	{
 		path: '/statistics',
 		name: 'Statistics',
-		component: () => import('@/pages/Statistics.vue'),
+		component: () => import('@/pages/StudyProgress.vue'),
+	},
+	{
+		path: '/study-schedule',
+		name: 'StudySchedule',
+		component: () => import('@/pages/StudySchedule.vue'),
 	},
 	{
 		path: '/user/:username',
@@ -238,6 +243,11 @@ export const routes = [
 	{
 		path: '/quizzes',
 		name: 'Quizzes',
+		component: () => import('@/pages/QuizGroups.vue'),
+	},
+	{
+		path: '/quizzes/manage',
+		name: 'QuizManagement',
 		component: () => import('@/pages/Quizzes.vue'),
 	},
 	{

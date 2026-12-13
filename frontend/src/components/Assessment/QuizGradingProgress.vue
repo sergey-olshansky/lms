@@ -27,6 +27,7 @@
 						<span v-if="row.status === 'accepted'" class="text-ink-green-5">Зачтено</span>
 						<span v-if="row.status === 'rejected'" class="text-ink-red-5">Не зачтено</span>
 						<span v-if="row.status === 'reviewed'">Учитель</span>
+						<span v-if="row.status === 'auto'">Автоматически</span>
 						<span class="ms-auto">{{ row.marks }} / {{ row.total }}</span>
 					</template>
 				</div>

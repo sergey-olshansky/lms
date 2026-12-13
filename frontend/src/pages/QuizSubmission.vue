@@ -148,8 +148,19 @@
 					<QuizFileAttachments
 						:submission="props.submission"
 						can-archive
+						@state="files = $event.rows || []"
 						class="mb-4"
 					/>
+					<AnswerFragment
+						v-if="fragmentRows.length && !isOwnSubmission"
+						:key="props.submission"
+						:submission="props.submission"
+						:files="files"
+						:rows="fragmentRows"
+					/>
+					<p v-if="!hasOpenQuestions && !hasAI" class="mb-3 text-sm text-ink-gray-7">
+						{{ overrideCount ? 'Проверено учителем' : 'Проверено автоматически' }}
+					</p>
 					<!-- #1904-A: the bundle is one set of files for the whole test;
 					     the teacher matches it to the written-solution tasks and
 					     records each task's marks below. -->
@@ -611,6 +622,7 @@ import PageBody from '@/components/Layouts/pages/PageBody.vue'
 import HeaderButton from '@/components/HeaderButton.vue'
 import ShortcutTooltip from '@/components/ShortcutTooltip.vue'
 import QuizAttemptReport from '@/components/Assessment/QuizAttemptReport.vue'
+import AnswerFragment from '@/components/Study/AnswerFragment.vue'
 import QuizGradingProgress from '@/components/Assessment/QuizGradingProgress.vue'
 import QuizFileAttachments from '@/components/Assessment/QuizFileAttachments.vue'
 import {
@@ -819,12 +831,16 @@ const attemptHistory = createResource({
 // The review state resolves the way the server's report renderer does: the
 // stored status first, an honest derivation from the rows for attempts sat
 // before the field existed. Null when the attempt never awaited a teacher.
+const files = ref([])
 const reviewStatus = computed(() => submissionReviewStatus(submissionDetails.doc))
 
 const finishing = ref(false)
-const canGrade = computed(() => !!submissionDetails.doc && !isOwnSubmission.value && (reviewStatus.value !== 'final' || (hasAI.value && !submissionDetails.doc.reviewed_on)))
+const canGrade = computed(() => !!submissionDetails.doc && !isOwnSubmission.value && !submissionDetails.doc.reviewed_on && (reviewStatus.value !== 'final' || hasAI.value))
 const resultRows = computed(() => submissionDetails.doc?.result || [])
 const gradingVersion = ref(0)
+const fragmentRows = computed(() =>
+	resultRows.value.filter((row) => row.question_type === 'Open Ended' || row.ai_status)
+)
 const hasAI = computed(() => resultRows.value.some(r => r.ai_status))
 const onGrading = snapshot => {
 	if (dirtyRows.value.size || finishing.value || snapshot.submission !== props.submission) return
