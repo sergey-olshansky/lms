@@ -86,7 +86,9 @@
 						>
 							<span class="identity">
 								<StudentAvatar :name="u.first_name" :stars="u.stars" />
-								<span class="name">{{ u.first_name }}</span>
+								<span class="name" :title="u.first_name">{{
+									u.first_name
+								}}</span>
 							</span>
 							<span class="rating">
 								<span>{{
@@ -264,8 +266,9 @@
 				<div class="rows">
 					<div v-for="c in detail.cells" :key="c.row" class="row">
 						<div class="between">
-							<b>{{ c.n ? `№ ${c.n}` : 'Без номера' }}</b
-							><CheckLabel :method="c.method" /><span
+							<b>{{ c.n ? `№ ${c.n}` : 'Без номера' }}</b><CheckLabel
+								:method="c.method"
+							/><span
 								>{{ c.marks === null ? '—' : c.marks }} / {{ c.maximum }}</span
 							>
 						</div>
@@ -668,6 +671,10 @@ async function history(offset = 0) {
 	margin-bottom: 14px;
 }
 .identity .name {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
 	color: var(--ink-teal-7);
 }
 .breakdown,
@@ -676,7 +683,6 @@ async function history(offset = 0) {
 	font-size: 13px;
 }
 .rating {
-	margin-top: auto;
 	justify-content: space-between;
 }
 .rating strong {
