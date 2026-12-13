@@ -1,0 +1,1053 @@
+<template>
+	<div class="lab study h-full overflow-y-auto">
+		<PageHeader
+			:breadcrumbs="[
+				{ label: 'Тесты', route: { name: 'Quizzes' } },
+				{ label: 'Лаборатория' },
+			]"
+		/>
+		<main class="workspace study stack">
+			<div class="between">
+				<div>
+					<h1>ЕГЭ по химии</h1>
+					<p class="meta">34 задания · 210 минут</p>
+				</div>
+				<button v-if="canAuthor" type="button" @click="showPdfImport = true">
+					<span class="lucide-file-up size-4" aria-hidden="true" />
+					{{ __('Import PDF Trainer') }}
+				</button>
+			</div>
+			<p v-if="progress && !modal" role="status" class="progress">
+				{{ progress }}
+			</p>
+			<p role="alert" v-if="error && !modal" class="warn">{{ error }}</p>
+			<template v-if="catalog">
+				<nav>
+					<button
+						v-for="(label, i) in ['Синтез теста', 'Эталонные образцы']"
+						:key="label"
+						:aria-pressed="tab === i"
+						@click="tab = i"
+						:disabled="busy"
+					>
+						<span
+							:class="i ? 'lucide-test-tubes' : 'lucide-flask-conical'"
+							class="size-4"
+						/>{{ label }}
+					</button>
+				</nav>
+				<template v-if="tab">
+					<div class="filters">
+						<select v-model="collection" aria-label="Источник">
+							<option value="">Все источники</option>
+							<option v-for="s of sampleSources" :key="s" :value="s">
+								{{ mark(s) }} {{ s }}
+							</option>
+						</select>
+						<input
+							v-model="search"
+							type="search"
+							placeholder="Автор, год или номер варианта"
+							aria-label="Поиск образцов"
+						/>
+					</div>
+					<p class="meta">
+						Эталон сохраняется в общий список без редактирования. В первой части
+						ответы проверяются автоматически, во второй ученик прикрепляет
+						решение от руки.
+					</p>
+					<p v-if="!collections.length">По вашему запросу ничего не найдено.</p>
+					<section
+						v-for="group in collections"
+						:key="group.source"
+						class="stack"
+					>
+						<h2 :class="{ goldText: group.source === fi }">
+							{{ mark(group.source) }} {{ group.source }} ·
+							{{ group.rows.length }}
+						</h2>
+						<div class="sample-grid">
+							<article
+								class="panel stack"
+								v-for="p in group.rows.slice(
+									0,
+									expanded[group.source] ? undefined : 3
+								)"
+								:class="{ gold: p.source === fi }"
+								:key="p.id"
+							>
+								<h3>{{ p.title }}</h3>
+								<span class="meta"
+									>Заданий · {{ p.size
+									}}<template v-if="p.ready === 0">
+										· Проверим ключи при сохранении</template
+									></span
+								>
+								<div class="actions">
+									<button @click="preview([p.id], p)" :disabled="busy">
+										Просмотр</button
+									><button class="primary" :disabled="busy" @click="save(p)">
+										Сохранить тест
+									</button>
+								</div>
+							</article>
+						</div>
+						<button
+							v-if="group.rows.length > 3"
+							@click="expanded[group.source] = !expanded[group.source]"
+						>
+							{{
+								expanded[group.source]
+									? 'Свернуть'
+									: 'Показать ещё · ' + (group.rows.length - 3)
+							}}
+						</button>
+					</section>
+				</template>
+				<div v-else class="layout">
+					<section class="stack min-w-0">
+						<div class="synthesis" ref="heading">
+							<select
+								v-model="source"
+								aria-label="Компоненты"
+								:class="{ gold: source === fi }"
+								:disabled="busy"
+							>
+								<option value="">
+									Все компоненты · {{ fmt(volume()) }} заданий
+								</option>
+								<option v-for="s in sources" :key="s" :value="s">
+									{{ mark(s) }} {{ s }} · {{ fmt(volume(s)) }} зад.
+								</option>
+							</select>
+							<button
+								class="primary"
+								:disabled="busy || (!canFill && !canReplace)"
+								@click="total ? (modal = 'Синтез теста') : generate(false)"
+							>
+								<span
+									class="lucide-shuffle size-4"
+									aria-hidden="true"
+								/>Синтезировать тест
+							</button>
+							<p v-if="!canReplace" class="meta">
+								Банк покрывает {{ coverage }} из 34 номеров. Для полной сборки
+								выберите все компоненты.
+							</p>
+						</div>
+						<div class="between topic-heading">
+							<div>
+								<h2>№ {{ range(slot) }} · {{ topics[slot] }}</h2>
+								<p class="topic-volume meta">
+									<template v-if="counts[slot].total">
+										{{ quantity(slot)
+										}}<template v-if="size(slot) > 1">
+											по {{ size(slot) }} задания</template
+										>
+										<template v-if="counts[slot].ready < counts[slot].total">
+											· {{ fmt(counts[slot].ready) }} без ожидания</template
+										>
+									</template>
+									<template v-else
+										>В этом источнике нет заданий по теме</template
+									>
+								</p>
+							</div>
+							<input
+								type="search"
+								v-model="query"
+								placeholder="Текст или ID"
+								aria-label="Найти задание в теме"
+							/>
+						</div>
+						<small
+							v-if="query.trim() && !loading && found !== null"
+							role="status"
+							>Найдено · {{ fmt(found) }} из
+							{{ fmt(counts[slot].total) }}</small
+						>
+						<p v-if="loading" role="status">Подбираем задания…</p>
+						<article
+							v-for="row in rows"
+							:key="row.id"
+							class="panel stack"
+							:class="{ picked: cart[slot]?.id === row.id }"
+						>
+							<div class="between">
+								<div>
+									<strong v-if="cart[slot]?.id === row.id"
+										>✓ В составе · </strong
+									><span :class="{ goldText: row.source === fi }"
+										>{{ mark(row.source) }} {{ row.source }}</span
+									>
+									<small>{{ row.id }}</small>
+								</div>
+								<button
+									v-if="cart[slot]?.id === row.id"
+									@click="remove"
+									:disabled="busy"
+								>
+									Убрать
+								</button>
+								<button
+									v-else
+									class="primary"
+									:disabled="busy"
+									@click="choose(row)"
+								>
+									{{ cart[slot] ? 'Заменить' : 'В состав' }}
+								</button>
+							</div>
+							<Questions :items="row.items" />
+						</article>
+						<p
+							v-if="
+								counts[slot].total &&
+								!loading &&
+								!rows.some((r) => r.id !== cart[slot]?.id)
+							"
+						>
+							Нет других заданий. Измените источник или поисковый запрос.
+						</p>
+						<button v-if="more" @click="load(true)" :disabled="loading">
+							Показать ещё
+						</button>
+					</section>
+					<aside
+						ref="composition"
+						class="panel"
+						:class="{ gold: allGold, expanded: browse, complete: total === 34 }"
+					>
+						<div class="between meter">
+							<span class="lucide-flask-conical size-5" aria-hidden="true" />
+							<h2>Состав</h2>
+							<strong role="status">{{ total }} из 34</strong>
+							<button
+								v-if="total"
+								class="clear"
+								aria-label="Очистить состав"
+								title="Очистить состав"
+								:disabled="busy"
+								@click="modal = 'Очистить состав?'"
+							>
+								<span class="lucide-trash-2 size-4" aria-hidden="true" />
+							</button>
+							<button
+								class="browse"
+								:aria-expanded="browse"
+								aria-controls="topic-list"
+								@click="toggleTopics"
+							>
+								{{ browse ? 'Свернуть' : 'Темы'
+								}}<span
+									:class="browse ? 'lucide-chevron-up' : 'lucide-chevron-down'"
+									class="size-4"
+									aria-hidden="true"
+								/>
+							</button>
+						</div>
+						<div class="track" aria-hidden="true">
+							<div :style="{ width: (total / 34) * 100 + '%' }" />
+						</div>
+						<div id="topic-list">
+							<template v-for="(part, i) in parts" :key="i">
+								<h3 class="between">
+									<span>{{
+										i
+											? 'Часть 2 · Развёрнутый ответ'
+											: 'Часть 1 · Краткий ответ'
+									}}</span><span>Доступно</span>
+								</h3>
+								<button
+									v-for="n in part"
+									:key="n"
+									class="topic-line"
+									:aria-pressed="slot === n"
+									:aria-label="description(n)"
+									:title="description(n)"
+									:disabled="busy || (!counts[n].total && !cart[n])"
+									@click="focus(n)"
+								>
+									<span
+										class="number"
+										:class="{ filled: !!cart[n], gold: cart[n]?.source === fi }"
+									>
+										<span v-for="k in size(n)" :key="k">{{ n + k - 1 }}</span>
+									</span>
+									<span
+										><span
+											class="source-mark"
+											v-if="cart[n]"
+											:class="{ goldText: cart[n].source === fi }"
+											>{{ mark(cart[n].source) }} </span
+										>{{ topics[n] }}</span
+									>
+									<b>{{ fmt(counts[n].total) }}</b>
+								</button>
+							</template>
+						</div>
+						<div class="footer">
+							<div v-if="total" class="summary">
+								<small
+									v-for="(count, s) in totals"
+									:key="s"
+									:class="{ goldText: s === fi }"
+									>{{ mark(s) }} {{ s }} · {{ count }}</small
+								>
+							</div>
+							<div class="actions">
+								<button :disabled="!total || busy" @click="preview(keys)">
+									Предпросмотр
+								</button>
+								<button
+									class="primary"
+									:disabled="total !== 34 || busy"
+									@click="askTitle"
+								>
+									Сохранить тест
+								</button>
+							</div>
+						</div>
+					</aside>
+				</div>
+			</template>
+			<p v-else-if="!error">Открываем Лабораторию…</p>
+		</main>
+		<StudyDialog
+			v-if="modal"
+			:title="modal"
+			:class="{ wide: previewRows.length }"
+			@close="close"
+		>
+			<div class="stack">
+				<p v-if="progress" role="status" class="progress">{{ progress }}</p>
+				<p v-if="error" class="warn" role="alert">{{ error }}</p>
+				<template v-if="previewRows.length">
+					<button
+						v-if="sample"
+						:disabled="busy"
+						class="primary"
+						@click="save(sample)"
+					>
+						Сохранить тест без редактирования
+					</button>
+					<StudentPreview :rows="previewRows" :sample="!!sample" />
+				</template>
+				<template v-else-if="modal === 'Синтез теста'">
+					<p>Заполнено {{ total }} из 34</p>
+					<button
+						class="primary"
+						:disabled="!canFill || busy"
+						@click="generate(true)"
+					>
+						Добавить недостающие
+					</button>
+					<button :disabled="!canReplace || busy" @click="generate(false)">
+						Заменить всё
+					</button>
+				</template>
+				<button v-else-if="modal === 'Очистить состав?'" @click="reset">
+					Очистить состав
+				</button>
+				<template v-else>
+					<label>Название теста<input v-model="title" maxlength="140" /></label>
+					<p>
+						Тест появится в общем списке. № 1–28 — автопроверка, № 29–34 —
+						решение от руки.
+					</p>
+					<button
+						class="primary"
+						:disabled="busy || !title.trim()"
+						@click="save()"
+					>
+						Сохранить
+					</button>
+				</template>
+				<button v-if="!previewRows.length" @click="close" :disabled="busy">
+					Отмена
+				</button>
+			</div>
+		</StudyDialog>
+	</div>
+	<ImportChemedgePdfTrainerModal v-if="canAuthor" v-model="showPdfImport" />
+</template>
+<script>
+// App swaps its desktop and mobile layouts on resize. Keep only the current
+// route visit's draft in memory, without persisting it across navigation.
+const drafts = new WeakMap()
+</script>
+<script setup>
+import {
+	computed,
+	ref,
+	inject,
+	onMounted,
+	onUnmounted,
+	watch,
+	nextTick,
+} from 'vue'
+import { useRouter } from 'vue-router'
+import { call, toast } from 'frappe-ui'
+import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
+import ImportChemedgePdfTrainerModal from '@/components/Modals/ImportChemedgePdfTrainerModal.vue'
+import StudyDialog from '@/components/Study/StudyDialog.vue'
+import { resourceErrorMessage } from '@/utils/resource'
+import '@/components/Study/study.css'
+import Questions from './Questions.vue'
+import StudentPreview from './StudentPreview.vue'
+
+const router = useRouter(),
+	user = inject('$user')
+const showPdfImport = ref(false)
+const progress = ref('')
+let stopped = false
+onUnmounted(() => {
+	stopped = true
+})
+const canAuthor = computed(
+	() => user.data?.is_instructor && !window.read_only_mode
+)
+const api = (method, args = {}) =>
+	call('lms.lms.laboratory.api.' + method, args)
+const fi = 'ФИПИ'
+const mark = (s) =>
+	({
+		ФИПИ: '★',
+		'Решу ЕГЭ': '●',
+		'Степенин и Дацук': '◆',
+		Доронькин: '▲',
+		СтатГрад: '■',
+		'ЕГКР и МЦКО': '⬢',
+		Добротин: '✚',
+	})[s] || '•'
+const catalog = ref(),
+	error = ref(''),
+	busy = ref(false)
+const visit = router.currentRoute.value
+const draft = drafts.get(visit) ?? {
+	tab: ref(0),
+	source: ref(fi),
+	cart: ref({}),
+	slot: ref(1),
+	query: ref(''),
+	collection: ref(''),
+	search: ref(''),
+	expanded: ref({}),
+}
+if (canAuthor.value) drafts.set(visit, draft)
+const { tab, source, cart, slot, query, collection, search, expanded } = draft
+const more = ref(false),
+	rows = ref([]),
+	loading = ref(false),
+	heading = ref()
+const modal = ref(''),
+	previewRows = ref([]),
+	sample = ref(),
+	title = ref('')
+const size = (n) => (n === 1 ? 3 : n === 29 ? 2 : 1)
+const range = (n) => (size(n) === 1 ? n : n + '–' + (n + size(n) - 1))
+const numbers = Array.from({ length: 34 }, (_, i) => i + 1).filter(
+	(n) => ![2, 3, 30].includes(n)
+)
+const parts = [numbers.filter((n) => n < 29), numbers.filter((n) => n >= 29)]
+const topics = computed(() => ({
+	...Object.fromEntries(catalog.value.slots.map((r) => [r.slot, r.title])),
+	1: 'Строение атома и свойства элементов',
+	29: 'Окислительно-восстановительные реакции и ионный обмен',
+}))
+const sources = computed(() => [
+	fi,
+	...new Set(catalog.value.slots.map((r) => r.source).filter((s) => s !== fi)),
+])
+const sampleSources = computed(() => [
+	...new Set(catalog.value.samples.map((r) => r.source)),
+])
+const collections = computed(() => {
+	const terms = search.value
+		.toLowerCase()
+		.replace(/№/g, ' ')
+		.trim()
+		.split(/\s+/)
+	return sampleSources.value
+		.filter((s) => !collection.value || s === collection.value)
+		.map((source) => ({
+			source,
+			rows: catalog.value.samples.filter(
+				(p) =>
+					p.source === source &&
+					terms.every((t) =>
+						/^\d+$/.test(t)
+							? (p.title.match(/\d+/g) || []).includes(t)
+							: (source + ' ' + p.title).toLowerCase().includes(t)
+					)
+			),
+		}))
+		.filter((g) => g.rows.length)
+})
+const keys = computed(() => Object.values(cart.value).map((r) => r.id))
+const totals = computed(() => {
+	const result = {}
+	for (const r of Object.values(cart.value))
+		result[r.source] = (result[r.source] || 0) + size(r.slot)
+	return result
+})
+const total = computed(() =>
+	Object.values(totals.value).reduce((a, b) => a + b, 0)
+)
+const allGold = computed(() => totals.value[fi] === 34)
+const browse = ref(false)
+const found = ref(null)
+const fmt = new Intl.NumberFormat('ru-RU').format
+const plural = new Intl.PluralRules('ru-RU')
+const volume = (s) =>
+	catalog.value.slots.reduce(
+		(sum, r) => sum + (!s || r.source === s ? size(r.slot) * r.total : 0),
+		0
+	)
+const counts = computed(() => {
+	const result = Object.fromEntries(
+		numbers.map((n) => [n, { total: 0, ready: 0 }])
+	)
+	for (const row of catalog.value.slots) {
+		if (source.value && source.value !== row.source) continue
+		result[row.slot].total += row.total
+		result[row.slot].ready += row.ready
+	}
+	return result
+})
+function quantity(n) {
+	const count = counts.value[n].total
+	const forms =
+		size(n) > 1
+			? ['блок', 'блока', 'блоков']
+			: ['задание', 'задания', 'заданий']
+	const form = plural.select(count)
+	return fmt(count) + ' ' + forms[form === 'one' ? 0 : form === 'few' ? 1 : 2]
+}
+const coverage = computed(() =>
+	numbers.reduce((sum, n) => sum + (counts.value[n].total ? size(n) : 0), 0)
+)
+const canFill = computed(
+	() =>
+		total.value < 34 &&
+		numbers.every((n) => cart.value[n] || counts.value[n].total)
+)
+const canReplace = computed(() => coverage.value === 34)
+const description = (n) =>
+	'№ ' +
+	range(n) +
+	' · ' +
+	topics.value[n] +
+	' · ' +
+	quantity(n) +
+	' · ' +
+	(cart.value[n] ? 'Заполнено · ' + cart.value[n].source : 'Свободно')
+let request = 0,
+	timer,
+	offset = 0
+async function load(append = false) {
+	clearTimeout(timer)
+	const serial = ++request
+	if (!append) {
+		found.value = null
+		rows.value = []
+		offset = 0
+		more.value = false
+	}
+	loading.value = true
+	const selected = cart.value[slot.value]?.id || ''
+	try {
+		const result = await api('choices', {
+			slot: slot.value,
+			source: source.value,
+			query: query.value,
+			offset,
+			selected,
+		})
+		if (serial !== request) return
+		found.value = result.total ?? null
+		rows.value.push(...result.rows)
+		offset += result.rows.filter((r) => r.id !== selected).length
+		more.value = result.more
+	} catch (e) {
+		if (serial === request) error.value = resourceErrorMessage(e)
+	} finally {
+		if (serial === request) loading.value = false
+	}
+}
+watch(source, () => load())
+watch(
+	query,
+	() => {
+		++request
+		clearTimeout(timer)
+		loading.value = true
+		timer = setTimeout(() => load(), 250)
+	},
+	{ flush: 'sync' }
+)
+onUnmounted(() => {
+	clearTimeout(timer)
+	request++
+})
+const composition = ref()
+async function toggleTopics() {
+	browse.value = !browse.value
+	if (!browse.value) return
+	await nextTick()
+	composition.value?.scrollIntoView?.({ block: 'start' })
+}
+async function focus(n) {
+	browse.value = false
+	slot.value = n
+	query.value = ''
+
+	await load()
+	await nextTick()
+	const el = heading.value
+	if (
+		el &&
+		el.getBoundingClientRect().top <
+			parseFloat(getComputedStyle(el).scrollMarginTop)
+	)
+		el.scrollIntoView?.({ block: 'start' })
+}
+function choose({ id, source, slot }) {
+	cart.value[slot] = { id, source, slot }
+	focus(slot)
+}
+function remove() {
+	delete cart.value[slot.value]
+	focus(slot.value)
+}
+function close() {
+	if (busy.value) return
+	modal.value = ''
+	sample.value = null
+	previewRows.value = []
+	error.value = ''
+}
+function reset() {
+	cart.value = {}
+	close()
+	focus(1)
+}
+async function run(fn) {
+	if (busy.value) return
+	busy.value = true
+	error.value = ''
+	try {
+		await fn()
+	} catch (e) {
+		error.value = resourceErrorMessage(e)
+		toast.error(error.value)
+	} finally {
+		busy.value = false
+	}
+}
+function generate(keep) {
+	run(async () => {
+		const items = await api('synthesize', {
+			keys: keep ? keys.value : [],
+			source: source.value,
+		})
+		cart.value = Object.fromEntries(items.map((r) => [r.slot, r]))
+		modal.value = ''
+		await focus(slot.value)
+	})
+}
+function preview(ids, p) {
+	run(async () => {
+		previewRows.value = await api('preview', { keys: ids })
+		sample.value = p
+		modal.value = p ? p.source + ' · ' + p.title : 'Глазами ученика'
+	})
+}
+function askTitle() {
+	const banks = Object.keys(totals.value)
+	title.value =
+		'ЕГЭ по химии · ' +
+		(banks.length === 1 ? banks[0] : 'Разные источники') +
+		' · Вариант · ' +
+		new Date().toLocaleDateString('ru-RU')
+	modal.value = 'Сохранить тест'
+}
+function save(p) {
+	run(async () => {
+		const args = p
+			? { sample: p.id, keys: [] }
+			: { keys: keys.value, title: title.value }
+		let result = await api('create', args)
+		try {
+			while (result.pending) {
+				progress.value = `Проверяем ответы. Осталось ${result.pending} из ${result.total} заданий.`
+				await new Promise((resolve) => setTimeout(resolve, 5000))
+				if (stopped) return
+				result = await api('create', { ...args, waiting: 1 })
+			}
+		} finally {
+			progress.value = ''
+		}
+		toast.success('Тест добавлен в общий список')
+		await router.push({ name: 'Quizzes', query: { group: result.group } })
+	})
+}
+onMounted(() => {
+	if (!canAuthor.value) return router.replace({ name: 'Courses' })
+	run(async () => {
+		catalog.value = await api('catalog')
+		await load()
+	})
+})
+</script>
+<style scoped>
+.progress {
+	position: sticky;
+	top: 8px;
+	z-index: 4;
+	padding: 12px;
+	border-radius: 10px;
+	background: var(--surface-gray-2);
+}
+.lab {
+	background: var(--surface-gray-1);
+}
+nav,
+.actions,
+.filters,
+.summary {
+	display: flex;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+nav {
+	border-bottom: 1px solid #d6e2e8;
+}
+.lab button,
+.lab select,
+.lab input {
+	border: 1px solid #bed3dc;
+	border-radius: 10px;
+	padding: 9px 12px;
+	font-size: 14px;
+	min-width: 0;
+	background: var(--surface-base);
+	color: var(--ink-gray-9);
+	height: auto;
+}
+.lab button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	font-weight: 550;
+}
+.lab button:disabled {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+.lab button:hover:not(:disabled) {
+	box-shadow: 0 0 0 2px #16acb55c;
+}
+.lab select {
+	appearance: auto;
+	padding-right: 10px;
+}
+.lab .primary,
+.number.filled {
+	background: #087985;
+	color: white;
+	border-color: #087985;
+}
+.lab nav button {
+	border: 0;
+	border-bottom: 3px solid transparent;
+	border-radius: 0;
+	background: none;
+}
+.lab nav [aria-pressed='true'] {
+	color: #087985;
+	border-color: #087985;
+}
+label select,
+label input {
+	display: block;
+	width: 100%;
+	margin-top: 5px;
+}
+.layout,
+.synthesis,
+.sample-grid {
+	display: grid;
+	align-items: start;
+	gap: 16px;
+}
+.layout {
+	grid-template-columns: minmax(0, 1fr) clamp(350px, 32%, 405px);
+}
+.synthesis {
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 10px;
+	align-items: stretch;
+	scroll-margin-top: calc(var(--header-frame-h, 3rem) + 10px);
+}
+.sample-grid {
+	grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+	align-items: stretch;
+}
+.sample-grid .actions {
+	margin-top: auto;
+}
+.sample-grid button,
+.filters > * {
+	flex: 1;
+}
+
+.lab .panel {
+	background: var(--surface-base);
+}
+.synthesis p {
+	grid-column: 1/-1;
+}
+.topic-heading > div {
+	flex: 1 1 270px;
+}
+.topic-heading input {
+	flex: 1 1 150px;
+	max-width: 215px;
+}
+.topic-volume {
+	margin-top: 3px;
+}
+.lab article small {
+	display: inline;
+	margin-left: 10px;
+}
+.lab article > .between {
+	border-bottom: 1px solid var(--outline-gray-2);
+	padding-bottom: 12px;
+}
+.lab article > .between button {
+	padding: 7px 12px;
+}
+.lab aside.panel {
+	position: sticky;
+	top: calc(var(--header-frame-h, 3rem) + 10px);
+	display: flex;
+	flex-direction: column;
+	max-height: max(360px, 100dvh - 210px);
+	padding: 0;
+}
+.lab .meter {
+	padding: 14px 16px 10px;
+	color: #087985;
+	gap: 8px;
+	flex-wrap: nowrap;
+}
+.meter strong {
+	margin-left: auto;
+	font-variant-numeric: tabular-nums;
+}
+.lab .clear,
+.lab .browse {
+	padding: 5px;
+	border: 0;
+	background: none;
+	color: inherit;
+}
+.lab .browse {
+	display: none;
+}
+.track {
+	height: 4px;
+	background: var(--surface-gray-2);
+	margin: 0 16px;
+	flex: none;
+	border-radius: 4px;
+}
+.track div {
+	height: 100%;
+	background: #087985;
+	border-radius: inherit;
+}
+#topic-list {
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	margin-top: 10px;
+	scroll-padding-top: 42px;
+}
+#topic-list h3 {
+	position: sticky;
+	top: 0;
+	padding: 10px 14px;
+	background: var(--surface-gray-2);
+	font-size: 12px;
+	color: var(--ink-gray-6);
+	gap: 4px;
+}
+.lab .topic-line {
+	display: grid;
+	grid-template-columns: 64px minmax(0, 1fr) auto;
+	gap: 9px;
+	width: 100%;
+	padding: 8px 14px;
+	align-items: center;
+	text-align: left;
+	border: 0;
+	border-bottom: 1px solid var(--outline-gray-2);
+	border-radius: 0;
+	font: inherit;
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+	background: transparent;
+}
+.topic-line b {
+	font-weight: 550;
+	color: var(--ink-gray-6);
+}
+.lab .topic-line:hover:not(:disabled),
+.lab .topic-line[aria-pressed='true'] {
+	background: #e8f6f5;
+	color: #056570;
+	box-shadow: none;
+}
+.lab .topic-line[aria-pressed='true'] {
+	box-shadow: inset 3px 0 #087985;
+	font-weight: 600;
+}
+.source-mark {
+	margin-right: 4px;
+}
+.number {
+	display: flex;
+	justify-self: start;
+	min-width: 32px;
+	align-items: center;
+	justify-content: center;
+	border: 1px dashed #9ab0b9;
+	border-radius: 7px;
+	height: 29px;
+	font-weight: 550;
+}
+.number span {
+	min-width: 20px;
+	text-align: center;
+	line-height: 1.15;
+}
+.number span + span {
+	border-left: 1px solid currentColor;
+}
+.number.filled {
+	border-style: solid;
+}
+.lab .gold,
+.gold .meter {
+	background: #fff7df;
+	color: #714807;
+	border-color: #deb65d;
+}
+.lab .goldText {
+	color: #946510;
+}
+.lab .number.gold,
+.gold .primary,
+.gold .track div {
+	background: #f6cb60;
+	color: #523102;
+	border-color: #c69024;
+}
+.lab .picked {
+	border-color: #16acb5;
+	box-shadow: inset 3px 0 #16acb5;
+}
+.footer {
+	padding: 12px 14px;
+	border-top: 1px solid var(--outline-gray-2);
+}
+.footer .actions {
+	flex-wrap: nowrap;
+}
+.footer button {
+	flex: 1;
+	padding-inline: 4px;
+}
+.summary {
+	margin-bottom: 10px;
+	gap: 4px 12px;
+}
+.study.dialog.wide {
+	width: min(840px, 95vw);
+}
+@media (max-width: 900px) {
+	.layout {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.lab aside.panel {
+		grid-row: 1;
+		max-height: calc(100dvh - var(--header-frame-h, 3rem) - 12px);
+		scroll-margin-top: var(--header-frame-h, 3rem);
+		z-index: 3;
+		top: var(--header-frame-h, 3rem);
+	}
+	.layout:has(.complete) .synthesis {
+		scroll-margin-top: calc(var(--header-frame-h, 3rem) + 132px);
+	}
+	.lab .meter {
+		padding: 6px 12px;
+	}
+	.lab .browse {
+		display: inline-flex;
+	}
+	aside:not(.expanded) :is(#topic-list, .summary),
+	aside:not(.expanded):not(.complete) .footer {
+		display: none;
+	}
+	.track {
+		margin: 0;
+	}
+	#topic-list {
+		margin-top: 0;
+	}
+	.synthesis {
+		scroll-margin-top: calc(var(--header-frame-h, 3rem) + 68px);
+	}
+}
+@media (max-width: 620px) {
+	.study.workspace {
+		padding: 14px 12px 72px;
+	}
+	.lab nav button {
+		padding: 8px 2px;
+		font-size: 13px;
+	}
+	.lab nav {
+		gap: 12px;
+	}
+	.lab .topic-line {
+		padding: 8px 10px;
+	}
+	.lab article.panel {
+		padding: 12px;
+	}
+	.lab .topic-heading input {
+		max-width: none;
+	}
+	.lab .synthesis,
+	.filters {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.lab .footer {
+		padding: 10px;
+	}
+	.lab .footer button {
+		font-size: 13px;
+	}
+	.lab .meter {
+		gap: 5px;
+	}
+	.lab .meter h2 {
+		font-size: 16px;
+	}
+}
+</style>

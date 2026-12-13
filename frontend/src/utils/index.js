@@ -605,6 +605,13 @@ const getSidebarItems = (forMobile = false) => {
 					],
 				},
 				{
+					label: 'Лаборатория',
+					icon: 'FlaskConical',
+					to: 'Laboratory',
+					condition: () => !forMobile && userResource?.data?.is_instructor && !window.read_only_mode,
+					activeFor: ['Laboratory'],
+				},
+				{
 					label: 'Programming Exercises',
 					icon: 'Code',
 					to: 'ProgrammingExercises',

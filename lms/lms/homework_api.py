@@ -10,6 +10,8 @@ verdict or ``member`` from the payload is never trusted.
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import frappe
 from frappe import _
 from frappe.utils import cint, now_datetime
@@ -688,6 +690,30 @@ def assign_homework(
 # --- Board and detail (spec 5) --------------------------------------------------
 
 
+def _week_summary(student, start):
+	"""Use the site's clock and all deadlines, independent of filters or column paging."""
+	end = start + timedelta(days=7)
+	rows = frappe.get_all(
+		"LMS Homework Assignment",
+		filters=[
+			["student", "=", student],
+			["cancelled", "=", 0],
+			["due_at", ">=", start],
+			["due_at", "<", end],
+		],
+		fields=["name", "title", "status"],
+		order_by="due_at asc, name asc",
+	)
+	pending = [r for r in rows if r.status not in (STATUS_DONE, STATUS_REVIEW)]
+	return {
+		"start": start.isoformat(),
+		"end": (end - timedelta(days=1)).isoformat(),
+		"total": len(rows),
+		"submitted": len(rows) - len(pending),
+		"next": pending[0] if pending else None,
+	}
+
+
 @frappe.whitelist()
 def get_homework_board(
 	student: str | None = None,
@@ -697,6 +723,7 @@ def get_homework_board(
 	course: str | None = None,
 	offsets: str | None = None,
 	include_cancelled: bool = False,
+	week_offset: int | None = None,
 ) -> dict:
 	"""The board of an allowed student, four columns with full counts and per-column
 	paging. ``student`` from the URL is never the authority: the server decides whose
@@ -781,7 +808,12 @@ def get_homework_board(
 			}
 		)
 	_attach_continue_targets([row for column in columns for row in column["cards"]])
-	return {"student": target, "columns": columns}
+	result = {"student": target, "columns": columns}
+	if week_offset is not None and target == frappe.session.user and not include_cancelled:
+		offset = max(-52, min(0, cint(week_offset)))
+		start = now.date() - timedelta(days=now.weekday()) + timedelta(weeks=offset)
+		result["week"] = _week_summary(target, start)
+	return result
 
 
 def _attach_continue_targets(rows: list) -> None:

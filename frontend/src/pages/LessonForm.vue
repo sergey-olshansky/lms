@@ -1,6 +1,6 @@
 <template>
 	<div class="py-6 sm:py-10">
-		<div class="mx-0 space-y-6 px-4 sm:mx-10 sm:px-20">
+		<div class="space-y-6 px-4" :class="narrow && !isMobile ? 'mx-auto max-w-[390px]' : 'mx-0 sm:mx-10 sm:px-20'">
 			<button
 				v-if="isMobile"
 				type="button"
@@ -11,7 +11,7 @@
 				{{ __('Lesson details') }}
 			</button>
 
-			<div v-else class="flex items-center justify-between gap-3">
+			<div v-else class="flex flex-wrap items-center justify-between gap-3">
 				<div class="flex items-center gap-3">
 					<Switch
 						v-model="lesson.include_in_preview"
@@ -34,6 +34,9 @@
 						</Tooltip>
 					</div>
 				</div>
+				<Button :aria-pressed="narrow" @click="toggleWidth">
+					{{ narrow ? __('Full width') : __('Phone width') }}
+				</Button>
 			</div>
 
 			<BottomSheet v-model="showLessonDetails" :title="__('Lesson details')">
@@ -94,14 +97,22 @@
 				</summary>
 				<BlockEditor
 					ref="instructorEditor"
+					@input.capture="onEditorInput"
 					class="instructor-notes-editor border-t border-outline-gray-2 py-3"
 					:uploadContext="instructorUploadContext"
 					@change="markDirty"
 				/>
 			</details>
 
+			<LessonImagePicker
+				v-if="imagesReady && contentUploadContext.docname && !unreadable.content"
+				:key="contentUploadContext.docname"
+				:docname="contentUploadContext.docname"
+				@insert="editor?.insertImages($event)"
+			/>
 			<BlockEditor
 				ref="editor"
+				@input.capture="onEditorInput"
 				:uploadContext="contentUploadContext"
 				@change="markDirty"
 			/>
@@ -142,6 +153,7 @@ import {
 import { convertBodyToBlocks as convertToJSON } from '@/utils/lessonMacros'
 import { resourceErrorMessage, submitResource } from '@/utils/resource'
 import { hasVideoContent } from '@/utils/video'
+import LessonImagePicker from '@/components/LessonImagePicker.vue'
 import BlockEditor from '@/components/BlockEditor.vue'
 import BottomSheet from '@/components/BottomSheet.vue'
 import { useScreenSize } from '@/utils/composables'
@@ -196,6 +208,12 @@ function onInstructorNotesToggle(event) {
 	if (event.target.open) instructorEditor.value?.focus()
 }
 
+const narrow = ref(false)
+function toggleWidth() {
+	narrow.value = !narrow.value
+	nextTick(autoGrowTitle)
+}
+
 function autoGrowTitle() {
 	const el = titleRef.value
 	if (!el) return
@@ -220,6 +238,7 @@ const { updateOnboardingStep } = useOnboarding('learning')
 const emit = defineEmits(['saved'])
 
 // True after initial render, so render()'s onChange doesn't autosave.
+const imagesReady = ref(false)
 let initialLoadComplete = false
 
 // An unreadable field renders as empty, which looks exactly like a lesson with
@@ -254,6 +273,16 @@ function warnUnreadable() {
 }
 
 const isDirty = ref(false)
+let revision = 0
+let writes = Promise.resolve()
+
+// EditorJS batches changes. A switch to a different lesson may unmount us
+// before its change event, so arm the teardown flush on the native edit.
+function onEditorInput(event) {
+	if (event.target?.isContentEditable && initialLoadComplete) {
+		markDirty({ deferCapture: true })
+	}
+}
 // Set once the Course Lesson exists. Its Lesson Reference is a second request,
 // and a retry after that one fails must link this lesson, not create another.
 const createdLesson = ref(null)
@@ -268,14 +297,15 @@ const autoSave = useDebounceFn(() => {
 	if (isDirty.value && lessonDetails.data?.lesson) saveLesson()
 }, 800)
 
-function markDirty({ fromTitle = false } = {}) {
-	if (lessonDeleted) return
+function markDirty({ fromTitle = false, deferCapture = false } = {}) {
+	if (lessonDeleted || isUnmounting) return
 	if (!lessonDetails.data?.lesson) return
 	// render() fires onChange; gate non-title saves until loaded.
 	if (!fromTitle && !initialLoadComplete) return
+	revision++
 	isDirty.value = true
 	// Capture block data now so a later flush persists latest, not stale.
-	if (!fromTitle) captureEditors()
+	if (!fromTitle && !deferCapture) captureEditors(revision)
 	autoSave()
 }
 
@@ -347,6 +377,7 @@ const lessonDetails = createResource({
 						// Editor render events are ignored by markDirty until this point.
 						// Keep any title the user typed while the editors were loading dirty.
 						initialLoadComplete = true
+						imagesReady.value = true
 						// A freshly created lesson opens empty as "Untitled lesson".
 						// Focus the title so it can be named (and so the block editor
 						// doesn't grab the caret out from under the title). Existing
@@ -428,7 +459,7 @@ const editLesson = createResource({
 		return {
 			doctype: 'Course Lesson',
 			name: values.lesson,
-			fieldname: lesson,
+			fieldname: values.snapshot ?? lesson,
 		}
 	},
 })
@@ -480,13 +511,13 @@ const foldEditorData = (bodyData, notesData) => {
 }
 
 // Serialise live editors into lesson on @change, before any teardown race.
-const captureEditors = async () => {
+const captureEditors = async (version) => {
 	if (lessonDeleted) return
 	const [bodyData, notesData] = await Promise.all([
 		serialise(editor.value),
 		serialise(instructorEditor.value),
 	])
-	foldEditorData(bodyData, notesData)
+	if (version === revision && !isUnmounting) foldEditorData(bodyData, notesData)
 }
 
 function saveLesson({ flush = false } = {}) {
@@ -496,26 +527,32 @@ function saveLesson({ flush = false } = {}) {
 
 	// Both serialise() calls are made before either is awaited, so the editors
 	// are read before unmount destroys them.
-	Promise.all([
+	const version = revision
+	const pending = Promise.all([
 		serialise(editor.value),
 		serialise(instructorEditor.value),
-	]).then(([bodyData, notesData]) => persistLesson(bodyData, notesData, flush))
+	])
+	// Capture editor contents immediately, but never let overlapping requests
+	// overwrite a newer upload with an older copy of the lesson.
+	const save = async () => {
+		const [bodyData, notesData] = await pending
+		if (lessonDeleted || version !== revision || (isUnmounting && !flush)) return
+		return persistLesson(bodyData, notesData, version)
+	}
+	writes = writes.then(save, save)
+	return writes
 }
 
-function persistLesson(bodyData, notesData, flush) {
+function persistLesson(bodyData, notesData, version) {
 	const bodyHasContent = foldEditorData(bodyData, notesData)
 
 	// Nothing to save: no title, no body.
 	if (shouldSkipLessonSave(lesson.title, bodyHasContent)) return
 
-	// During teardown only an explicit flush may persist.
-	if (isUnmounting && !flush) return
-	if (lessonDeleted) return
 	if (lessonDetails.data?.lesson) {
-		editCurrentLesson()
-	} else {
-		createNewLesson()
+		return editCurrentLesson(version, { ...lesson })
 	}
+	return createNewLesson()
 }
 
 const removeEmptyBlocks = (outputData) => {
@@ -586,18 +623,20 @@ const linkLesson = (lessonName) =>
 		}
 	)
 
-const editCurrentLesson = (isRetry = false) => {
+const editCurrentLesson = (version, snapshot, isRetry = false) => {
 	// Catch the re-thrown rejection: a save racing a delete 404s harmlessly.
-	editLesson
+	return editLesson
 		.submit(
 			{
 				lesson: lessonDetails.data.lesson.name,
+				snapshot,
 			},
 			{
 				validate() {
 					return validateLesson()
 				},
 				onSuccess() {
+					if (lessonDeleted || revision !== version) return
 					isDirty.value = false
 					emit('saved', {
 						name: lessonDetails.data.lesson.name,
@@ -614,11 +653,11 @@ const editCurrentLesson = (isRetry = false) => {
 			// editor; re-resolve it by index and retry once (a plain reload would
 			// drop the unsaved edits we're saving).
 			if (!isRetry && err?.exc_type === 'DoesNotExistError') {
-				resolveLessonName().then((name) => {
-					if (name) editCurrentLesson(true)
-					else toast.error(err.messages?.[0] || err.message || err)
+				return resolveLessonName().then((name) => {
+					if (lessonDeleted || revision !== version) return
+					if (name) return editCurrentLesson(version, snapshot, true)
+					toast.error(err.messages?.[0] || err.message || err)
 				})
-				return
 			}
 			toast.error(err.messages?.[0] || err.message || err)
 		})

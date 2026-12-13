@@ -2931,6 +2931,23 @@ def apply_task_number_range(
 	return (first, last), filtered
 
 
+def trainer_question_fields(task, html, options, written_solution):
+	question_data = {
+		"doctype": "LMS Question", "question": html,
+		"type": "Open Ended" if written_solution else ("Choices" if options else "User Input"),
+	}
+	if written_solution:
+		pass
+	elif options:
+		question_data["multiple"] = int(len(task["correct_options"]) > 1)
+		for index, option in enumerate(options, start=1):
+			question_data[f"option_{index}"] = option
+			question_data[f"is_correct_{index}"] = int(index in task["correct_options"])
+	else:
+		question_data["possibility_1"] = str(task["answer"])
+	return question_data
+
+
 @frappe.whitelist(methods=["POST"])
 def import_pdf_trainer(
 	pdf_file: str,
@@ -2998,19 +3015,8 @@ def import_pdf_trainer(
 			# so neither options nor an auto-checked answer apply. The type
 			# stays editable in the quiz editor for the user's review.
 			written_solution = task.get("written_solution") is True
-			question_data = {
-				"doctype": "LMS Question", "question": _ai_question_html(task, image_file.file_url),
-				"type": "Open Ended" if written_solution else ("Choices" if options else "User Input"),
-			}
-			if written_solution:
-				pass
-			elif options:
-				question_data["multiple"] = int(len(task["correct_options"]) > 1)
-				for index, option in enumerate(options, start=1):
-					question_data[f"option_{index}"] = option
-					question_data[f"is_correct_{index}"] = int(index in task["correct_options"])
-			else:
-				question_data["possibility_1"] = str(task["answer"])
+			question_data = trainer_question_fields(task, _ai_question_html(task, image_file.file_url), options, written_solution)
+			if not written_solution and not options:
 				if int(task["number"]) in answer_crops:
 					answer_file = _store_answer_image(answer_crops[int(task["number"])], quiz.name, int(task["number"]))
 					created_file_names.append(answer_file.name)

@@ -3,7 +3,7 @@ import { describe, expect, it, vi, afterEach } from 'vitest'
 
 const script = readFileSync(
 	`${process.cwd()}/../lms/public/js/mytutor-login.js`,
-	'utf8'
+	'utf8',
 )
 
 afterEach(() => {
@@ -28,7 +28,7 @@ describe('native login presentation enhancement', () => {
 		}
 		run()
 		const button = document.querySelector<HTMLButtonElement>(
-			'.lms-password-toggle'
+			'.lms-password-toggle',
 		)!
 		expect(button.type).toBe('button')
 		expect(button.getAttribute('aria-label')).toBe('Show password')
@@ -49,5 +49,102 @@ describe('native login presentation enhancement', () => {
 		new Function(script)()
 		document.dispatchEvent(new Event('DOMContentLoaded'))
 		expect(document.body.innerHTML).toBe('<main>Other app</main>')
+	})
+})
+
+describe('periodic login grid', () => {
+	function render(extra = '') {
+		document.body.dataset.path = 'login'
+		document.body.innerHTML = `<div id="page-login"><section class="for-login">
+   <div class="login-content"><form class="form-login">
+    <input id="login_email" autocomplete="username">
+    <div class="password-field"><input id="login_password" type="password"></div>
+    <div class="page-card-actions"><button type="submit">Continue</button>${extra}</div>
+   </form></div></section><section class="for-forgot"><input id="forgot_email"></section></div>`
+		const submit = document.querySelector<HTMLButtonElement>(
+			'button[type=submit]',
+		)!
+		const email = document.querySelector('#login_email')
+		new Function(script)()
+		document.dispatchEvent(new Event('DOMContentLoaded'))
+		return { submit, email }
+	}
+
+	it('preserves Frappe submission and leaves recovery and alternative providers alone', () => {
+		const { submit, email } = render()
+		expect(document.querySelector('#login_email')).toBe(email)
+		expect(email?.getAttribute('placeholder')).toBe('Логин')
+		expect(
+			document.querySelector('#login_password')?.getAttribute('placeholder'),
+		).toBe('Пароль')
+		expect(
+			document.querySelector('#forgot_email')?.hasAttribute('placeholder'),
+		).toBe(false)
+		const handler = vi.fn((e: Event) => e.preventDefault())
+		document.querySelector('form')!.addEventListener('submit', handler)
+		expect(document.querySelector('.lms-login-submit')).toBe(submit)
+		submit.click()
+		expect(handler).toHaveBeenCalledOnce()
+		render('<button class="btn-ldap-login">LDAP</button>')
+		expect(document.querySelector('.lms-elements')).toBeNull()
+	})
+
+	it('keeps 118 distinct elements outside the form on both grids', () => {
+		render()
+		new Function(script)()
+		document.dispatchEvent(new Event('DOMContentLoaded'))
+		const buttons = Array.from(
+			document.querySelectorAll<HTMLButtonElement>('.lms-elements > button'),
+		)
+		expect(
+			buttons.map((b) => Number(b.dataset.number)).sort((a, b) => a - b),
+		).toEqual(Array.from({ length: 118 }, (_, i) => i + 1))
+		expect(buttons.every((b) => b.type === 'button' && !b.form)).toBe(true)
+		for (const [grid, start, end, left, right] of [
+			['--phone', 1, 2, 2, 8],
+			['--desktop', 2, 3, 3, 12],
+		] as const) {
+			const occupied = new Set<string>()
+			for (const cell of document.querySelectorAll<HTMLElement>(
+				'.lms-elements > :is(button,span)',
+			)) {
+				const position = cell.style.getPropertyValue(grid)
+				const [row, col] = position.split('/').map(Number)
+				expect(row >= start && row <= end && col >= left && col <= right).toBe(
+					false,
+				)
+				occupied.add(position)
+			}
+			expect(occupied.size).toBe(120)
+		}
+	})
+
+	it('switches descriptions and closes on Escape, outside click and close button', () => {
+		render()
+		const card = document.querySelector<HTMLElement>('#lms-element-info')!
+		const iron =
+			document.querySelector<HTMLButtonElement>('[data-number="26"]')!
+		const gold =
+			document.querySelector<HTMLButtonElement>('[data-number="79"]')!
+		for (const button of [iron, gold]) {
+			vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(
+				new DOMRect(80, 100, 32, 48),
+			)
+		}
+		iron.click()
+		expect(card.hidden).toBe(false)
+		expect(card.textContent).toContain('Железо')
+		gold.click()
+		expect(card.textContent).toContain('Золото')
+		expect(iron.getAttribute('aria-expanded')).toBe('false')
+		document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+		expect(card.hidden).toBe(true)
+		expect(document.activeElement).toBe(gold)
+		iron.click()
+		document.body.click()
+		expect(card.hidden).toBe(true)
+		iron.click()
+		card.querySelector('button')!.click()
+		expect(card.hidden).toBe(true)
 	})
 })

@@ -25,6 +25,10 @@
 				</button>
 			</div>
 		</div>
+		<details v-if="common" class="common">
+			<summary>Общее условие</summary>
+			<div class="prompt" v-safe-html:rich="common"></div>
+		</details>
 		<div
 			v-show="!reading"
 			class="prompt"
@@ -221,9 +225,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { AnswerVerdict, QuizQuestionDetails, QuizQuestionRow } from '@/types'
-import { paperOptions, paperPrompt } from '@/utils/quizPaper'
+import { paperOptions, paperPrompt, sharedInstruction } from '@/utils/quizPaper'
 
 const props = defineProps<{
+	previousPrompt?: string
 	details: QuizQuestionDetails
 	question: QuizQuestionRow
 	answer: (string | null | undefined)[]
@@ -256,17 +261,23 @@ function imageClick(event: MouseEvent) {
 }
 const checked = computed(() => !!props.verdict.length)
 const prompt = computed(() => paperPrompt(props.details.question))
+const common = computed(() =>
+	props.previousPrompt
+		? sharedInstruction([props.previousPrompt, props.details.question])
+		: ''
+)
 const questionHtml = computed(() =>
 	prompt.value.imported
 		? props.details.question.replace(/^\s*<p>Task \d+<\/p>/i, '')
-		: props.details.question
+		: props.details.question.slice(common.value.length)
 )
 const options = computed(() => paperOptions(props.details))
 const choices = computed(() => props.details.type === 'Choices')
 const numbered = computed(
 	() =>
-		prompt.value.imported &&
-		options.value.some((o) => !o.caption || /\n|Запишите|Ответ:/.test(o.caption))
+		(options.value.length > 0 && options.value.every((o) => o.value === String(o.index))) ||
+		(prompt.value.imported &&
+			options.value.some((o) => !o.caption || /\n|Запишите|Ответ:/.test(o.caption)))
 )
 const compact = computed(
 	() =>
@@ -433,6 +444,13 @@ function paste(e: ClipboardEvent) {
 	width: 16px;
 	height: 16px;
 	flex-shrink: 0;
+}
+.common summary {
+	cursor: pointer;
+	color: var(--teal);
+	font-weight: 500;
+	font-size: 14px;
+	padding: 6px 0;
 }
 .prompt,
 .reading {

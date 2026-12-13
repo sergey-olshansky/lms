@@ -1,82 +1,378 @@
-// Preserve Frappe's login form, handlers, fields and hash states. Only provide
-// accessible presentation text for the CSS login composition.
-// Keep the SVG as the native handler target; add real keyboard/touch semantics.
-const enhancePasswordToggle = () => {
-	const glyph = document.querySelector(
-		"#page-login .password-field svg.toggle-password"
-	);
-	if (!glyph || glyph.closest("button")) return;
-	const input = document.querySelector("#login_password");
-	const button = document.createElement("button");
-	button.type = "button";
-	button.className = "lms-password-toggle";
-	button.setAttribute("aria-controls", "login_password");
-	const sync = () => {
-		const visible = input.type === "text";
-		button.setAttribute(
-			"aria-label",
-			__(visible ? "Hide password" : "Show password")
+(() => {
+	// Keep the SVG as the native handler target; add real keyboard/touch semantics.
+	const enhancePasswordToggle = () => {
+		const glyph = document.querySelector(
+			"#page-login .password-field svg.toggle-password",
 		);
-		button.setAttribute("aria-pressed", String(visible));
-	};
-	glyph.setAttribute("aria-hidden", "true");
-	glyph.parentNode.insertBefore(button, glyph);
-	button.append(glyph);
-	button.addEventListener("click", (event) => {
-		if (!glyph.contains(event.target))
-			glyph.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		if (!glyph || glyph.closest("button")) return;
+		const input = document.querySelector("#login_password");
+		if (!input) return;
+		const button = document.createElement("button");
+		button.type = "button";
+		button.className = "lms-password-toggle";
+		button.setAttribute("aria-controls", "login_password");
+		const sync = () => {
+			const visible = input.type === "text";
+			button.setAttribute(
+				"aria-label",
+				__(visible ? "Hide password" : "Show password"),
+			);
+			button.setAttribute("aria-pressed", String(visible));
+		};
+		glyph.setAttribute("aria-hidden", "true");
+		glyph.parentNode.insertBefore(button, glyph);
+		button.append(glyph);
+		button.addEventListener("click", (event) => {
+			if (!glyph.contains(event.target))
+				glyph.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+			sync();
+		});
+		new MutationObserver(sync).observe(input, {
+			attributes: true,
+			attributeFilter: ["type"],
+		});
 		sync();
-	});
-	new MutationObserver(sync).observe(input, {
-		attributes: true,
-		attributeFilter: ["type"],
-	});
-	sync();
-};
+	};
 
-const mountLoginPresentation = () => {
-	if (document.body.dataset.path !== "login") return;
-	enhancePasswordToggle();
-	const heading = document.querySelector(
-		"#page-login .for-login .page-card-head h4"
-	);
-	if (heading) heading.textContent = "С возвращением";
+	// In atomic number order. The two f-block series are displayed separately.
+	// prettier-ignore
+	const elements = [
+		["H", "Водород", "Самый лёгкий элемент. В каждой молекуле воды два атома водорода соединены с одним атомом кислорода."],
+		["He", "Гелий", "Лёгкий инертный газ. Воздушный шар с гелием поднимается, потому что гелий легче воздуха."],
+		["Li", "Литий", "Самый лёгкий металл. Ионы лития переносят заряд между электродами в аккумуляторах смартфонов."],
+		["Be", "Бериллий", "Лёгкий и жёсткий металл. Из него сделаны сегменты главного зеркала телескопа «Джеймс Уэбб»."],
+		["B", "Бор", "Оксид бора входит в состав жаростойкого стекла, которое выдерживает резкие перепады температуры."],
+		["C", "Углерод", "Алмаз и графит состоят из углерода. Их свойства различаются из-за расположения атомов."],
+		["N", "Азот", "Составляет около 78 % объёма сухого воздуха. Входит в состав белков и ДНК."],
+		["O", "Кислород", "Составляет около пятой части воздуха. Клетки используют его для получения энергии из питательных веществ."],
+		["F", "Фтор", "Самый электроотрицательный элемент. Его ионы помогают защищать зубную эмаль от кариеса."],
+		["Ne", "Неон", "В газоразрядных трубках светится красно-оранжевым светом."],
+		["Na", "Натрий", "Мягкий металл. Вместе с хлором образует хлорид натрия — поваренную соль."],
+		["Mg", "Магний", "В центре молекулы хлорофилла находится ион магния. Хлорофилл помогает растениям поглощать свет."],
+		["Al", "Алюминий", "Лёгкий металл. Тонкая плёнка оксида на поверхности защищает его от дальнейшего окисления."],
+		["Si", "Кремний", "Полупроводник, из которого делают микросхемы и солнечные батареи."],
+		["P", "Фосфор", "Входит в состав ДНК. Соединения фосфора придают костям и зубам твёрдость."],
+		["S", "Сера", "Жёлтое кристаллическое вещество. Связи между атомами серы помогают белкам сохранять форму."],
+		["Cl", "Хлор", "Входит в состав поваренной соли. Соединения хлора применяют для обеззараживания воды."],
+		["Ar", "Аргон", "Самый распространённый благородный газ в атмосфере Земли. Заполняет пространство между стёклами в стеклопакетах."],
+		["K", "Калий", "Ионы калия участвуют в передаче нервных импульсов и работе мышц."],
+		["Ca", "Кальций", "Входит в состав костей и зубов. Мел и яичная скорлупа состоят в основном из карбоната кальция."],
+		["Sc", "Скандий", "Небольшие добавки скандия повышают прочность алюминиевых сплавов."],
+		["Ti", "Титан", "Прочный и лёгкий металл, устойчивый к коррозии. Из него делают медицинские имплантаты."],
+		["V", "Ванадий", "Добавки ванадия повышают прочность стали. Его соединения используют в аккумуляторах для электростанций."],
+		["Cr", "Хром", "Помогает нержавеющей стали сопротивляться коррозии. Ионы хрома придают рубину красный цвет."],
+		["Mn", "Марганец", "Входит в состав сталей. Диоксид марганца используют в щелочных батарейках."],
+		["Fe", "Железо", "Основа стали. В составе гемоглобина ионы железа связывают кислород и помогают переносить его по организму."],
+		["Co", "Кобальт", "Входит в состав витамина B₁₂. Соединения кобальта окрашивают стекло в насыщенный синий цвет."],
+		["Ni", "Никель", "Устойчивый к коррозии металл. Входит в состав нержавеющей стали и монетных сплавов."],
+		["Cu", "Медь", "Хорошо проводит электрический ток. Из неё делают провода и дорожки печатных плат."],
+		["Zn", "Цинк", "Покрытие из цинка защищает сталь от ржавчины. Сплав меди с цинком называют латунью."],
+		["Ga", "Галлий", "Плавится примерно при 30 °C. Его соединения используют в светодиодах."],
+		["Ge", "Германий", "Полупроводник, прозрачный для части инфракрасного излучения. Из него делают линзы тепловизоров."],
+		["As", "Мышьяк", "В соединении с галлием образует полупроводник, который используют в лазерных диодах."],
+		["Se", "Селен", "Необходим организму в малых количествах. Входит в состав ферментов, защищающих клетки от окисления."],
+		["Br", "Бром", "При комнатной температуре представляет собой красно-бурую жидкость. Бромид серебра чувствителен к свету."],
+		["Kr", "Криптон", "Редкий благородный газ. Его используют в лампах и энергосберегающих стеклопакетах."],
+		["Rb", "Рубидий", "Мягкий щелочной металл. Переходы между состояниями его атомов служат основой точных атомных часов."],
+		["Sr", "Стронций", "Его соли окрашивают пламя в красный цвет. В природе встречается в минерале целестине."],
+		["Y", "Иттрий", "Входит в состав кристаллов, которые используют в лазерах."],
+		["Zr", "Цирконий", "Устойчив к коррозии. Из его диоксида делают прочную керамику для зубных коронок."],
+		["Nb", "Ниобий", "Сплав ниобия с титаном используют в сверхпроводящих магнитах томографов."],
+		["Mo", "Молибден", "Тугоплавкий металл. Помогает сталям сохранять прочность при высоких температурах."],
+		["Tc", "Технеций", "Первый элемент, полученный искусственно. Один из его изотопов используют для медицинской диагностики."],
+		["Ru", "Рутений", "Металл платиновой группы. Его добавляют в сплавы для повышения твёрдости и износостойкости."],
+		["Rh", "Родий", "Хорошо отражает свет. Тонким слоем родия покрывают украшения из белого золота."],
+		["Pd", "Палладий", "Способен поглощать водород. В автомобильных катализаторах помогает очищать выхлопные газы."],
+		["Ag", "Серебро", "Среди металлов лучше всего проводит электрический ток при комнатной температуре."],
+		["Cd", "Кадмий", "Его соединения используют в тонкоплёночных солнечных батареях. Сам металл токсичен."],
+		["In", "Индий", "Прозрачное проводящее покрытие из оксидов индия и олова используют в сенсорных экранах."],
+		["Sn", "Олово", "Входит в состав припоев. Сплав меди с оловом называют оловянной бронзой."],
+		["Sb", "Сурьма", "Придаёт твёрдость сплавам свинца. В природе встречается в минерале антимоните."],
+		["Te", "Теллур", "В соединении с висмутом образует материал, который позволяет превращать разность температур в электрическое напряжение."],
+		["I", "Иод", "Необходим для образования гормонов щитовидной железы. При нагревании образует фиолетовые пары."],
+		["Xe", "Ксенон", "Тяжёлый благородный газ. Его используют в ярких лампах и ионных двигателях спутников."],
+		["Cs", "Цезий", "По частоте определённого перехода в атомах цезия-133 установлена длительность секунды."],
+		["Ba", "Барий", "Сульфат бария плохо пропускает рентгеновские лучи. Его используют как контрастное вещество."],
+		["La", "Лантан", "Оксид лантана добавляют в оптическое стекло для объективов с высоким показателем преломления."],
+		["Ce", "Церий", "Самый распространённый лантаноид в земной коре. Его диоксид используют для полировки стекла."],
+		["Pr", "Празеодим", "Его соединения придают стеклу жёлто-зелёные оттенки."],
+		["Nd", "Неодим", "Входит в состав мощных постоянных магнитов для наушников и электродвигателей."],
+		["Pm", "Прометий", "Радиоактивный лантаноид без стабильных изотопов. Назван в честь Прометея."],
+		["Sm", "Самарий", "В сплаве с кобальтом образует магниты, которые сохраняют свойства при нагревании."],
+		["Eu", "Европий", "Его соединения дают яркое красное свечение в люминофорах экранов и ламп."],
+		["Gd", "Гадолиний", "Ионы гадолиния в составе комплексных соединений помогают повысить контрастность снимков МРТ."],
+		["Tb", "Тербий", "Его соединения используют в зелёных люминофорах для ламп и дисплеев."],
+		["Dy", "Диспрозий", "Помогает неодимовым магнитам сохранять магнитные свойства при высокой температуре."],
+		["Ho", "Гольмий", "Лантаноид с ярко выраженными магнитными свойствами. Назван в честь Стокгольма."],
+		["Er", "Эрбий", "Ионы эрбия усиливают световые сигналы в оптоволоконных линиях связи."],
+		["Tm", "Тулий", "Один из самых редких природных лантаноидов. Его ионы используют в инфракрасных лазерах."],
+		["Yb", "Иттербий", "Входит в состав активной среды волоконных лазеров. Назван в честь шведского посёлка Иттербю."],
+		["Lu", "Лютеций", "Завершает ряд лантаноидов. Кристаллы с лютецием используют в детекторах медицинских томографов."],
+		["Hf", "Гафний", "Диоксид гафния служит тонким изолирующим слоем в транзисторах современных процессоров."],
+		["Ta", "Тантал", "Устойчивый к коррозии металл. Из него делают компактные конденсаторы для электроники."],
+		["W", "Вольфрам", "Самый тугоплавкий металл. Из него делают нити ламп накаливания."],
+		["Re", "Рений", "Помогает жаропрочным сплавам сохранять свойства в турбинах авиационных двигателей."],
+		["Os", "Осмий", "Один из самых плотных металлов. При одинаковом объёме он почти вдвое тяжелее свинца."],
+		["Ir", "Иридий", "Очень устойчив к коррозии и нагреву. Из него делают электроды свечей зажигания."],
+		["Pt", "Платина", "Благородный металл. Ускоряет химические реакции в автомобильных катализаторах."],
+		["Au", "Золото", "Очень пластичный металл. Его можно раскатать в тончайшие листы сусального золота."],
+		["Hg", "Ртуть", "Серебристый металл, жидкий при комнатной температуре. Раньше его широко применяли в термометрах."],
+		["Tl", "Таллий", "Мягкий металл. Название связано с яркой зелёной линией в его спектре."],
+		["Pb", "Свинец", "Плотный мягкий металл. Его используют для защиты от рентгеновского излучения."],
+		["Bi", "Висмут", "При затвердевании расширяется. Радужные оттенки его кристаллам придаёт тонкая оксидная плёнка."],
+		["Po", "Полоний", "Радиоактивный элемент. Мария и Пьер Кюри назвали его в честь Польши."],
+		["At", "Астат", "Крайне редкий радиоактивный галоген. В природе образуется при распаде более тяжёлых ядер."],
+		["Rn", "Радон", "Радиоактивный благородный газ. Образуется при распаде радия в горных породах."],
+		["Fr", "Франций", "Радиоактивный щелочной металл. Назван в честь Франции, где его открыла Маргарита Перей."],
+		["Ra", "Радий", "Радиоактивный металл. При распаде ядер радия-226 образуется газ радон."],
+		["Ac", "Актиний", "Открывает ряд актиноидов. Его название происходит от греческого слова «луч»."],
+		["Th", "Торий", "Радиоактивный металл, который встречается в минерале монаците. Назван в честь скандинавского бога Тора."],
+		["Pa", "Протактиний", "Редкий актиноид. Название связано с тем, что при распаде протактиния-231 образуется актиний."],
+		["U", "Уран", "Тяжёлый природный элемент. По соотношению изотопов урана и свинца определяют возраст горных пород."],
+		["Np", "Нептуний", "Первый элемент за ураном в таблице. Назван в честь планеты Нептун."],
+		["Pu", "Плутоний", "Радиоактивный актиноид. Его название продолжает ряд элементов, названных в честь Урана, Нептуна и Плутона."],
+		["Am", "Америций", "Полученный искусственно актиноид. Назван в честь Америки по аналогии с европием."],
+		["Cm", "Кюрий", "Радиоактивный элемент, названный в честь исследователей радиоактивности Марии и Пьера Кюри."],
+		["Bk", "Берклий", "Синтетический актиноид. Назван в честь города Беркли в Калифорнии, где его впервые получили."],
+		["Cf", "Калифорний", "Радиоактивный актиноид. Назван в честь штата Калифорния и Калифорнийского университета."],
+		["Es", "Эйнштейний", "Искусственно полученный элемент. Назван в честь физика Альберта Эйнштейна."],
+		["Fm", "Фермий", "Радиоактивный актиноид, названный в честь итальянского физика Энрико Ферми."],
+		["Md", "Менделевий", "Назван в честь Дмитрия Менделеева, открывшего периодический закон."],
+		["No", "Нобелий", "Синтетический актиноид. Носит имя Альфреда Нобеля, учредителя Нобелевской премии."],
+		["Lr", "Лоуренсий", "Завершает ряд актиноидов. Назван в честь Эрнеста Лоуренса, изобретателя циклотрона."],
+		["Rf", "Резерфордий", "Элемент четвёртой группы. Назван в честь Эрнеста Резерфорда, предложившего ядерную модель атома."],
+		["Db", "Дубний", "Сверхтяжёлый элемент, названный в честь подмосковного города Дубны."],
+		["Sg", "Сиборгий", "Синтетический элемент шестой группы. Получил имя химика Гленна Сиборга ещё при его жизни."],
+		["Bh", "Борий", "Назван в честь Нильса Бора, предложившего модель атома с дискретными уровнями энергии."],
+		["Hs", "Хассий", "Назван в честь немецкой земли Гессен, где его впервые получили."],
+		["Mt", "Мейтнерий", "Сверхтяжёлый элемент, названный в честь физика Лизы Мейтнер."],
+		["Ds", "Дармштадтий", "Синтетический элемент десятой группы. Назван в честь немецкого города Дармштадта."],
+		["Rg", "Рентгений", "Находится в одной группе с медью, серебром и золотом. Назван в честь Вильгельма Рентгена."],
+		["Cn", "Коперниций", "Завершает двенадцатую группу таблицы. Носит имя астронома Николая Коперника."],
+		["Nh", "Нихоний", "Первый элемент, открытие которого признали за японскими учёными. «Нихон» — одно из названий Японии."],
+		["Fl", "Флеровий", "Сверхтяжёлый элемент. Назван в честь Лаборатории ядерных реакций имени Г. Н. Флёрова в Дубне."],
+		["Mc", "Московий", "Синтетический элемент пятнадцатой группы. Назван в честь Московской области."],
+		["Lv", "Ливерморий", "Находится в одной группе с кислородом и серой. Назван в честь Ливерморской национальной лаборатории."],
+		["Ts", "Теннессин", "Сверхтяжёлый элемент семнадцатой группы. Назван в честь американского штата Теннесси."],
+		["Og", "Оганесон", "Завершает седьмой период таблицы. Назван в честь физика Юрия Оганесяна."],
+	];
 
-	const content = document.querySelector("#page-login .page_content");
-	if (!content || content.querySelector(".lms-login-placeholder")) return;
-	const aside = document.createElement("aside");
-	aside.className = "lms-login-placeholder";
-	aside.setAttribute("aria-label", "Информация о курсе");
-	const text = document.createElement("p");
-	text.textContent = "Здесь будет информация о курсе";
-	aside.append(text);
-	const decoration = document.createElement("div");
-	decoration.className = "lms-login-placeholder-lines";
-	decoration.setAttribute("aria-hidden", "true");
-	for (const width of ["100%", "74%", "43%"]) {
-		const line = document.createElement("span");
-		line.style.width = width;
-		decoration.append(line);
+	function createTable() {
+		const table = document.createElement("div");
+		table.className = "lms-elements";
+		table.setAttribute("role", "group");
+		table.setAttribute("aria-label", "Таблица Менделеева");
+		// Each desktop row wraps after nine columns on phones (eight for the f-block).
+		const rows = [
+			[1, ...Array(16).fill(null), 2],
+			[3, 4, ...Array(10).fill(null), 5, 6, 7, 8, 9, 10],
+			[11, 12, ...Array(10).fill(null), 13, 14, 15, 16, 17, 18],
+		];
+		for (const start of [19, 37, 55, 87]) {
+			rows.push(
+				Array.from({ length: 18 }, (_, i) => {
+					if (start < 55 || i < 2) return start + i;
+					if (i === 2) return start === 55 ? "57–71" : "89–103";
+					return start + i + 14;
+				}),
+			);
+		}
+		for (const start of [57, 89])
+			rows.push(Array.from({ length: 15 }, (_, i) => start + i));
+		rows.forEach((row, r) =>
+			row.forEach((n, c) => {
+				if (!n) return;
+				const series = r >= 7;
+				const col = series ? c + 4 : c + 1;
+				// Keep the first two mobile rows free between H and He for the form.
+				let phoneRow = 1;
+				let phoneCol = col > 12 ? col - 9 : col;
+				if (r === 1 || r === 2) phoneRow = r + 2;
+				if (r >= 3) {
+					const wrap = series ? 8 : 9;
+					const firstRow = series ? 13 : 5;
+					const index = series ? r - 7 : r - 3;
+					phoneRow = firstRow + index * 2 + Math.floor(c / wrap);
+					phoneCol = (c % wrap) + 1;
+				}
+				const range = typeof n === "string";
+				const cell = document.createElement(range ? "span" : "button");
+				cell.style.setProperty(
+					"--desktop",
+					(series ? r + 2 : r + 1) + " / " + col,
+				);
+				cell.style.setProperty("--phone", phoneRow + " / " + phoneCol);
+				if (range) {
+					cell.textContent = n;
+					cell.className = "lms-series";
+				} else {
+					const [symbol, name] = elements[n - 1];
+					cell.type = "button";
+					cell.dataset.number = n;
+					cell.setAttribute(
+						"aria-label",
+						name + " · " + symbol + " · " + n,
+					);
+					cell.setAttribute("aria-expanded", "false");
+					cell.setAttribute("aria-controls", "lms-element-info");
+					const number = document.createElement("small");
+					number.textContent = n;
+					cell.append(number, symbol);
+					if (series) cell.className = "lms-f-block";
+					else if (
+						col <= 2 ||
+						col === 17 ||
+						[6, 7, 8, 15, 16, 34].includes(n)
+					)
+						cell.className = "lms-teal";
+					else if (col >= 13) cell.className = "lms-blue";
+				}
+				table.append(cell);
+			}),
+		);
+		return table;
 	}
-	aside.append(decoration);
-	content.prepend(aside);
-	const edge = document.createElement("span");
-	edge.className = "lms-ai-divider";
-	edge.setAttribute("aria-hidden", "true");
-	const third = document.createElement("span");
-	third.className = "lms-ai-stream-third";
-	edge.append(third);
-	const halo = document.createElement("span");
-	halo.className = "lms-ai-halo";
-	edge.append(halo);
-	content.append(edge);
-	window.lmsDividerMotion?.start(edge);
-};
 
-if (document.readyState === "loading") {
-	document.addEventListener("DOMContentLoaded", mountLoginPresentation, {
-		once: true,
-	});
-} else {
-	mountLoginPresentation();
-}
+	function illuminate(table) {
+		const cells = Array.from(table.children);
+		let frame;
+		function reset() {
+			cancelAnimationFrame(frame);
+			cells.forEach((cell) => cell.style.removeProperty("opacity"));
+		}
+		table.addEventListener("pointermove", (event) => {
+			if (event.pointerType === "touch") return;
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(() => {
+				const radius = table.clientWidth * 0.205;
+				if (!radius) return;
+				const bounds = cells.map((cell) =>
+					cell.getBoundingClientRect(),
+				);
+				bounds.forEach(({ x, y, width, height }, i) => {
+					const distance = Math.hypot(
+						event.clientX - x - width / 2,
+						event.clientY - y - height / 2,
+					);
+					const t = Math.max(0, 1 - distance / radius);
+					cells[i].style.opacity = t
+						? (0.14 + 0.86 * t * t * (3 - 2 * t)).toFixed(3)
+						: "";
+				});
+			});
+		});
+		table.addEventListener("pointerleave", reset);
+		table.addEventListener("pointercancel", reset);
+		window.addEventListener("blur", reset);
+	}
+
+	function enableDescriptions(table) {
+		const card = document.createElement("div");
+		card.id = "lms-element-info";
+		card.hidden = true;
+		card.setAttribute("role", "dialog");
+		card.setAttribute("aria-labelledby", "lms-element-title");
+		card.setAttribute("aria-describedby", "lms-element-fact");
+		card.innerHTML = `<button type="button" aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5L19 19M19 5L5 19"/></svg></button>
+ <div class="lms-element-head"><b></b><div><h2 id="lms-element-title"></h2><span></span></div></div><p id="lms-element-fact"></p>`;
+		table.append(card);
+		let selected;
+		function dismiss(restore = false) {
+			if (!selected) return;
+			selected.setAttribute("aria-expanded", "false");
+			card.hidden = true;
+			if (restore) selected.focus({ preventScroll: true });
+			selected = null;
+		}
+		function position() {
+			if (!selected) return;
+			const rect = selected.getBoundingClientRect();
+			if (!rect.width) return dismiss();
+			const width = card.offsetWidth,
+				height = card.offsetHeight;
+			let x = rect.left + (rect.width - width) / 2,
+				y = rect.top - height - 12;
+			if (y < 12) y = rect.bottom + 12;
+			if (y + height > innerHeight - 12) {
+				x =
+					rect.right + width + 24 <= innerWidth
+						? rect.right + 12
+						: rect.left - width - 12;
+				y = innerHeight - height - 12;
+			}
+			card.style.left =
+				Math.max(12, Math.min(x, innerWidth - width - 12)) + "px";
+			card.style.top = Math.max(12, y) + "px";
+		}
+		table.addEventListener("click", (event) => {
+			const cell = event.target.closest("[data-number]");
+			if (!cell) return;
+			if (selected === cell) return dismiss();
+			dismiss();
+			selected = cell;
+			const n = Number(cell.dataset.number);
+			const [symbol, name, fact] = elements[n - 1];
+			cell.setAttribute("aria-expanded", "true");
+			card.querySelector("b").textContent = symbol;
+			card.querySelector("h2").textContent = name;
+			card.querySelector("span").textContent = "Атомный номер " + n;
+			card.querySelector("p").textContent = fact;
+			card.hidden = false;
+			position();
+			if (!event.detail)
+				card.querySelector("button").focus({ preventScroll: true });
+		});
+		card.querySelector("button").onclick = () => dismiss(true);
+		document.addEventListener("keydown", (event) => {
+			if (event.key === "Escape") dismiss(true);
+		});
+		document.addEventListener("click", (event) => {
+			if (
+				selected &&
+				!card.contains(event.target) &&
+				!selected.contains(event.target)
+			)
+				dismiss();
+		});
+		window.addEventListener("hashchange", () => dismiss());
+		window.addEventListener("resize", position);
+		window.addEventListener("scroll", position);
+	}
+
+	function mountLoginPresentation() {
+		if (document.body.dataset.path !== "login") return;
+		enhancePasswordToggle();
+		const panel = document.querySelector(
+			"#page-login .for-login .login-content",
+		);
+		if (!panel || panel.querySelector(".lms-elements")) return;
+		const login = panel.querySelector("#login_email");
+		const password = panel.querySelector("#login_password");
+		const passwordField = password?.closest(".password-field");
+		const submit = panel.querySelector(".form-login button[type=submit]");
+		// Leave alternative authentication configurations to Frappe.
+		if (
+			!login ||
+			!passwordField ||
+			!submit ||
+			panel.querySelector(
+				".social-logins,.btn-ldap-login,.sign-up-message",
+			)
+		)
+			return;
+		login.placeholder = "Логин";
+		password.placeholder = "Пароль";
+		submit.setAttribute("aria-label", "Войти");
+		submit.classList.add("lms-login-submit");
+		passwordField.append(submit);
+		const table = createTable();
+		panel.append(table);
+		illuminate(table);
+		enableDescriptions(table);
+	}
+	if (document.readyState === "loading")
+		document.addEventListener("DOMContentLoaded", mountLoginPresentation, {
+			once: true,
+		});
+	else mountLoginPresentation();
+})();

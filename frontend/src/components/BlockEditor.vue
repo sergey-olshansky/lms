@@ -49,6 +49,9 @@ function handleBelowLastBlockClick(e) {
 // It's synthetic: stripped from save() output, and its own insertion is
 // suppressed so it never marks the lesson dirty or triggers an autosave.
 let suppressChange = false
+// Stored blank lines can separate two groups of images. They are not the
+// empty insertion point created by the editor at the end of the document.
+let savedBlankIds = new Set()
 
 function isEmptyTextBlock(block) {
 	if (block?.type !== 'markdown' && block?.type !== 'paragraph') return false
@@ -112,11 +115,34 @@ onBeforeUnmount(() => {
 })
 
 defineExpose({
+	insertImages(images) {
+		if (!editor) return
+		const count = editor.blocks.getBlocksCount()
+		const last = count && editor.blocks.getBlockByIndex(count - 1)
+		const index =
+			last &&
+			last.isEmpty &&
+			!savedBlankIds.has(last.id) &&
+			['markdown', 'paragraph'].includes(last.name)
+				? count - 1
+				: count
+		images.forEach((file, i) =>
+			editor.blocks.insert('upload', file, {}, index + i, false)
+		)
+		emit('change')
+		ensureTrailingBlock()
+	},
 	// All editor-instance access below is null-guarded: a debounced parent
 	// autosave can call these after onBeforeUnmount has nulled `editor`.
 	isReady: () => editor?.isReady ?? Promise.resolve(),
 	render: async (data) => {
 		if (!editor) return
+		savedBlankIds = new Set(
+			data.blocks
+				.filter(isEmptyTextBlock)
+				.map((block) => block.id)
+				.filter(Boolean)
+		)
 		await editor.render(data)
 		ensureTrailingBlock()
 	},
@@ -126,6 +152,7 @@ defineExpose({
 		// Drop the synthetic trailing empty block so it's never persisted.
 		if (
 			data.blocks.length &&
+			!savedBlankIds.has(data.blocks[data.blocks.length - 1].id) &&
 			isEmptyTextBlock(data.blocks[data.blocks.length - 1])
 		) {
 			data.blocks = data.blocks.slice(0, -1)

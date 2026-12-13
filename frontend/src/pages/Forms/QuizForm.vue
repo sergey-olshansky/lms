@@ -1,7 +1,7 @@
 <template>
 	<PageHeader :breadcrumbs="breadcrumbs" :loading="quizDetails.loading">
 		<template #actions>
-			<template v-if="!readOnlyMode">
+			<template v-if="!readOnlyMode && !isSample">
 				<Badge v-if="doc?.name" :theme="hasUnsavedWork ? 'amber' : 'green'">
 					{{ hasUnsavedWork ? __('Not saved') : __('Saved') }}
 				</Badge>
@@ -36,6 +36,10 @@
 		class="flex items-center justify-center py-20"
 	>
 		<LoadingIndicator class="size-5 text-ink-gray-5" />
+	</div>
+	<div v-else-if="isSample" class="flex-1 overflow-y-auto p-5">
+		<p class="mb-4 text-ink-gray-6">Эталонный образец · Только просмотр</p>
+		<Quiz :quizName="doc.name" preview />
 	</div>
 	<div
 		v-else-if="doc"
@@ -516,6 +520,8 @@ const isNew = computed(() => !props.quizID)
 const newQuiz = reactive({ title: '', passing_percentage: 100 })
 const doc = computed(() => (isNew.value ? newQuiz : quizDetails.value.doc))
 
+const isSample = computed(() => doc.value?.laboratory_origin === 'sample')
+
 const questions = computed(() => {
 	return quizDetails.value.doc?.questions || []
 })
@@ -533,6 +539,7 @@ const savedQuestions = () =>
 const canSave = computed(
 	() =>
 		!readOnlyMode &&
+		!isSample.value &&
 		quizDetails.value.isDirty &&
 		!draft.value &&
 		editingNames.size === 0
