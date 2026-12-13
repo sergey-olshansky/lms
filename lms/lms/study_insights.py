@@ -28,7 +28,7 @@ def evidence(attempts):
 	# A position is local to a test. Keep row identities on the server only.
 	return [
 		(a, c) for a in attempts[:3] for c in a.cells
-		if c["marks"] is not None and c["maximum"] > 0
+		if c["n"] is not None and c["marks"] is not None and c["maximum"] > 0
 	]
 
 

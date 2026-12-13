@@ -202,9 +202,10 @@ def render_attempt_report_html(doc, correct_answers: dict[str, list[str]] | None
 			row.get("question") or ""
 		).strip()
 
+		number = cint(row.get("quiz_position")) or index
 		parts.append(f'<div class="qrow {status}">')
 		parts.append(
-			f'<div class="q"><span class="qnum">Q{index}:</span>'
+			f'<div class="q"><span class="qnum">Q{number}:</span>'
 			+ (_absolute_asset_urls(_inline_private_images(question)) if question else _("Question text is not available"))
 			+ "</div>"
 		)

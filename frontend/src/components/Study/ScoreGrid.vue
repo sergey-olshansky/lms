@@ -153,11 +153,11 @@ const day = (d) =>
 		})
 		.replace(' г.', '')
 const columns = computed(() =>
-	props.attempts.map((a) => Object.fromEntries(a.cells.map((c) => [c.n, c])))
+	props.attempts.map((a) => Object.fromEntries(a.cells.filter((c) => c.n != null).map((c) => [c.n, c])))
 )
 const last = computed(() =>
 	props.attempts.reduce(
-		(max, a) => a.cells.reduce((m, r) => Math.max(m, r.n), max),
+		(max, a) => a.cells.reduce((m, r) => Math.max(m, r.n ?? 0), max),
 		0
 	)
 )

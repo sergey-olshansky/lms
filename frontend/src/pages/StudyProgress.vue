@@ -262,9 +262,9 @@
 					>Открыть проверку →</router-link
 				>
 				<div class="rows">
-					<div v-for="c in detail.cells" :key="c.n" class="row">
+					<div v-for="c in detail.cells" :key="c.row" class="row">
 						<div class="between">
-							<b>№ {{ c.n }}</b
+							<b>{{ c.n ? `№ ${c.n}` : 'Без номера' }}</b
 							><CheckLabel :method="c.method" /><span
 								>{{ c.marks === null ? '—' : c.marks }} / {{ c.maximum }}</span
 							>

@@ -87,6 +87,17 @@ const mountReport = (props: Record<string, unknown> = {}) =>
 	})
 
 describe('QuizAttemptReport', () => {
+	it('keeps canonical test positions when results arrive out of order or a question is skipped', () => {
+		const [one, , three] = results()
+		const w = mountReport({
+			results: [{ ...three, quiz_position: 3 }, { ...one, quiz_position: 1 }],
+		})
+		const rows = w.findAll('[data-testid="attempt-report-row"]')
+		expect(rows[0].text()).toContain('Q3:')
+		expect(rows[1].text()).toContain('Q1:')
+		w.unmount()
+	})
+
 	it('replays the answered questions with strict verdicts and attempt numbering', () => {
 		const wrapper = mountReport()
 		const rows = wrapper.findAll('[data-testid="attempt-report-row"]')
