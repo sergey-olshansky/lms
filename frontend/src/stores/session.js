@@ -1,3 +1,4 @@
+import { getLmsBasePath } from '@/utils/basePath'
 import { defineStore } from 'pinia'
 import { createResource } from 'frappe-ui'
 import { usersStore } from './user'
@@ -26,7 +27,8 @@ export const sessionStore = defineStore('lms-session', () => {
 		onSuccess() {
 			userResource.reset()
 			user.value = null
-			window.location.reload()
+			const home = encodeURIComponent(`/${getLmsBasePath()}`)
+			window.location.replace(`/login?redirect-to=${home}`)
 		},
 	})
 

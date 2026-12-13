@@ -265,8 +265,9 @@ const options = computed(() => paperOptions(props.details))
 const choices = computed(() => props.details.type === 'Choices')
 const numbered = computed(
 	() =>
-		prompt.value.imported &&
-		options.value.some((o) => !o.caption || /\n|Запишите|Ответ:/.test(o.caption))
+		(options.value.length > 0 && options.value.every((o) => o.value === String(o.index))) ||
+		(prompt.value.imported &&
+			options.value.some((o) => !o.caption || /\n|Запишите|Ответ:/.test(o.caption)))
 )
 const compact = computed(
 	() =>

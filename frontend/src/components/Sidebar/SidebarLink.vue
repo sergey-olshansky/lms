@@ -2,6 +2,7 @@
 	<SidebarItem
 		v-if="link && !link.onlyMobile"
 		:label="__(link.label)"
+		:class="{ 'lab-entry': link.to === 'Laboratory' }"
 		:icon="icon"
 		:route="target.route"
 		:href="safeUrl(target.href)"
@@ -93,3 +94,12 @@ const isActive = computed<boolean>(() =>
 	)
 )
 </script>
+
+<style scoped>
+.lab-entry {
+	color: #056c75;
+	background: linear-gradient(105deg, #fff, #e0faf6);
+	border-radius: 12px;
+	box-shadow: inset 4px 0 #16acb5;
+}
+</style>

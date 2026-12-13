@@ -206,6 +206,7 @@ def submit_quiz(
 		quiz,
 		[
 			"name",
+			"laboratory_origin",
 			"title",
 			"total_marks",
 			"passing_percentage",
@@ -282,6 +283,12 @@ def submit_quiz(
 	positions = {name: n for n, name in enumerate(quiz_questions, 1)}
 	for result in data["results"]:
 		result["quiz_position"] = positions.get(result["question_name"], 0)
+		if (
+			quiz_details.get("laboratory_origin")
+			and result["question_type"] == "Open Ended"
+			and result.get("ai_status") == "pending"
+		):
+			result["ai_status"] = "manual"
 	is_open_ended = any(row.get("question_type") == "Open Ended" for row in data["results"])
 	waiting = any(row.get("ai_status") for row in data["results"])
 	# The SAME validated pool feeds the score denominator and the persisted
