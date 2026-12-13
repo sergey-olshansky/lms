@@ -391,6 +391,7 @@
 				<template v-for="({ question, details, answer, verdict, correct }, qtidx) in sheet" :key="question.question">
 					<QuizPaperItem
 						v-if="details" :id="cardId(qtidx + 1)" :details="details"
+						:previous-prompt="sheet[qtidx - 1]?.details?.question"
 						:question="question" :answer="answer" :verdict="verdict" :correct="correct"
 						:busy="!!checking[question.question]" :can-check="canCheck"
 						:flagged="reviewQuestions.includes(qtidx + 1)"
@@ -854,6 +855,7 @@ import ResponsiveListView from '@/components/ResponsiveListView.vue'
 import ProctoringMonitor from '@/components/ProctoringMonitor.vue'
 import AssessmentCard from '@/components/Assessment/AssessmentCard.vue'
 import AssessmentCardHeader from '@/components/Assessment/AssessmentCardHeader.vue'
+import { pickPaperOption } from '@/utils/quizPaper'
 import QuizPaperItem from '@/components/Assessment/QuizPaperItem.vue'
 import FeedbackBanner from '@/components/Assessment/FeedbackBanner.vue'
 import QuizStats from '@/components/Assessment/QuizStats.vue'
@@ -1856,10 +1858,8 @@ const handleWarning = (
 
 const markAnswer = (idx: number, option: number) => {
 	const { details, answer } = sheet.value[idx]
-	const value = details[`option_${option}`]
-	if (!value) return
-	storeAnswer(idx, !details.multiple ? [value] : answer.includes(value)
-		? answer.filter(a => a !== value) : [...answer, value])
+	const next = pickPaperOption(details, answer, option)
+	if (next) storeAnswer(idx, next)
 }
 
 const checkAnswer = (idx: number): void => {

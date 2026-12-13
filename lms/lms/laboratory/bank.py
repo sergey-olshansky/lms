@@ -25,7 +25,7 @@ def connect(path):
 
 def catalog(db):
 	slots = db.execute(
-		"SELECT slot,source,title,count(*) AS total FROM entries WHERE slot>0 GROUP BY slot,source,title ORDER BY slot"
+		"SELECT slot,source,title,count(*) AS total,count(entry) AS ready FROM entries LEFT JOIN grading.ready ON entry=id WHERE slot>0 GROUP BY slot,source,title ORDER BY slot"
 	)
 	samples = db.execute(
 		"SELECT id,source,title,size,entry IS NOT NULL AS ready FROM entries LEFT JOIN grading.ready ON entry=id WHERE slot=0 ORDER BY ready DESC,entries.rowid"
@@ -83,6 +83,12 @@ def trainer_task(key, number):
 
 
 def numbered(html):
+	# Remove the empty answer box at the end of FIPI prompts. The quiz renders
+	# its own input. Leave tables with any content or attributes intact.
+	html = re.sub(
+		r"<div><br\s*/?><div><table><tr><td></td></tr></table></div><br\s*/?></div>\s*$", "", html
+	)
+
 	# A visible ordinal survives the rich text sanitizer and list-style resets.
 	def number_list(match):
 		body = match[1]
@@ -100,15 +106,21 @@ def find(db, slot, source, query, offset, selected):
 		raise ValueError
 	if selected and read(db, selected)["slot"] != slot:
 		raise ValueError
+	# Count matches before pinning the current selection, even if it is outside the filter.
 	matches = db.execute(
 		"""SELECT id FROM entries WHERE slot=? AND (?='' OR source=?)
-        AND instr(searchable,?) AND id!=? ORDER BY id LIMIT 6 OFFSET ?""",
-		(slot, source, source, query.strip().casefold(), selected, offset),
+		AND instr(searchable,?) ORDER BY id""",
+		(slot, source, source, query.strip().casefold()),
 	).fetchall()
-	ids = [row["id"] for row in matches[:5]]
+	candidates = [row["id"] for row in matches if row["id"] != selected]
+	ids = candidates[offset : offset + 5]
 	if selected and offset == 0:
 		ids.insert(0, selected)
-	return {"rows": [read(db, key) for key in ids], "more": len(matches) > 5}
+	return {
+		"rows": [read(db, key) for key in ids],
+		"more": len(candidates) > offset + 5,
+		"total": len(matches),
+	}
 
 
 def identities(entry):

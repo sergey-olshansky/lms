@@ -9,6 +9,25 @@ from lms.lms.test_helpers import BaseTestUtils
 
 
 class TestLaboratory(IntegrationTestCase):
+	def test_preview_shows_controls_without_answer_keys(self):
+		keys = [
+			dict(answers=["12"], count=3, unordered=True),
+			dict(answers=["42"], count=0, unordered=False),
+			{},
+			None,
+		]
+		items = [{"html": "<p>Question</p>"} for _ in keys]
+		with patch.object(api.bank, "grading", side_effect=keys):
+			api._preview(None, [{"id": "test", "items": items}], interactive=True)
+		self.assertEqual(
+			items[0]["controls"],
+			dict(type="Choices", multiple=1, option_1="1", option_2="2", option_3="3"),
+		)
+		self.assertEqual(items[1]["controls"], dict(type="User Input"))
+		self.assertEqual(items[2]["controls"], dict(type="Open Ended"))
+		self.assertNotIn("controls", items[3])
+		self.assertEqual(items[3]["mode"], "pending")
+
 	def test_sample_is_assignable_but_immutable(self):
 		token = frappe.generate_hash(length=12)
 		teacher = BaseTestUtils._create_user(

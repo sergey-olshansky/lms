@@ -49,7 +49,23 @@ class TestBank(unittest.TestCase):
 		with self.assertRaises(ValueError):
 			bank.trainer_task(dict(answers=["16"], count=5, unordered=True), 4)
 
+	def test_removes_only_empty_trailing_answer_box(self):
+		box = "<div><br/><div><table><tr><td></td></tr></table></div><br/></div>"
+		self.assertEqual(bank.numbered("<p>Question</p>" + box), "<p>Question</p>")
+		condition = box.replace("<td>", "<td>KCl")
+		self.assertEqual(bank.numbered(condition), condition)
+
 	def test_explicit_numbers(self):
 		self.assertEqual(
 			bank.numbered("<ul><li>Na</li><li>K</li></ul>"), "<div><b>1)</b> Na</div><div><b>2)</b> K</div>"
 		)
+
+	def test_catalog_counts_complete_blocks_and_search_ignores_outside_pin(self):
+		self.db.execute("ATTACH ':memory:' AS grading")
+		self.db.execute("CREATE TABLE grading.ready(entry PRIMARY KEY)")
+		self.db.execute("INSERT INTO grading.ready VALUES ('1')")
+		self.add(1, "other")
+		rows = bank.catalog(self.db)["slots"]
+		self.assertEqual((rows[0]["total"], rows[0]["ready"]), (2, 1))
+		self.assertEqual(bank.find(self.db, 1, "", "missing", 0, "1")["total"], 0)
+		self.assertEqual(bank.find(self.db, 1, "", "test", 0, "1")["total"], 2)

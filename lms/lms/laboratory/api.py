@@ -41,13 +41,27 @@ def _image(db, key):
 	return db.execute("SELECT content FROM images WHERE id=?", (key,)).fetchone()[0]
 
 
-def _preview(db, rows):
+def _trainer_fields(task, html):
+	from lms.lms.chemedge_pdf_import import trainer_question_fields
+
+	return trainer_question_fields(task, html, task.get("options"), task.get("written_solution"))
+
+
+def _preview(db, rows, *, interactive=False):
 	for entry in rows:
 		for i, item in enumerate(entry["items"]):
 			key = bank.grading(db, entry["id"], i, item)
 			item["mode"] = (
 				"pending" if key is None else "written" if not key else "choices" if key["count"] else "input"
 			)
+			if interactive and key is not None:
+				fields = _trainer_fields(bank.trainer_task(key, i + 1), "")
+				# Only the public controls. Never return grading fields or reference answers.
+				item["controls"] = {
+					name: value
+					for name, value in fields.items()
+					if name in ("type", "multiple") or re.fullmatch(r"option_\d+", name)
+				}
 			item["html"] = bank.numbered(item["html"])
 			item["html"] = ASSET.sub(
 				lambda m: "data:image/png;base64," + base64.b64encode(_image(db, m[1])).decode(), item["html"]
@@ -71,7 +85,7 @@ def preview(keys: list):
 		rows = [bank.read(db, key) for key in keys]
 		if len(rows) > 1 and any(not row["slot"] for row in rows):
 			raise ValueError
-		return _preview(db, rows)
+		return _preview(db, rows, interactive=True)
 
 
 @frappe.whitelist()
@@ -175,7 +189,6 @@ def prepare_keys(ids):
 
 
 def _insert(db, entries, title, origin):
-	from lms.lms.chemedge_pdf_import import trainer_question_fields
 	from lms.lms.quiz_ai.solve import verify_saved_key
 
 	# The request transaction includes every question, its private images and the quiz.
@@ -220,7 +233,7 @@ def _insert(db, entries, title, origin):
 			html = sanitize_html(ASSET.sub(attach, bank.numbered(item["html"])))
 			if not html.strip() or len(html.encode()) > 65535:
 				frappe.throw("Не удалось сохранить условие задания целиком.")
-			fields = trainer_question_fields(task, html, task.get("options"), task.get("written_solution"))
+			fields = _trainer_fields(task, html)
 			fields["marks"] = item["marks"]
 			if fields["type"] == "User Input":
 				for n, alternative in enumerate(key["answers"][1:], 2):

@@ -1,8 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { sharedInstruction } from '@/utils/quizPaper'
+import safeHtml from '@/directives/safeHtml'
 import Laboratory from '@/laboratory/Laboratory.vue'
 
 const mocks = vi.hoisted(() => ({
+	currentRoute: { value: {} },
 	call: vi.fn(),
 	push: vi.fn(),
 	replace: vi.fn(),
@@ -24,6 +27,7 @@ vi.mock('@/components/Modals/ImportChemedgePdfTrainerModal.vue', () => ({
 const mountPage = (teacher = true) =>
 	mount(Laboratory, {
 		global: {
+			directives: { safeHtml },
 			mocks: { __: (text: string) => text },
 			provide: { $user: { data: { is_instructor: teacher } } },
 			stubs: { StudyDialog: { template: '<section><slot/></section>' } },
@@ -31,12 +35,23 @@ const mountPage = (teacher = true) =>
 	})
 beforeEach(() => {
 	vi.clearAllMocks()
+	mocks.currentRoute.value = {}
 	HTMLElement.prototype.scrollIntoView = vi.fn()
 	mocks.call.mockImplementation(async (method) => {
 		switch (method.split('.').pop()) {
 			case 'catalog':
 				return {
-					slots: [{ slot: 1, title: 'Атом', source: 'ФИПИ' }],
+					slots: [
+						{ slot: 1, title: 'Атом', source: 'ФИПИ', total: 11, ready: 8 },
+						{ slot: 1, title: 'Атом', source: 'Другой', total: 10, ready: 9 },
+						{
+							slot: 4,
+							title: 'Химическая связь',
+							source: 'Другой',
+							total: 2,
+							ready: 1,
+						},
+					],
 					samples: [
 						{ id: 'sample1', source: 'ФИПИ', title: 'Демоверсия', size: 45 },
 					],
@@ -87,12 +102,12 @@ it('keeps a linked block selected for replacement', async () => {
 	await flushPromises()
 	await page.get('article button').trigger('click')
 	await flushPromises()
-	expect(page.text()).toContain('Заполнено 3')
-	await page.get('.picked button').trigger('click')
+	expect(page.get('.meter').text()).toContain('3 из 34')
+	expect(page.get('.picked button').text()).toBe('Убрать')
 	await page.get('article:not(.picked) button').trigger('click')
 	await flushPromises()
 	expect(page.get('.picked').text()).toContain('B')
-	expect(page.text()).toContain('Заполнено 3')
+	expect(page.get('.meter').text()).toContain('3 из 34')
 })
 
 it('opens the PDF importer from the shared laboratory header even without bank data', async () => {
@@ -116,14 +131,159 @@ it('waits for missing keys and saves the same sample once', async () => {
 		expect(page.text()).toContain('Осталось 2 из 34')
 		expect(mocks.push).not.toHaveBeenCalled()
 		await vi.advanceTimersByTimeAsync(5000)
-		expect(mocks.call).toHaveBeenLastCalledWith('lms.lms.laboratory.api.create', {
-			sample: 'sample1',
-			keys: [],
-			waiting: 1,
-		})
+		expect(mocks.call).toHaveBeenLastCalledWith(
+			'lms.lms.laboratory.api.create',
+			{
+				sample: 'sample1',
+				keys: [],
+				waiting: 1,
+			}
+		)
 		expect(mocks.push).toHaveBeenCalledTimes(1)
 	} finally {
 		vi.useRealTimers()
 		page.unmount()
 	}
+})
+
+it('counts whole blocks, filters topics by source and switches the main list', async () => {
+	const page = mountPage()
+	await flushPromises()
+	expect(page.get('.topic-volume').text()).toContain('11 блоков')
+	await page.get('.browse').trigger('click')
+	const fourth = page.findAll('button.topic-line')[1]
+	expect(fourth.attributes('disabled')).toBeDefined()
+	expect(page.text()).not.toContain('Выбрать готовый тест')
+	expect(page.findAll('button.topic-line')).toHaveLength(31)
+	expect(page.get('button.topic-line').text()).toContain('11')
+	await page.get('.synthesis select').setValue('')
+	await flushPromises()
+	expect(page.get('.topic-volume').text()).toContain('21 блок')
+	expect(page.get('.topic-volume').text()).toContain('17 без ожидания')
+	expect(page.get('.synthesis option').text()).toContain('65 заданий')
+	await fourth.trigger('click')
+	await flushPromises()
+	expect(page.get('.topic-volume').text()).toContain('2 задания')
+	expect(page.get('.browse').attributes('aria-expanded')).toBe('false')
+	expect(mocks.call).toHaveBeenLastCalledWith(
+		'lms.lms.laboratory.api.choices',
+		expect.objectContaining({ slot: 4, source: '' })
+	)
+})
+
+it('previews learner inputs without creating an attempt or sending answers', async () => {
+	String.prototype.format = function (...args: unknown[]) {
+		return this.replace(/\{(\d+)\}/g, (_match: string, index: number) =>
+			String(args[index])
+		)
+	}
+	const page = mountPage()
+	await flushPromises()
+	await page.get('article button').trigger('click')
+	await flushPromises()
+	const common =
+		'<table><tr><td>Для выполнения заданий используйте ряд элементов</td></tr></table>'
+	const items = [
+		{ type: 'Choices', option_1: '1', option_2: '2', multiple: 1 },
+		{ type: 'User Input' },
+		{ type: 'Open Ended' },
+	].map((controls, i) => ({
+		controls,
+		label: String(i + 1),
+		html: common + '<p>Задание ' + i + '</p>',
+	}))
+	mocks.call.mockResolvedValueOnce([{ id: 'A', items }])
+	await page.get('.footer button').trigger('click')
+	await flushPromises()
+	expect(page.findAll('.paper-item')).toHaveLength(3)
+	expect(page.findAll('details.common')).toHaveLength(2)
+	expect(page.get('details.common').text()).toContain('ряд элементов')
+	await page.get('.options input').setValue(true)
+	expect(page.get('.entry b').text()).toBe('1')
+	await page.get('textarea').setValue('42')
+	expect(page.get('.written').exists()).toBe(true)
+	expect(page.find('.check-now').exists()).toBe(false)
+	expect(mocks.call).toHaveBeenLastCalledWith(
+		'lms.lms.laboratory.api.preview',
+		{ keys: ['A'] }
+	)
+})
+
+it('only combines identical shared conditions in a linked block', async () => {
+	const page = mountPage()
+	await flushPromises()
+	const row = (id: string, last: string) => ({
+		id,
+		source: 'ФИПИ',
+		slot: 1,
+		items: ['Na', 'Na', last].map((text, i) => ({
+			label: String(i + 1),
+			html:
+				'<table><tr><td>Для выполнения заданий ' +
+				text +
+				'</td></tr></table><p>Задание ' +
+				i +
+				'</p>',
+		})),
+	})
+	mocks.call.mockResolvedValueOnce({
+		rows: [row('A', 'Na'), row('B', 'K')],
+		more: false,
+	})
+	await page.get('.synthesis select').setValue('')
+	await flushPromises()
+	const [same, different] = page.findAll('article')
+	expect(same.findAll('table')).toHaveLength(1)
+	expect(same.text()).toContain('Задание 2')
+	expect(different.findAll('table')).toHaveLength(3)
+})
+
+it('retains the selection across layout remounts only within the current visit', async () => {
+	const desktop = mountPage()
+	await flushPromises()
+	await desktop.get('.synthesis select').setValue('')
+	await flushPromises()
+	await desktop.get('article button').trigger('click')
+	await flushPromises()
+	desktop.unmount()
+	const mobile = mountPage()
+	await flushPromises()
+	expect(mobile.get('.meter').text()).toContain('3 из 34')
+	expect(mobile.get('.picked').text()).toContain('A')
+	expect(mocks.call).toHaveBeenLastCalledWith(
+		'lms.lms.laboratory.api.choices',
+		expect.objectContaining({ selected: 'A', source: '' })
+	)
+	mobile.unmount()
+	mocks.currentRoute.value = {}
+	const next = mountPage()
+	await flushPromises()
+	expect(next.get('.meter').text()).toContain('0 из 34')
+})
+
+it('shares complete paragraph and nested instructions, keeping each question intact', () => {
+	for (const prefix of [
+		'<p>Для выполнения заданий 1–3 используйте ряд химических элементов:</p> <p>1) Sn 2) K 3) B 4) C 5) Ca</p>',
+		'<div><div><p>Для выполнения заданий 1–3</p><div>1. Na 2. Li 3. K 4. H 5. N</div></div></div>',
+		'<div><p>Дан следующий перечень веществ: хлор, бром, вода.</p></div>',
+		'<p>Для выполнения задания используйте перечень веществ: хлор, бром, вода.</p>',
+	]) {
+		const questions = ['A', 'B', 'C'].map(
+			(q) => prefix + '<p>Выберите ' + q + '</p>'
+		)
+		expect(sharedInstruction(questions)).toBe(prefix)
+	}
+})
+it('keeps prompts with differing element orders, images or no separate question', () => {
+	const intro =
+		'<p>Для выполнения заданий 1–3 используйте ряд химических элементов:</p>'
+	expect(
+		sharedInstruction([
+			intro + '<p>1) Na 2) H</p>',
+			intro + '<p>1) H 2) Na</p>',
+		])
+	).toBe('')
+	const image = '<div>Для выполнения заданий <img src="/a.png"></div>'
+	expect(sharedInstruction([image + '<p>A</p>', image + '<p>B</p>'])).toBe('')
+	expect(sharedInstruction([intro, intro])).toBe('')
 })

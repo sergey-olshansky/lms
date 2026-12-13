@@ -50,3 +50,46 @@ export function paperOptions(details: QuizQuestionDetails) {
 	}
 	return options
 }
+
+export function pickPaperOption(
+	details: QuizQuestionDetails,
+	answer: (string | null | undefined)[],
+	option: number
+) {
+	const value = details[`option_${option}`]
+	if (!value) return
+	if (!details.multiple) return [value]
+	return answer.includes(value)
+		? answer.filter((a) => a !== value)
+		: [...answer, value]
+}
+
+// Linked prompts may start with a table, several paragraphs or nested divs.
+// Return the exact original bytes through the last complete shared block.
+// Never split a sentence, a formula or a row of elements at the first mismatch.
+export function sharedInstruction(questions: string[]) {
+	const first = questions[0]
+	if (questions.length < 2 || !/^\s*<(?:table|p|div)\b/i.test(first)) return ''
+	let limit = first.length
+	for (const text of questions.slice(1)) {
+		let i = 0
+		while (i < limit && first[i] === text[i]) i++
+		limit = i
+	}
+	const stack: string[] = []
+	let end = 0
+	const tags = /<(\/?)(table|div|p)\b[^>]*>/gi
+	for (const match of first.slice(0, limit).matchAll(tags)) {
+		const tag = match[2].toLowerCase()
+		if (!match[1]) stack.push(tag)
+		else if (stack.pop() !== tag) return ''
+		if (!stack.length) end = match.index! + match[0].length
+	}
+	const prefix = first.slice(0, end)
+	if (!end || /<img\b/i.test(prefix) || !questions.every(q => q.slice(end).trim())) return ''
+	const text = prefix.replace(/<[^>]*>/g, '').trim()
+	if (!/^(?:для выполнения задан(?:ий|ия)|дан следующий перечень веществ)/i.test(text)) return ''
+	// If only the introduction matched, keep the full instruction with each list.
+	if (/ряд химических элементов/i.test(text) && !/5\s*[.)]/.test(text)) return ''
+	return prefix
+}
