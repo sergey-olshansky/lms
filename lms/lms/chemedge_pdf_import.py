@@ -2799,6 +2799,7 @@ def _create_quiz(
 			"passing_percentage": 85,
 			"max_attempts": 2,
 			"show_answers": 1 if _parse_show_answers(show_answers) else 0,
+			"allow_self_check": 1,
 			"show_submission_history": 1,
 			"duration": None,
 			"enable_negative_marking": 0,

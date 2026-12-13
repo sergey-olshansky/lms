@@ -107,6 +107,7 @@ class QuizHarness(unittest.TestCase):
 		attachments.bind_draft_attachments = Mock(return_value=0)
 		for name, module in {
 			"lms.lms.quiz_ai": SimpleNamespace(grading=Mock()),
+			"lms.lms.quiz_sheet": SimpleNamespace(enforce=Mock(return_value=False)),
 			"lms.lms.quiz_submission_attachments": attachments,
 			"lms": ModuleType("lms"),
 			"lms.lms": ModuleType("lms.lms"),

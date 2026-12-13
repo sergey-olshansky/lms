@@ -188,6 +188,7 @@ def submit_quiz(
 	submission_reason: str = "manual",
 	violation_events: str | None = None,
 	question_pool: str | list | None = None,
+	check_revision: str | None = None,
 ):
 	if not isinstance(quiz, str):
 		frappe.throw(_("Invalid quiz."), frappe.ValidationError)
@@ -238,6 +239,11 @@ def submit_quiz(
 
 	# Never accept grades, AI verdicts, override flags or child row identities.
 	results = [{"question_name": row["question_name"], "answer": row.get("answer")} for row in results]
+	from lms.lms import quiz_sheet
+
+	had_checks = quiz_sheet.enforce(quiz, results, submitting=True)
+	if check_revision and quiz_sheet.version(quiz, writing=True) != check_revision:
+		frappe.throw(_("Эта попытка уже сдана. Обновите страницу."), frappe.ValidationError)
 	data = process_results(results, quiz_details)
 
 	# A retake only asks the never-credited questions; the credited answers of
@@ -322,6 +328,8 @@ def submit_quiz(
 	from lms.lms.doctype.lms_quiz.quiz_attempt_report import enqueue_attempt_report_email
 
 	enqueue_attempt_report_email(submission.name)
+	if had_checks:
+		quiz_sheet.clear(quiz)
 
 	# The auto-checked part's own preliminary figure (card #47): the overall
 	# score/percentage already includes the open part's denominator (its marks
@@ -1267,8 +1275,8 @@ def save_progress_after_quiz(quiz_details: dict, percentage: float):
 	save_progress(quiz_details.lesson, course)
 
 
-@frappe.whitelist()
-def check_answer(quiz: str, question: str, question_type: str, answers: str):
+@frappe.whitelist(methods=["POST"])
+def check_answer(quiz: str, question: str, question_type: str, answers: str, check_revision: str | None = None):
 	from lms.lms.permissions import can_access_quiz
 
 	if not can_access_quiz(quiz):
@@ -1283,15 +1291,14 @@ def check_answer(quiz: str, question: str, question_type: str, answers: str):
 	if not frappe.db.exists("LMS Quiz Question", {"parent": quiz, "question": question}):
 		frappe.throw(_("Question not found in this quiz."), frappe.PermissionError)
 
-	if not is_admin and not frappe.db.get_value("LMS Quiz", quiz, "show_answers"):
-		frappe.throw(
-			_("Live answer checking is not enabled for this quiz."),
-			frappe.PermissionError,
-		)
-
 	answers = _parse_json_arg(answers, _("answers")) if answers else []
 	if not isinstance(answers, list):
 		frappe.throw(_("Invalid answers submitted."), frappe.ValidationError)
+
+	if not is_admin:
+		from lms.lms import quiz_sheet
+
+		return quiz_sheet.check(quiz, question, answers, check_revision)
 
 	if question_type == "Choices":
 		return check_choice_answers(question, answers)

@@ -51,7 +51,13 @@ export const formatQuizSubtitle = (
 		parts.push(__('Written solution'))
 	}
 	const count = types.length
-	parts.push(`${count} ${count == 1 ? __('question') : __('questions')}`)
+	const noun = count === 1 ? __('question') : __('questions')
+	if (noun === 'вопросы' || noun === 'вопрос') {
+		const form = new Intl.PluralRules('ru').select(count)
+		parts.push(`${count} ${form === 'one' ? 'задание' : form === 'few' ? 'задания' : 'заданий'}`)
+	} else {
+		parts.push(`${count} ${noun}`)
+	}
 	if (passingPercentage) {
 		parts.push(__('pass at {0}%').format(passingPercentage))
 	}

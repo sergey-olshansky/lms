@@ -1534,6 +1534,7 @@ describe('owner R5 written-answer check action', () => {
 		expect(check.classes()).toContain('lms-quiz-secondary')
 		expect(wrapper.findAll('button').find((b) => b.text() === 'Finish Quiz')!.classes()).toContain('lms-quiz-primary')
 		wrapper.vm.storeAnswer(0, ['Retained written answer'])
+		await wrapper.vm.$nextTick()
 		await check.trigger('click')
 		await flushPromises()
 		expect(resourceState.request).toHaveBeenCalledWith('lms.lms.doctype.lms_quiz.lms_quiz.check_answer', undefined)
@@ -1679,6 +1680,66 @@ describe('Quiz submit declares its offered pool (#32)', () => {
 		// The retake offered Q2 and Q3 only — the server sizes this attempt's
 		// denominator by the declaration, skipped questions included.
 		expect(JSON.parse((submit![1] as any).question_pool)).toEqual(['Q2', 'Q3'])
+		wrapper.unmount()
+	})
+})
+
+describe('Continuous quiz sheet', () => {
+	it('locks just the answer explicitly checked without enabling answer disclosure', async () => {
+		const response = choicesQuizResponse(2)
+		Object.assign(response.quiz, { allow_self_check: 1, check_revision: 'initial', checked_answers: {} })
+		resourceState.response = response
+		resourceState.checkAnswer = 0
+		const wrapper = mountQuiz()
+		await flushPromises()
+		await startQuiz(wrapper)
+		const [first, second] = wrapper.findAll('[data-testid="quiz-sheet-item"]')
+		await first.find('input[type="radio"]').trigger('change')
+		await second.find('input[type="radio"]').trigger('change')
+		expect(first.find('input').attributes('disabled')).toBeUndefined()
+		await first.find('.flag').trigger('click')
+		await first.find('.check-now').trigger('click')
+		await flushPromises()
+		expect(first.find('[data-testid="quiz-feedback"]').text()).toBe('Incorrect')
+		expect(first.find('input').attributes('disabled')).toBeDefined()
+		expect(first.find('.flag').exists()).toBe(false)
+		expect(second.find('input').attributes('disabled')).toBeUndefined()
+		expect(second.find('.check-now').exists()).toBe(true)
+		expect(wrapper.vm.reviewQuestions).toEqual([])
+		wrapper.unmount()
+	})
+
+	it('restores a locked answer from the server with no device draft', async () => {
+		const response = choicesQuizResponse(2)
+		Object.assign(response.quiz, {
+			allow_self_check: 1, check_revision: 'initial',
+			checked_answers: { Q2: { answer: ['Second option 2'], correct: 1 } },
+		})
+		resourceState.response = response
+		const wrapper = mountQuiz()
+		await flushPromises()
+		await startQuiz(wrapper)
+		expect(wrapper.vm.sheet[1].answer).toEqual(['Second option 2'])
+		expect(wrapper.vm.attemptedQuestions).toEqual([2])
+		expect(wrapper.find('[data-testid="quiz-feedback"]').text()).toBe('Correct')
+		wrapper.vm.storeAnswer(1, ['First option 2'])
+		expect(wrapper.vm.sheet[1].answer).toEqual(['Second option 2'])
+		wrapper.unmount()
+	})
+
+	it('allows entering multiple choice indexes as digits and correcting them', async () => {
+		const response = choicesQuizResponse(1)
+		response.questions_by_name.Q1.multiple = 1
+		resourceState.response = response
+		const wrapper = mountQuiz()
+		await flushPromises()
+		await startQuiz(wrapper)
+		const input = wrapper.find('input.native')
+		await input.setValue('21')
+		expect(wrapper.vm.sheet[0].answer).toEqual(['Second option 1','First option 1'])
+		await wrapper.find('.erase').trigger('click')
+		expect(wrapper.vm.sheet[0].answer).toEqual(['Second option 1'])
+		expect(wrapper.find('.check-now').exists()).toBe(false)
 		wrapper.unmount()
 	})
 })

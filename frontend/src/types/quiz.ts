@@ -24,6 +24,9 @@ export interface QuizQuestionRow {
 
 export interface QuizDetails {
 	homework_draft_version?: number | null
+	allow_self_check?: 0 | 1
+	check_revision?: string
+	checked_answers?: Record<string, { answer: string[]; correct: 0 | 1 }>
 	name: string
 	title: string
 	duration: number

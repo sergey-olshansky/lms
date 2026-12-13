@@ -158,6 +158,7 @@ declare module 'vue' {
     QuizFileAttachments: typeof import('./src/components/Assessment/QuizFileAttachments.vue')['default']
     QuizGradingProgress: typeof import('./src/components/Assessment/QuizGradingProgress.vue')['default']
     QuizInVideo: typeof import('./src/components/Modals/QuizInVideo.vue')['default']
+    QuizPaperItem: typeof import('./src/components/Assessment/QuizPaperItem.vue')['default']
     QuizStats: typeof import('./src/components/Assessment/QuizStats.vue')['default']
     RavenSettings: typeof import('./src/components/Settings/Raven/RavenSettings.vue')['default']
     RavenSetupRow: typeof import('./src/components/Settings/Raven/RavenSetupRow.vue')['default']

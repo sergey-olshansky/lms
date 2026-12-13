@@ -16,6 +16,55 @@
 		</div>
 	</AssessmentCard>
 	<div v-else-if="quiz.data" class="space-y-4">
+		<details v-if="activeQuestion > 0 && !quizSubmission.data"
+			ref="navigatorPanel" class="sticky top-[var(--header-frame-h,0px)] z-10 border-b border-outline-gray-2 bg-surface-base"
+			@keydown.esc="closeNavigation">
+			<summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-2 text-sm text-ink-gray-7">
+				<span class="flex items-center gap-1">
+					<span class="lucide-layout-grid size-4" /> Задания
+					{{ attemptedQuestions.length }} / {{ questions.length }}
+				</span>
+				<span v-if="reviewQuestions.length" class="flex items-center gap-1">
+					<span class="lucide-flag size-4" /> {{ reviewQuestions.length }}
+				</span>
+				<span class="lucide-chevron-down size-4" />
+			</summary>
+			<div class="absolute inset-x-0 top-full rounded-b-6 border border-outline-gray-2 bg-surface-base shadow-lg">
+				<nav
+					:aria-label="__('Question navigation')"
+					class="flex max-h-[50dvh] flex-wrap items-center gap-2 overflow-auto p-3"
+				>
+					<button
+						v-for="dot in attemptDots"
+						:key="dot.number"
+						type="button"
+						:aria-label="
+							reviewQuestions.includes(dot.number)
+								? `${dot.label}: ${__('Mark for review')}`
+								: dot.label
+						"
+						:data-flagged="reviewQuestions.includes(dot.number)"
+						:title="dot.label"
+						:aria-current="activeQuestion == dot.number ? 'page' : undefined"
+						@click="switchQuestion(dot.number)"
+						class="lms-question-dot flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-sm"
+						:class="dotStateClass[dot.state]"
+					>
+						{{ dot.number }}
+						<span
+							v-if="
+								activeQuestion == dot.number &&
+								['correct', 'wrong'].includes(dot.state)
+							"
+							aria-hidden="true"
+							class="lms-dot-verdict"
+							:data-verdict="dot.state"
+							>{{ dot.state === 'correct' ? '✓' : '×' }}</span
+						>
+					</button>
+				</nav>
+			</div>
+		</details>
 		<AssessmentCard>
 			<AssessmentCardHeader
 				icon="lucide-circle-help"
@@ -331,183 +380,24 @@
 			</div>
 
 			<div v-else-if="!quizSubmission.data">
-				<div class="space-y-2 border-b border-outline-gray-2 p-3.5 text-p-sm text-ink-gray-7">
-					<p>Заполните ответы здесь или приложите внизу фото или PDF всей работы. На листе подпишите номера заданий. Если ответ введён здесь, проверим его в первую очередь.</p>
+				<div class="space-y-2 border-b border-outline-gray-2 p-4 text-p-sm text-ink-gray-7">
+					<h2 class="font-semibold text-ink-gray-9">Порядок решения</h2>
+					<p>Решайте задания в любом порядке. Чтобы отметить задание, нажмите «Вернуться».</p>
+					<p v-if="canCheck">«Проверить» сразу покажет результат и зафиксирует только этот ответ. Остальные ответы можно менять до сдачи.</p>
+					<p v-if="!preview">Фото или PDF всей работы прикрепите внизу. Подпишите номера заданий. Если ответ введён здесь, проверим его в первую очередь.</p>
 					<Progress size="sm" :value="100 * attemptedQuestions.length / Math.max(1, questions.length)" />
 					<p>Введено ответов {{ attemptedQuestions.length }} из {{ questions.length }} · Файлов {{ draftFilesCount }}</p>
 				</div>
 				<template v-for="({ question, details, answer, verdict, correct }, qtidx) in sheet" :key="question.question">
-					<div v-if="details" :id="cardId(qtidx + 1)" class="scroll-mt-24 border-b border-outline-gray-2" data-testid="quiz-sheet-item">
-						<div
-							class="flex h-11 items-center gap-3 border-b border-outline-gray-1 bg-surface-gray-1 px-3.5"
-						>
-							<span class="shrink-0 text-sm text-ink-gray-5">
-								{{
-									__('Question {0} of {1}').format(
-										qtidx + 1,
-										questions.length
-									)
-								}}
-							</span>
-							<span class="min-w-0 flex-1 text-sm font-medium">
-								{{ details.source_number ? '№ ' + details.source_number + ' в PDF' : '' }}
-							</span>
-							<span class="shrink-0 text-sm text-ink-gray-5">
-								{{ question.marks }}
-								{{ question.marks == 1 ? __('Mark') : __('Marks') }}
-							</span>
-						</div>
-
-						<div class="space-y-3 p-3.5">
-							<div class="space-y-1">
-								<div class="text-sm text-ink-gray-5">
-									{{
-										details.type == 'Open Ended'
-											? __('Answer with a written solution')
-											: getInstructions(details)
-									}}
-								</div>
-								<div
-									class="text-p-base font-semibold text-ink-gray-9 break-words [&_img]:h-auto [&_img]:max-w-full"
-									v-safe-html:rich="details.question"
-								></div>
-							</div>
-
-							<div
-								v-if="details.type == 'Choices'"
-								class="flex flex-col gap-1.5"
-							>
-								<template v-for="index in MAX_OPTIONS" :key="index">
-									<template v-if="details[`option_${index}`]">
-										<OptionRow>
-											<template #control>
-												<input
-													:type="
-														details.multiple ? 'checkbox' : 'radio'
-													"
-													:name="`${optionGroup}-${qtidx}`"
-													class="size-3.5 shrink-0 text-ink-gray-9 focus:ring-outline-elevation-2"
-													:class="
-														details.multiple
-															? 'rounded-1'
-															: 'border-outline-gray-4 bg-surface-base checked:border-4 checked:border-[color:var(--ink-gray-9)] checked:bg-surface-base checked:bg-none'
-													"
-													:disabled="!!verdict.length"
-													:checked="answer.includes(details[`option_${index}`])"
-													@change="markAnswer(qtidx, index)"
-												/>
-											</template>
-											<span
-												v-safe-html:rich="
-													details[`option_${index}`]
-												"
-											></span>
-											<template
-												v-if="verdict.length && quiz.data.show_answers"
-												#end
-											>
-												<span
-													v-if="verdict[index - 1] == 1"
-													class="lucide-check-circle size-4 shrink-0 text-ink-green-4"
-												/>
-												<span
-													v-else-if="verdict[index - 1] == 2"
-													class="lucide-minus-circle size-4 shrink-0 text-ink-green-4"
-												/>
-												<span
-													v-else-if="verdict[index - 1] == 0"
-													class="lucide-x-circle size-4 shrink-0 text-ink-red-5"
-												/>
-											</template>
-										</OptionRow>
-										<div
-											v-if="details[`explanation_${index}`]"
-											v-show="verdict.length"
-											class="break-words px-3 text-p-base text-ink-gray-7"
-										>
-											{{ details[`explanation_${index}`] }}
-										</div>
-									</template>
-								</template>
-								<FeedbackBanner
-									v-if="verdict.length && quiz.data.show_answers"
-									data-testid="quiz-feedback"
-									:correct="correct"
-								>
-									{{ correct ? __('Correct') : __('Incorrect') }}
-								</FeedbackBanner>
-							</div>
-							<div
-								v-else-if="details.type == 'User Input'"
-								class="space-y-3"
-							>
-								<FormControl
-									:model-value="answer[0] ?? ''"
-									@update:model-value="(value) => storeAnswer(qtidx, [value])"
-									class="lms-quiz-answer"
-									:aria-label="__('Answer')"
-									type="textarea"
-									:disabled="verdict.length ? true : false"
-								/>
-								<FeedbackBanner
-									v-if="verdict.length"
-									data-testid="quiz-feedback"
-									:correct="!!verdict[0]"
-								>
-									{{ verdict[0] ? __('Correct') : __('Incorrect') }}
-								</FeedbackBanner>
-							</div>
-							<!-- Owner clarification #1902: a written-solution task carries no
-							     free-text field. The answer IS the submission's single file
-							     bundle (QuizFileAttachments below), so the question card
-							     points there instead of offering an input. -->
-							<div
-								v-else
-								class="space-y-2 rounded-6 border border-dashed border-outline-gray-2 bg-surface-gray-1 p-3"
-								data-testid="quiz-open-ended-upload-note"
-							>
-								<div class="flex items-start gap-2">
-									<span
-										class="lucide-paperclip mt-0.5 size-4 shrink-0 text-ink-gray-5"
-										aria-hidden="true"
-									/>
-									<p class="text-p-base text-ink-gray-7">
-										{{
-											__(
-												'This task is answered with a written solution: solve it and attach the file with your work in the «Solution files» panel below — one set of files for the whole test.'
-											)
-										}}
-									</p>
-								</div>
-							</div>
-
-							<div class="flex flex-wrap items-center gap-4 pt-2">
-								<div class="flex-1">
-									<Checkbox
-										v-if="!quiz.data.show_answers"
-										:label="__('Mark for review')"
-										:model-value="reviewQuestions.includes(qtidx + 1)"
-										@update:model-value="
-											(checked) => markForReview(!!checked, qtidx + 1)
-										"
-									/>
-									<span
-										v-else-if="details.type == 'Open Ended'"
-										class="text-sm text-ink-gray-5"
-									>
-										{{ __('Marked by your instructor') }}
-									</span>
-								</div>
-								<div class="flex flex-1 flex-wrap justify-end gap-2">
-									<Button class="lms-quiz-secondary"
-										v-if="quiz.data.show_answers && !verdict.length && details.type != 'Open Ended'"
-										variant="solid" @click="checkAnswer(qtidx)">
-										<span>{{ __('Check') }}</span>
-									</Button>
-								</div>
-							</div>
-						</div>
-					</div>
+					<QuizPaperItem
+						v-if="details" :id="cardId(qtidx + 1)" :details="details"
+						:question="question" :answer="answer" :verdict="verdict" :correct="correct"
+						:busy="!!checking[question.question]" :can-check="canCheck"
+						:flagged="reviewQuestions.includes(qtidx + 1)"
+						:number="qtidx + 1" :total="sheet.length" :group="optionGroup + '-' + qtidx"
+						@pick="markAnswer(qtidx, $event)" @type="storeAnswer(qtidx, $event)"
+						@flag="markForReview($event, qtidx + 1)" @check="checkAnswer(qtidx)"
+					/>
 				</template>
 
 				<!-- Card #47: the solution-files bundle, staged while the attempt is
@@ -567,8 +457,8 @@
 						{{ __('Quiz Summary') }}
 					</h2>
 					<!-- Tutor customization (#27): the saved verdict of the attempt,
-					     shown for every quiz type. show_answers gates only the live
-					     in-question verdicts, never this summary; nothing here can
+					     shown for every quiz type. Live checking is separate
+					     from this summary and nothing here can
 					     reveal the answer key, because the payload carries only the
 					     learner's own responses. -->
 					<div
@@ -742,47 +632,7 @@
 			</div>
 		</div>
 
-		<div
-			v-if="activeQuestion > 0 && !quizSubmission.data"
-			class="rounded-6 border border-outline-gray-2 p-3.5"
-		>
-			<div class="text-sm-semibold text-ink-gray-9">
-				{{ __('Questions') }}
-			</div>
-			<nav
-				:aria-label="__('Question navigation')"
-				class="mt-2 flex flex-wrap items-center gap-2"
-			>
-				<button
-					v-for="dot in attemptDots"
-					:key="dot.number"
-					type="button"
-					:aria-label="
-						reviewQuestions.includes(dot.number)
-							? `${dot.label}: ${__('Mark for review')}`
-							: dot.label
-					"
-					:data-flagged="reviewQuestions.includes(dot.number)"
-					:title="dot.label"
-					:aria-current="activeQuestion == dot.number ? 'page' : undefined"
-					@click="switchQuestion(dot.number)"
-					class="lms-question-dot flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-sm"
-					:class="dotStateClass[dot.state]"
-				>
-					{{ dot.number }}
-					<span
-						v-if="
-							activeQuestion == dot.number &&
-							['correct', 'wrong'].includes(dot.state)
-						"
-						aria-hidden="true"
-						class="lms-dot-verdict"
-						:data-verdict="dot.state"
-						>{{ dot.state === 'correct' ? '✓' : '×' }}</span
-					>
-				</button>
-			</nav>
-		</div>
+
 
 		<div
 			v-if="
@@ -975,11 +825,9 @@
 import {
 	Badge,
 	Button,
-	Checkbox,
 	call,
 	createResource,
 	Dialog,
-	FormControl,
 	Progress,
 	Skeleton,
 	toast,
@@ -1006,7 +854,7 @@ import ResponsiveListView from '@/components/ResponsiveListView.vue'
 import ProctoringMonitor from '@/components/ProctoringMonitor.vue'
 import AssessmentCard from '@/components/Assessment/AssessmentCard.vue'
 import AssessmentCardHeader from '@/components/Assessment/AssessmentCardHeader.vue'
-import OptionRow from '@/components/Assessment/OptionRow.vue'
+import QuizPaperItem from '@/components/Assessment/QuizPaperItem.vue'
 import FeedbackBanner from '@/components/Assessment/FeedbackBanner.vue'
 import QuizStats from '@/components/Assessment/QuizStats.vue'
 import QuizAttemptReportModal from '@/components/Assessment/QuizAttemptReportModal.vue'
@@ -1127,6 +975,7 @@ const handlePageHide = (): void => {
 		const params = new URLSearchParams({
 			quiz: quiz.data.name,
 			results: JSON.stringify(savedAnswers.value),
+			check_revision: quiz.data?.check_revision,
 			violation_count: String(violationCount.value),
 			submission_reason: 'browser_closed',
 		})
@@ -1189,6 +1038,7 @@ const quiz = createResource<QuizDetails>({
 		populateQuestions()
 		setupTimer()
 		restoreDraft()
+		if (activeQuestion.value > 0) reconcileChecks()
 		if (quiz.data?.max_attempts || quiz.data?.show_submission_history) attempts.reload()
 	},
 })
@@ -1215,6 +1065,11 @@ const populateQuestions = () => {
 	if (data?.shuffle_questions) {
 		let next = shuffleArray([...offered])
 		if (data.limit_questions_to) {
+			// A checked answer belongs to this attempt even after a device change.
+			if (data.checked_answers) {
+				const locked = data.checked_answers
+				next.sort((a,b) => Number(!!locked[b.question]) - Number(!!locked[a.question]))
+			}
 			next = next.slice(0, data.limit_questions_to)
 		}
 		questions.value = next
@@ -1642,7 +1497,7 @@ const reportShowsCorrectAnswers = computed(
 
 // --- Question dot verdicts -------------------------------------------------
 // During an attempt the dots track the learner's own checked answers. With
-// show_answers off, the dots stay plain navigation and never colour; the
+// live checking off, the dots stay plain navigation and never colour; the
 // per-question verdicts live in the report modal opened from the history
 // table, never on the result screen (#1102/#1103).
 type DotState = 'active' | 'attempted' | 'untouched' | 'correct' | 'wrong'
@@ -1659,7 +1514,7 @@ const dotStateClass: Record<DotState, string> = {
 // touched came back correct; any wrong or partial slot marks it red. A
 // restored-draft array of only undefined slots counts as no verdict.
 const liveDotVerdict = (index: number): AnswerVerdict | undefined => {
-	if (!quiz.data?.show_answers) return undefined
+	if (!canCheck.value) return undefined
 	const verdicts = checkedVerdicts.value[questions.value[index - 1]?.question]
 	if (!verdicts?.length) return undefined
 	if (
@@ -1782,6 +1637,7 @@ const quizSubmission = createResource<QuizSubmissionResult>({
 		return {
 			quiz: quiz.data?.name,
 			results: JSON.stringify(savedAnswers.value),
+			check_revision: quiz.data?.check_revision,
 			violation_count: values?.violation_count ?? violationCount.value,
 			submission_reason: values?.submission_reason ?? 'manual',
 			violation_events: serialiseViolationLog(),
@@ -1808,6 +1664,10 @@ const updateGrading = (snapshot: GradingSnapshot) => {
 		}
 	}
 }
+const canCheck = computed(() => Boolean(
+	quiz.data?.show_answers || (quiz.data?.allow_self_check && !quiz.data.enable_proctoring)
+))
+const checking = ref<Record<string, boolean>>({})
 const sheet = computed(() => {
 	const answers = new Map(savedAnswers.value.map(a => [a.question_name, a.answer]))
 	return questions.value.map(question => {
@@ -1824,7 +1684,12 @@ watch(activeQuestion, (value) => {
 	currentQuestion.value = questions.value[value - 1]?.question || ''
 	if (value > 0) saveDraft()
 })
+const navigatorPanel = ref<HTMLDetailsElement>()
+function closeNavigation() {
+	if (navigatorPanel.value) navigatorPanel.value.open = false
+}
 const switchQuestion = (number: number) => {
+	closeNavigation()
 	if (!questions.value[number - 1]) return
 	activeQuestion.value = number
 	document.getElementById(cardId(number))?.scrollIntoView?.({block:'start'})
@@ -1858,6 +1723,24 @@ watch(
 	}
 )
 
+// Local storage is just a draft. The server owns both the verdict and the
+// answer that produced it, even when the learner resumes in another browser.
+function reconcileChecks() {
+	const locked = quiz.data?.checked_answers
+	if (!locked || props.preview) return
+	checkedVerdicts.value = {}
+	savedAnswers.value = savedAnswers.value.filter(a => !locked[a.question_name])
+	for (const { question } of questions.value) {
+		const row = locked[question]
+		if (!row) continue
+		checkedVerdicts.value[question] = [row.correct]
+		savedAnswers.value.push({ question_name: question, answer: row.answer })
+	}
+	reviewQuestions.value = reviewQuestions.value.filter(i => !locked[questions.value[i - 1]?.question])
+	const answered = new Set(savedAnswers.value.map(a => a.question_name))
+	attemptedQuestions.value = questions.value.flatMap((q,i) => answered.has(q.question) ? [i+1] : [])
+}
+
 const startQuiz = () => {
 	if (scheduleBlocked.value) return
 	// The server counts attempts and refuses past the limit; the local gate
@@ -1873,6 +1756,7 @@ const startQuiz = () => {
 		? Date.now() + quiz.data.duration * 60 * 1000
 		: null
 	activeQuestion.value = 1
+	reconcileChecks()
 	saveDraft()
 	// Neither in an author preview. Nothing may be submitted there, so a countdown
 	// would reach zero with no way to end the attempt and the camera would stay on
@@ -1979,17 +1863,22 @@ const markAnswer = (idx: number, option: number) => {
 }
 
 const checkAnswer = (idx: number): void => {
-	const { answer: answers, details, question } = sheet.value[idx]
+	const { answer: answers, details, question, verdict } = sheet.value[idx]
+	const activeQuiz = quiz.data
+	const pending = checking.value
+	if (!activeQuiz || !canCheck.value || !details || details.type === 'Open Ended' ||
+		verdict.length || pending[question.question] || quizSubmission.loading || quizSubmission.data) return
 	activeQuestion.value = idx + 1
-	if (!quiz.data || !details) return
 	if (!answers.length) {
 		toast.warning(__('Please select an option'))
 		return
 	}
 
+	pending[question.question] = true
 	createResource({
 		url: 'lms.lms.doctype.lms_quiz.lms_quiz.check_answer',
 		params: {
+			check_revision: activeQuiz.check_revision,
 			quiz: quiz.data.name,
 			question: question.question,
 			question_type: details.type,
@@ -1997,11 +1886,23 @@ const checkAnswer = (idx: number): void => {
 		},
 		auto: true,
 		onSuccess(data: AnswerVerdict[] | AnswerVerdict) {
+			delete pending[question.question]
+			if (pending !== checking.value || quiz.data !== activeQuiz || quizSubmission.data) return
 			if (sheet.value[idx]?.answer !== answers || sheet.value[idx]?.question.question !== question.question) return
 			checkedVerdicts.value[question.question] = Array.isArray(data)
 				? Array.from({ length: MAX_OPTIONS }, (_, i) => answers.includes(details[`option_${i+1}`]) || data[i] === 2 ? data[i] : undefined)
 				: [data]
+			if (activeQuiz.checked_answers && (data === 0 || data === 1)) {
+				activeQuiz.checked_answers[question.question] = {
+					answer: answers.filter((a): a is string => typeof a === 'string'), correct: data,
+				}
+			}
+			reviewQuestions.value = reviewQuestions.value.filter(i => i !== idx + 1)
 			saveDraft()
+		},
+		onError(error: Error) {
+			delete pending[question.question]
+			if (pending === checking.value) toast.error(error?.message || 'Не удалось проверить ответ')
 		},
 	})
 }
@@ -2053,6 +1954,7 @@ const saveDraft = () => {
 			draftKey(),
 			JSON.stringify({
 				version: 2,
+				checkRevision: quiz.data.check_revision,
 				questions: questions.value.map((q) => q.question),
 				answers: savedAnswers.value,
 				activeQuestion: currentQuestion.value,
@@ -2072,7 +1974,7 @@ const saveDraft = () => {
 }
 
 const storeAnswer = (idx: number, answers: Answer[]) => {
-	if (!quiz.data || activeQuestion.value < 1 || sheet.value[idx].verdict.length || quizSubmission.data) return
+	if (!quiz.data || activeQuestion.value < 1 || sheet.value[idx].verdict.length || checking.value[sheet.value[idx].question.question] || quizSubmission.data) return
 	activeQuestion.value = idx + 1
 	currentQuestion.value = questions.value[idx].question
 	const hasAnswer = answers.some(
@@ -2105,6 +2007,7 @@ const restoreDraft = () => {
 	}
 	if (
 		(draft?.version !== 1 && draft?.version !== 2) ||
+		(quiz.data.check_revision && draft.checkRevision && draft.checkRevision !== quiz.data.check_revision) ||
 		!Array.isArray(draft.questions)
 	)
 		return
@@ -2202,6 +2105,10 @@ const createSubmission = (reason: SubmissionReason = 'manual'): void => {
 				pendingDraft = null
 				if (quiz.data?.homework_draft_version != null) quiz.data.homework_draft_version++
 				const result = data ?? quizSubmission.data
+				if (quiz.data?.check_revision && result?.submission) {
+					quiz.data.check_revision = result.submission
+					quiz.data.checked_answers = {}
+				}
 				// Pending written answers have no final verdict yet. The server's
 				// pass flag applies this quiz's configured threshold without rounding.
 				if (
@@ -2261,6 +2168,7 @@ const createSubmission = (reason: SubmissionReason = 'manual'): void => {
 }
 
 const resetQuiz = () => {
+	checking.value = {}
 	stopTimer()
 	activeQuestion.value = 0
 	currentQuestion.value = ''
@@ -2278,13 +2186,6 @@ const resetQuiz = () => {
 	draftFilesState.value = null
 	populateQuestions()
 	setupTimer()
-}
-
-const getInstructions = (question: QuizQuestionDetails): string => {
-	if (question.type == 'Choices')
-		if (question.multiple) return __('Choose all answers that apply')
-		else return __('Choose one answer')
-	else return __('Type your answer')
 }
 
 const handleSubmitClick = (): void => {

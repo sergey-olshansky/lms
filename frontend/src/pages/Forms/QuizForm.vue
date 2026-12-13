@@ -270,6 +270,13 @@
 						{{ __('Settings') }}
 					</h2>
 					<BooleanSwitch
+						v-model="doc.allow_self_check"
+						size="sm"
+						label="Самопроверка"
+						description="Ученик может проверить и зафиксировать отдельный ответ до сдачи. Ключи остаются скрытыми."
+						:disabled="!!doc.enable_proctoring"
+					/>
+					<BooleanSwitch
 						v-model="doc.show_answers"
 						size="sm"
 						:label="__('Show Answers')"

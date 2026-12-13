@@ -2721,6 +2721,13 @@ def get_quiz_with_questions(quiz: str) -> dict:
 		from lms.lms.quiz_history import draft_version
 
 		quiz_doc["homework_draft_version"] = draft_version(quiz)
+		if not privileged:
+			from lms.lms import quiz_sheet
+
+			quiz_doc["check_revision"] = quiz_sheet.version(quiz)
+			quiz_doc["checked_answers"] = {
+				name: check for name, check in quiz_sheet.current(quiz).items() if name in questions_by_name
+			}
 	return {"quiz": quiz_doc, "questions_by_name": questions_by_name}
 
 

@@ -11,6 +11,7 @@
   "authors",
   "max_attempts",
   "show_answers",
+  "allow_self_check",
   "show_submission_history",
   "column_break_gaac",
   "total_marks",
@@ -76,6 +77,12 @@
   {
    "fieldname": "section_break_3",
    "fieldtype": "Section Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "allow_self_check",
+   "fieldtype": "Check",
+   "label": "Allow immediate answer checks"
   },
   {
    "default": "1",
@@ -204,7 +211,7 @@
    "link_fieldname": "quiz"
   }
  ],
- "modified": "2026-09-08 02:30:00.000000",
+ "modified": "2026-12-13 13:15:00.000000",
  "modified_by": "sayali@frappe.io",
  "module": "LMS",
  "name": "LMS Quiz",

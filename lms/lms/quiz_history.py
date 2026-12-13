@@ -151,6 +151,9 @@ def sync_draft(quiz: str, version: int, questions: list, answers: list, current:
 			data[row["question_name"]] = text
 	if sum(map(len, data.values())) > 512000:
 		return
+	from lms.lms import quiz_sheet
+
+	quiz_sheet.enforce(quiz, answers)
 	snapshot = {"questions": questions, "answers": data, "current": current, "updated": str(now_datetime())}
 	for assignment in assignments:
 		frappe.cache.set_value(_draft_key(assignment, quiz, version), snapshot, expires_in_sec=7 * 86400)

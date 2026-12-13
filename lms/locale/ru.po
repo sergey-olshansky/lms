@@ -806,7 +806,7 @@ msgid "Question results"
 msgstr "Результаты вопроса"
 #: lms/locale/main.pot
 msgid "Question {0} of {1}"
-msgstr "Вопрос {0} из {1}"
+msgstr "Задание {0} из {1}"
 #: frontend/src lms
 msgid "Question {0}: {1}"
 msgstr "Вопрос {0}: {1}"
@@ -2353,7 +2353,7 @@ msgstr "Взимать плату за запись на этот курс."
 
 #: frontend/src/components/Quiz.vue:564
 msgid "Check"
-msgstr "Проверка"
+msgstr "Проверить"
 
 #: frontend/src/pages/ProgrammingExercises/ProgrammingExercises.vue:29
 msgid "Check All Submissions"
@@ -2880,7 +2880,7 @@ msgstr "Корпоративная организация"
 
 #: frontend/src/components/Quiz.vue:516
 msgid "Correct"
-msgstr "Правильный"
+msgstr "Верно"
 
 #: frontend/src/components/Layouts/pages/ListPage.vue:238
 msgid "Could not count the list"
@@ -5362,7 +5362,7 @@ msgstr "Не выполнено"
 
 #: frontend/src/components/Quiz.vue:523
 msgid "Incorrect"
-msgstr "Неправильно"
+msgstr "Неверно"
 
 #. Option for the 'Collaboration Preference' (Select) field in DocType 'User'
 #: lms/fixtures/custom_field.json
@@ -11461,7 +11461,7 @@ msgstr "Лимит использования не может быть отри�
 
 #: frontend/src/components/Quiz.vue:179
 msgid "Use \"Mark for Review\" to flag questions you want to revisit before submitting."
-msgstr "Отмечайте вопросы для повторного взгляда кнопкой «К проверке» перед отправкой."
+msgstr "Кнопка «Вернуться» отмечает задания, к которым вы хотите вернуться до сдачи."
 
 #: frontend/src/pages/Forms/EmailTemplateForm.vue:25
 msgid "Use HTML"
