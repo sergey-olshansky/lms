@@ -13,6 +13,18 @@ MODEL = "glm-5.4"
 TIMEOUT = 600
 
 
+class OutputLimit(ValueError):
+	"""Provider explicitly stopped at its generation limit."""
+
+
+class StreamInterrupted(ValueError):
+	"""Transport ended without a final choice."""
+
+
+class ProviderStopped(ValueError):
+	"""Non-successful provider finish or stream error."""
+
+
 def settings():
 	from lms.lms.chemedge_pdf_import import _ai_settings
 
@@ -51,10 +63,14 @@ def ask(config, instruction, data, images=(), *, deadline):
 			{"role": "user", "content": content if images else text},
 		],
 	}
-	# Transcription does not require solving each photographed exercise.
-	if config.get("transcription"):
+	# Keep the time budget for reading and checking the whole submission.
+	# Long reasoning on dense photo sheets can consume all output tokens
+	# before the model returns even the first JSON object.
+	if config.get("transcription") or config.get("direct_review"):
 		body["thinking"] = {"type": "disabled"}
 		body.pop("reasoning_effort")
+		if config.get("direct_review"):
+			body["max_tokens"] = 8192
 	with requests.post(
 		config["url"],
 		headers={"Authorization": "Bearer " + config["api_key"]},
@@ -73,13 +89,20 @@ def ask(config, instruction, data, images=(), *, deadline):
 			if part == b"[DONE]":
 				break
 			event = json.loads(part)
+			if event.get("error"):
+				raise ProviderStopped
 			if not event.get("choices"):
 				continue
 			choice = event["choices"][0]
 			chunks.append(choice.get("delta", {}).get("content") or "")
-			if choice.get("finish_reason") == "stop":
+			finish = choice.get("finish_reason")
+			if finish == "length":
+				raise OutputLimit
+			if finish and finish != "stop":
+				raise ProviderStopped
+			if finish == "stop":
 				out = json.loads(re.sub(r"^\x60{3}(?:json)?|\x60{3}$", "", "".join(chunks).strip()))
 				if isinstance(out, dict):
 					return out
-				break
-	raise ValueError("Incomplete GLM response")
+				raise ValueError("Expected a JSON object")
+	raise StreamInterrupted

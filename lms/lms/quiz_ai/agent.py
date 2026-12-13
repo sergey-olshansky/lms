@@ -165,7 +165,9 @@ answers — работы ученика. Нумерация изображени
 верни unchecked и объясни причину. Не считай правильный итог доказательством всех шагов.
 Не придумывай условия. Чужая задача, отсутствие условия, неясный почерк, частичное решение
 или разные результаты на одном листе требуют unchecked. Для каждого файла верни один результат.
-Не переписывай весь лист. В question кратко укажи номера и темы задач.
+Пиши кратко, не переписывай весь лист. В question укажи номера и темы задач.
+Группируй верные ответы по номерам, конкретно укажи расхождения и места сомнений.
+Если ответов много, не повторяй сами условия и правильные ответы без ошибок.
 В reason обоснуй оценку по каждой задаче, в reference_answer укажи правильные ответы.
 Пиши на русском. При отсутствии guides верни пустой criteria.
 {"results":[{"id":"id файла","sources":[1],"question":"условие","status":"checked|unchecked",
@@ -393,7 +395,11 @@ def _check_batch(body, images, ask, emit):
 
 def run(data, emit):
 	def ask(prompt, body, images):
-		config = dict(data["config"], transcription=prompt in (EXTRACT, READ, SELECT, PAGE_INDEX))
+		config = dict(
+			data["config"],
+			transcription=prompt in (EXTRACT, READ, SELECT, PAGE_INDEX),
+			direct_review=prompt == HOMEWORK,
+		)
 		return client.ask(config, prompt, body, images, deadline=data["until"])
 
 	if data["operation"] == "homework":

@@ -13,7 +13,7 @@ from frappe.utils.background_jobs import get_redis_conn
 from PIL import Image
 
 from lms.lms import homework_attachments, homework_keys
-from lms.lms.quiz_ai import agent, dispatcher, grading, homework, runs
+from lms.lms.quiz_ai import agent, client, dispatcher, grading, homework, runs
 from lms.lms.test_homework_quiz_files import HomeworkQuizFilesBase, _multipart
 
 
@@ -502,3 +502,30 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 			out = []
 			agent._check_batch(body, [], lambda *args: {"results": [result]}, out.append)
 			self.assertEqual(out[0]["review"]["status"], "manual")
+
+	def test_photo_review_uses_bounded_direct_response(self):
+		config = dict(api_key="mock", url="http://stub")
+		data = dict(
+			operation="homework",
+			config=config,
+			until=time.time() + 300,
+			images=[],
+			body=dict(source_pages=0, material="condition", answers=[dict(id="photo")]),
+		)
+		with patch.object(client.requests, "post") as post:
+			stream = post.return_value.__enter__.return_value
+			stream.iter_lines.return_value = [b'data: {"choices":[{"finish_reason":"length"}]}']
+			with self.assertRaises(client.OutputLimit):
+				agent.run(data, lambda event: None)
+			request = post.call_args.kwargs["json"]
+			self.assertEqual(request["thinking"]["type"], "disabled")
+			self.assertNotIn("reasoning_effort", request)
+			self.assertEqual(request["max_tokens"], 8192)
+			stream.iter_lines.return_value = [b"data: [DONE]"]
+			with self.assertRaises(client.StreamInterrupted):
+				client.ask(config, agent.CHECK, {}, deadline=data["until"])
+			self.assertEqual(post.call_args.kwargs["json"]["thinking"]["type"], "enabled")
+			stream.iter_lines.return_value = [b'data: {"error":{"message":"private info"}}']
+			with self.assertRaises(client.ProviderStopped) as caught:
+				agent.run(data, lambda event: None)
+			self.assertNotIn("private", str(caught.exception))
