@@ -365,6 +365,15 @@ class TestStudyProgress(HomeworkQuizFilesBase):
 		self.assertTrue(images[0].startswith("data:image/jpeg;base64,"))
 		self.assertEqual(insights._question(row, "unrelated")[1], [])
 
+		frappe.db.set_value("LMS Question", self.choice.name, "question", "<p>Task 4</p>" + row.question)
+		rows = {"legacy": frappe._dict(question_name=self.choice.name, question="Task 4")}
+		facts = [(frappe._dict(quiz=self.quiz.name), {"row": "legacy"})]
+		insights._restore_images(rows, facts)
+		self.assertEqual(len(insights._question(rows["legacy"], self.quiz.name)[1]), 1)
+		rows["legacy"].question = "Task 5"
+		insights._restore_images(rows, facts)
+		self.assertEqual(rows["legacy"].question, "Task 5")
+
 	def test_background_advice_uses_question_snapshots_and_rejects_unknown_tasks(self):
 		sub = self._sit_quiz_with_bundle()["submission"]
 		frappe.set_user(self.teacher.name)
