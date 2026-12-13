@@ -173,7 +173,7 @@ const correctAnswerText = (questionName: string): string => {
 }
 
 const toReportRow = (number: number, row: QuizResultRow): QuizReportRow => ({
-	number: row.source_number || number,
+	number: row.source_number || row.quiz_position || number,
 	questionName: row.question_name ?? '',
 	question: resolveAttemptQuestionText(row, props.questionsByName),
 	answer: row.answer ?? '',

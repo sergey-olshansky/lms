@@ -154,7 +154,7 @@ class LMSQuizSubmission(Document):
 				frappe.throw(
 					_(
 						"Marks for question number {0} cannot be greater than the marks allotted for that question."
-					).format(row.idx)
+					).format(row.quiz_position or row.idx)
 				)
 			else:
 				self.score += cint(row.marks)
@@ -350,7 +350,7 @@ def finalize_submission_review(submission: str) -> dict:
 		return {"finalized": True, "review_status": "final"}
 
 	ungraded = [
-		row.idx
+		row.quiz_position or row.idx
 		for row in doc.result
 		if (row.question_type == "Open Ended" or row.ai_status) and not cint(row.graded)
 	]

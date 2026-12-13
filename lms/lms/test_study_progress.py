@@ -52,6 +52,76 @@ class TestClassification(IntegrationTestCase):
 
 
 class TestStudyProgress(HomeworkQuizFilesBase):
+	def _legacy_attempt(self):
+		from lms.lms.doctype.lms_quiz.lms_quiz import submit_quiz
+
+		frappe.set_user("Administrator")
+		third = frappe.get_doc(
+			{"doctype": "LMS Question", "type": "User Input", "question": "Third?", "possibility_1": "42"}
+		).insert()
+		second = frappe.get_doc(
+			{"doctype": "LMS Question", "type": "User Input", "question": "Skipped?", "possibility_1": "1"}
+		).insert()
+		self.quiz.reload()
+		self.quiz.questions[1].question = second.name
+		self.quiz.append("questions", {"question": third.name, "marks": 1})
+		self.quiz.save()
+		frappe.set_user(self.student.name)
+		attempt = submit_quiz(
+			self.quiz.name,
+			results=json.dumps(
+				[
+					{"question_name": third.name, "answer": ["43"]},
+					{"question_name": self.choice.name, "answer": ["4"]},
+				]
+			),
+			question_pool=json.dumps([self.choice.name, third.name]),
+		)["submission"]
+		frappe.set_user("Administrator")
+		frappe.db.set_value("LMS Quiz Result", {"parent": attempt}, "quiz_position", 0)
+		return attempt, third.name
+
+	def test_legacy_positions_follow_question_identity_across_skips_and_retakes(self):
+		attempt, third = self._legacy_attempt()
+		for pool in (None, json.dumps([third]), json.dumps([third, self.choice.name])):
+			frappe.db.set_value("LMS Quiz Submission", attempt, "question_pool", pool)
+			frappe.set_user(self.student.name)
+			result = progress.progress()
+			row = result["attempts"][0]
+			self.assertEqual({cell["n"]: cell["marks"] for cell in row.cells}, {1: 2, 3: 0})
+			self.assertEqual(result["summary"]["focus"], [3])
+			self.assertEqual((row.score, row.maximum, row.checked), (2, 3, 2))
+			self.assertNotIn(third, json.dumps(row.cells))
+			frappe.set_user("Administrator")
+
+	def test_position_backfill_is_idempotent_and_preserves_known_positions(self):
+		from lms.patches.v2_0 import quiz_result_positions
+
+		attempt, third = self._legacy_attempt()
+		frappe.db.set_value(
+			"LMS Quiz Result", {"parent": attempt, "question_name": self.choice.name}, "quiz_position", 7
+		)
+		quiz_result_positions.execute()
+		quiz_result_positions.execute()
+		row = frappe.get_doc("LMS Quiz Submission", attempt)
+		self.assertEqual(
+			{r.question_name: r.quiz_position for r in row.result}, {self.choice.name: 7, third: 3}
+		)
+		self.assertEqual([r.question_name for r in row.result], [third, self.choice.name])
+		frappe.db.set_value("LMS Quiz Question", {"parent": self.quiz.name, "question": third}, "idx", 5)
+		frappe.set_user(self.student.name)
+		cells = progress.progress()["attempts"][0].cells
+		self.assertEqual([(r["n"], r["marks"]) for r in cells], [(3, 0), (7, 2)])
+
+	def test_missing_legacy_position_never_mislabels_another_question(self):
+		_, third = self._legacy_attempt()
+		frappe.db.delete("LMS Quiz Question", {"parent": self.quiz.name, "question": third})
+		frappe.set_user(self.student.name)
+		row = progress.progress()["attempts"][0]
+		self.assertEqual((row.score, row.maximum, row.checked), (2, 3, 2))
+		self.assertEqual(insights.evidence([row]), [[[1, 2, 2]]])
+		self.assertEqual([r["n"] for r in row.cells], [1, None])
+
 	def test_grades_are_scoped_and_ungraded_does_not_count(self):
 		sub = self._sit_quiz_with_bundle()["submission"]
 		frappe.set_user(self.student.name)

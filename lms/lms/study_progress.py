@@ -11,6 +11,7 @@ from frappe import _
 from frappe.utils import cint
 
 from lms.lms import homework_api, homework_service
+from lms.lms.quiz_positions import missing_positions
 
 SUBMISSION = "LMS Quiz Submission"
 HOMEWORK = "LMS Homework Assignment"
@@ -104,14 +105,14 @@ def _with_marks(rows):
 	if not rows:
 		return []
 	results = defaultdict(list)
-	for r in frappe.get_all(
+	answers = frappe.get_all(
 		"LMS Quiz Result",
 		filters={"parent": ("in", [r.name for r in rows]), "parenttype": SUBMISSION},
 		fields=[
 			"name",
 			"teacher_note",
 			"parent",
-			"idx",
+			"question_name",
 			"quiz_position",
 			"ai_status",
 			"question_type",
@@ -121,7 +122,9 @@ def _with_marks(rows):
 			"teacher_override",
 		],
 		order_by="idx asc",
-	):
+	)
+	positions = missing_positions(rows, answers)
+	for r in answers:
 		# Legacy typed answers predate the graded flag. Never apply this
 		# fallback to short answers awaiting a verdict on a shared file.
 		manual = r.ai_status == "reviewed" or (not r.ai_status and r.question_type == "Open Ended")
@@ -133,14 +136,14 @@ def _with_marks(rows):
 			{
 				"row": r.name,
 				"note": r.teacher_note or "",
-				"n": r.quiz_position or r.idx,
+				"n": r.quiz_position or positions.get(r.name),
 				"method": method,
 				"marks": cint(r.marks) if checked else None,
 				"maximum": cint(r.marks_out_of),
 			}
 		)
 	for row in rows:
-		row.cells = results[row.name]
+		row.cells = sorted(results[row.name], key=lambda c: (c["n"] is None, c["n"]))
 		checked = [r for r in row.cells if r["marks"] is not None]
 		row.score = sum(r["marks"] for r in checked)
 		row.maximum = sum(r["maximum"] for r in checked)

@@ -21,7 +21,11 @@ def evidence(attempts):
 	# Deliberately omit titles, identities, prose, submitted values, uploads,
 	# URLs, question text, teacher comments and even user-controlled timestamps.
 	return [
-		[[r["n"], r["marks"], r["maximum"]] for r in a.cells if r["marks"] is not None and r["maximum"] > 0]
+		[
+			[r["n"], r["marks"], r["maximum"]]
+			for r in a.cells
+			if r["n"] is not None and r["marks"] is not None and r["maximum"] > 0
+		]
 		for a in attempts[:5]
 	]
 

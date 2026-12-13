@@ -1,0 +1,38 @@
+"""Recover missing test positions without trusting answer order or the offered subset."""
+
+from collections import Counter
+
+import frappe
+from frappe.utils import cint
+
+
+def missing_positions(submissions, results):
+	"""Resolve only unambiguous (quiz, question) pairs. Never renumber an existing result."""
+	by_attempt = {s.name: s.quiz for s in submissions}
+	legacy = [r for r in results if not r.quiz_position and r.question_name]
+	if not legacy:
+		return {}
+
+	# A retake can offer just question 17. Its answer index and question_pool
+	# index are both 1, but the comparison and recommendations must still say 17.
+	quizzes = {by_attempt[r.parent] for r in legacy if by_attempt.get(r.parent)}
+	if not quizzes:
+		return {}
+	positions = {}
+	for q in frappe.get_all(
+		"LMS Quiz Question",
+		filters={"parenttype": "LMS Quiz", "parent": ("in", sorted(quizzes))},
+		fields=["parent", "question", "idx"],
+	):
+		key = (q.parent, q.question)
+		positions[key] = None if key in positions else cint(q.idx)
+
+	candidates = {}
+	counts = Counter((r.parent, r.quiz_position) for r in results if r.quiz_position)
+	for r in legacy:
+		number = positions.get((by_attempt.get(r.parent), r.question_name))
+		if number and number > 0:
+			candidates[r.name] = (r.parent, number)
+			counts[r.parent, number] += 1
+	# Keep the raw points but omit ambiguous/deleted items from numbered cells.
+	return {name: pair[1] for name, pair in candidates.items() if counts[pair] == 1}

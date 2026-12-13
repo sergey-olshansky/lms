@@ -119,6 +119,7 @@ export interface GradingSnapshot {
 }
 
 export interface QuizResultRow {
+	quiz_position?: number
 	ai_status?: string
 	source_number?: number
 	name: string

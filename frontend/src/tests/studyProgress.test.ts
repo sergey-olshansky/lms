@@ -123,6 +123,19 @@ describe('Study workflow', () => {
 		)
 		w.unmount()
 	})
+	it('places scattered marks by question number and never assigns a number to a removed item', () => {
+		const cells = [
+			{ n: 3, marks: 0, maximum: 1, method: 'auto' },
+			{ n: 1, marks: 2, maximum: 2, method: 'teacher' },
+			{ n: null, marks: 1, maximum: 1, method: 'auto' },
+		]
+		const w = mount(ScoreGrid, { props: { attempts: [{ ...attempt, cells }] } })
+		expect(w.findAll('[data-position] td').map((el) => el.text())).toEqual([
+			'2 / 2', '', '0 / 1',
+		])
+		w.unmount()
+	})
+
 	it('distinguishes zero, ungraded and absent positions across different test lengths', async () => {
 		const w = mount(ScoreGrid, {
 			props: {
