@@ -277,8 +277,11 @@ def submit_quiz(
 	grading.prepare(data["results"], quiz_questions, review_pool, carried_graded, bool(files))
 	# prepare() adds missing file-only rows. Capture the canonical position for
 	# every result, even if the learner supplied only one common answer sheet.
+	# Child idx orders the records but can start at 31 or contain gaps
+	# after an import. The sheet numbers the complete live list from one.
+	positions = {name: n for n, name in enumerate(quiz_questions, 1)}
 	for result in data["results"]:
-		result["quiz_position"] = cint(quiz_questions.get(result["question_name"], {}).get("idx"))
+		result["quiz_position"] = positions.get(result["question_name"], 0)
 	is_open_ended = any(row.get("question_type") == "Open Ended" for row in data["results"])
 	waiting = any(row.get("ai_status") for row in data["results"])
 	# The SAME validated pool feeds the score denominator and the persisted
@@ -792,6 +795,7 @@ def _quiz_question_rows(quiz: str) -> dict[str, dict]:
 		"LMS Quiz Question",
 		filters={"parent": quiz, "parenttype": "LMS Quiz"},
 		fields=["question", "question_detail", "marks", "type", "idx"],
+		order_by="idx asc",
 	)
 	if not rows:
 		return {}
