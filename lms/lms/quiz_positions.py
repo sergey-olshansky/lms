@@ -3,7 +3,6 @@
 from collections import Counter
 
 import frappe
-from frappe.utils import cint
 
 
 def missing_positions(submissions, results):
@@ -18,14 +17,31 @@ def missing_positions(submissions, results):
 	quizzes = {by_attempt[r.parent] for r in legacy if by_attempt.get(r.parent)}
 	if not quizzes:
 		return {}
-	positions = {}
-	for q in frappe.get_all(
+	# Match the ordered, resolvable quiz list used by submit_quiz. A raw
+	# child idx is a sort key, not the ordinal printed on the sheet.
+	ordered = frappe.get_all(
 		"LMS Quiz Question",
 		filters={"parenttype": "LMS Quiz", "parent": ("in", sorted(quizzes))},
 		fields=["parent", "question", "idx"],
-	):
+		order_by="parent asc, idx asc",
+	)
+	if not ordered:
+		return {}
+	existing = set(
+		frappe.get_all(
+			"LMS Question",
+			filters={"name": ("in", list({r.question for r in ordered if r.question}))},
+			pluck="name",
+		)
+	)
+	positions = {}
+	ordinal = Counter()
+	for q in ordered:
+		if q.question not in existing:
+			continue
 		key = (q.parent, q.question)
-		positions[key] = None if key in positions else cint(q.idx)
+		ordinal[q.parent] += 1
+		positions[key] = None if key in positions else ordinal[q.parent]
 
 	candidates = {}
 	counts = Counter((r.parent, r.quiz_position) for r in results if r.quiz_position)

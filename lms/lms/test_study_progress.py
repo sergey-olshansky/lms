@@ -81,6 +81,52 @@ class TestStudyProgress(HomeworkQuizFilesBase):
 		frappe.db.set_value("LMS Quiz Result", {"parent": attempt}, "quiz_position", 0)
 		return attempt, third.name
 
+	def test_positions_are_ordinals_even_when_imported_indexes_start_at_31(self):
+		from lms.lms.doctype.lms_quiz.lms_quiz import submit_quiz
+		from lms.lms.utils import get_quiz_with_questions
+		from lms.patches.v2_0 import quiz_result_positions
+
+		frappe.set_user("Administrator")
+		self.quiz.reload()
+		third = frappe.get_doc(
+			{"doctype": "LMS Question", "type": "User Input", "question": "Third?", "possibility_1": "42"}
+		).insert()
+		self.quiz.append("questions", {"question": third.name, "marks": 1})
+		self.quiz.save()
+		for q, idx in zip(self.quiz.questions, (31, 32, 69), strict=True):
+			frappe.db.set_value("LMS Quiz Question", q.name, "idx", idx)
+		frappe.set_user(self.student.name)
+		displayed = get_quiz_with_questions(self.quiz.name)["quiz"]["questions"]
+		pool = [q.question for q in displayed]
+		self.assertEqual(pool, [self.choice.name, self.open_ended.name, third.name])
+		name = submit_quiz(
+			self.quiz.name,
+			results=json.dumps(
+				[
+					{"question_name": third.name, "answer": ["43"]},
+					{"question_name": self.choice.name, "answer": ["4"]},
+				]
+			),
+			question_pool=json.dumps(pool),
+		)["submission"]
+
+		def assert_displayed():
+			attempt = progress.progress()["attempts"][0]
+			self.assertEqual({r["n"]: r["marks"] for r in attempt.cells}, {1: 2, 2: None, 3: 0})
+			self.assertEqual(insights.evidence([attempt]), [[[1, 2, 2], [3, 0, 1]]])
+
+		assert_displayed()
+		frappe.set_user("Administrator")
+		frappe.db.set_value("LMS Quiz Result", {"parent": name}, "quiz_position", 0)
+		frappe.set_user(self.student.name)
+		assert_displayed()
+		frappe.set_user("Administrator")
+		quiz_result_positions.execute()
+		saved = frappe.get_doc("LMS Quiz Submission", name)
+		self.assertEqual(
+			{r.question_name: r.quiz_position for r in saved.result}, dict(zip(pool, [1, 2, 3], strict=True))
+		)
+
 	def test_legacy_positions_follow_question_identity_across_skips_and_retakes(self):
 		attempt, third = self._legacy_attempt()
 		for pool in (None, json.dumps([third]), json.dumps([third, self.choice.name])):
