@@ -9,7 +9,9 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
-from keys import initialize, result, seed
+from keys import initialize, seed
+
+from lms.lms.laboratory.answers import result
 
 
 def text(s):

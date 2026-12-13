@@ -1,10 +1,11 @@
 """Private, read-only statement catalogue. A block is always selected as one unit."""
 
-import hashlib
 import json
 import random
 import re
 import sqlite3
+
+from .answers import identity
 
 SLOTS = (1, *range(4, 30), *range(31, 35))
 BLOCKS = {1: (1, 2, 3), 29: (29, 30)}
@@ -16,8 +17,6 @@ def connect(path):
 	try:
 		keys = path.with_name("laboratory-keys.sqlite").resolve().as_uri() + "?mode=ro"
 		db.execute("ATTACH DATABASE ? AS grading", (keys,))
-		db.execute("CREATE TEMP TABLE eligible (entry TEXT PRIMARY KEY)")
-		db.execute("INSERT INTO eligible SELECT entry FROM grading.ready")
 	except Exception:
 		db.close()
 		raise
@@ -26,10 +25,10 @@ def connect(path):
 
 def catalog(db):
 	slots = db.execute(
-		"SELECT slot,source,title,count(*) AS total FROM entries JOIN eligible ON entry=id WHERE slot>0 GROUP BY slot,source,title ORDER BY slot"
+		"SELECT slot,source,title,count(*) AS total FROM entries WHERE slot>0 GROUP BY slot,source,title ORDER BY slot"
 	)
 	samples = db.execute(
-		"SELECT id,source,title,size,entry IS NOT NULL AS ready FROM entries LEFT JOIN eligible ON entry=id WHERE slot=0 ORDER BY ready DESC,entries.rowid"
+		"SELECT id,source,title,size,entry IS NOT NULL AS ready FROM entries LEFT JOIN grading.ready ON entry=id WHERE slot=0 ORDER BY ready DESC,entries.rowid"
 	)
 	return {"slots": list(map(dict, slots)), "samples": list(map(dict, samples))}
 
@@ -55,7 +54,7 @@ def grading(db, entry, ordinal, item):
 		WHERE entry=? AND ordinal=?""",
 		(entry, ordinal),
 	).fetchone()
-	digest = hashlib.sha256((str(item["label"]) + "\0" + item["html"]).encode()).hexdigest()
+	digest = identity(item)
 	if not row or row["hash"] != digest or not row["payload"]:
 		return None
 	return json.loads(row["payload"])
@@ -102,7 +101,7 @@ def find(db, slot, source, query, offset, selected):
 	if selected and read(db, selected)["slot"] != slot:
 		raise ValueError
 	matches = db.execute(
-		"""SELECT id FROM entries JOIN eligible ON entry=id WHERE slot=? AND (?='' OR source=?)
+		"""SELECT id FROM entries WHERE slot=? AND (?='' OR source=?)
         AND instr(searchable,?) AND id!=? ORDER BY id LIMIT 6 OFFSET ?""",
 		(slot, source, source, query.strip().casefold(), selected, offset),
 	).fetchall()
@@ -137,7 +136,7 @@ def assemble(db, keys, source=None):
 		candidates = [
 			r[0]
 			for r in db.execute(
-				"SELECT id FROM entries JOIN eligible ON entry=id WHERE slot=? AND (?='' OR source=?)",
+				"SELECT id FROM entries WHERE slot=? AND (?='' OR source=?)",
 				(slot, source, source),
 			)
 		]

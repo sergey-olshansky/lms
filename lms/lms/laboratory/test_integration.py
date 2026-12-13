@@ -61,3 +61,44 @@ class TestLaboratory(IntegrationTestCase):
 		self.assertTrue(frappe.has_permission("LMS Quiz", "read", doc=quiz.name))
 		with self.assertRaises(frappe.PermissionError):
 			api.catalog()
+
+	def test_pending_keys_enqueue_then_reuse(self):
+		rows = [{"id": "sample", "items": [{"label": "1"}]}]
+		with patch.object(api.bank, "grading", return_value=None), patch("frappe.enqueue") as queued:
+			with patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False):
+				self.assertEqual(api._prepare(None, rows, 0), dict(pending=1, total=1))
+			with patch("frappe.utils.background_jobs.is_job_enqueued", return_value=True):
+				self.assertEqual(api._prepare(None, rows, 1), dict(pending=1, total=1))
+			queued.assert_called_once()
+
+	def test_only_agreeing_answers_become_keys(self):
+		import json
+		import sqlite3
+
+		from . import solving
+		from .answers import identity, result
+
+		db = sqlite3.connect(":memory:")
+		self.addCleanup(db.close)
+		db.executescript("""
+		CREATE TABLE parts(hash);
+		CREATE TABLE attempts(hash,pass,payload,primary key(hash,pass));
+		CREATE TABLE keys(hash primary key,payload,source);
+		""")
+		short = dict(label="4", html="question")
+		written = dict(label="29", html="written")
+		key = identity(short)
+		db.execute("INSERT INTO parts VALUES (?)", (key,))
+		rows = [("demo2026", json.dumps([short, written]))]
+		one, two = result(["24"], 5, True), result(["23"], 5, True)
+		with patch.object(solving, "solve", side_effect=[{key: one}, {key: two}, {key: one}]) as solve:
+			solving.run(db, db, {}, rows, passes=2)
+			self.assertFalse(db.execute("SELECT * FROM keys").fetchall())
+			solving.run(db, db, {}, rows, passes=3)
+			self.assertEqual(db.execute("SELECT payload FROM keys").fetchall(), [(one,)])
+			self.assertTrue(
+				all(
+					call.args[0] == [(key, dict(short, modern=True, assets={}))]
+					for call in solve.call_args_list
+				)
+			)

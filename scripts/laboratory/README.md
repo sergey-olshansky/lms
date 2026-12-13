@@ -36,11 +36,11 @@ to objects containing a source and a payload (answers, count, unordered).
 
 ```sh
 umask 077
-python3 scripts/laboratory/seed_keys.py /private/export /private/output/laboratory-keys.sqlite
+PYTHONPATH=. python3 scripts/laboratory/seed_keys.py /private/export /private/output/laboratory-keys.sqlite
 ```
 
 Install both SQLite files in the same site private directory. The web API
-opens both read-only. Only the offline enrichment job writes the key index.
+opens both read-only. The offline and priority workers write approved keys using independent SQLite transactions.
 Run one copy from the bench with the configured GLM account and private site
 path. This sends public tasks and their images to GLM, never submissions.
 It may take a long time. Rerunning resumes missing passes. Keep a backup of
@@ -51,8 +51,9 @@ env/bin/python apps/lms/scripts/laboratory/solve_bank.py sites/SITE
 ```
 
 AI keys require two matching responses, which can still share a mistake.
-Review conflicts in the private attempts table. Incomplete samples allow
-preview only. Incomplete blocks stay out of automatic and manual selection.
+Review conflicts in the private attempts table. The full catalogue stays available during enrichment. Saving a selection with
+missing keys starts a priority job. The quiz is inserted only once every short
+answer has a key. The second part is reserved for instructor grading.
 
 ## Runtime
 

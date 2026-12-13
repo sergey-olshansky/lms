@@ -40,11 +40,10 @@ class TestBank(unittest.TestCase):
 		with self.assertRaises(ValueError):
 			bank.find(self.db, 1, "", "", 0, "pinned")
 
-	def test_missing_keys_excluded_from_generation(self):
+	def test_all_questions_selectable_but_no_blank_auto_key(self):
 		self.db.execute("delete from eligible where entry='4'")
-		self.assertFalse(bank.find(self.db, 4, "", "", 0, "")["rows"])
-		with self.assertRaises(ValueError):
-			bank.assemble(self.db, [], "bank")
+		self.assertTrue(bank.find(self.db, 4, "", "", 0, "")["rows"])
+		self.assertIn("4", [row["id"] for row in bank.assemble(self.db, [], "bank")])
 		with self.assertRaises(ValueError):
 			bank.trainer_task(None, 1)
 		with self.assertRaises(ValueError):

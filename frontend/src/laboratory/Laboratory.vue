@@ -17,6 +17,9 @@
 					{{ __('Import PDF Trainer') }}
 				</button>
 			</div>
+			<p v-if="progress && !modal" role="status" class="progress">
+				{{ progress }}
+			</p>
 			<p role="alert" v-if="error && !modal" class="warn">{{ error }}</p>
 			<template v-if="catalog">
 				<nav>
@@ -77,17 +80,13 @@
 								<span class="meta"
 									>Заданий · {{ p.size
 									}}<template v-if="p.ready === 0">
-										· Не все ответы проверены</template
+										· Проверим ключи при сохранении</template
 									></span
 								>
 								<div class="actions">
 									<button @click="preview([p.id], p)" :disabled="busy">
 										Просмотр</button
-									><button
-										class="primary"
-										:disabled="busy || p.ready === 0"
-										@click="save(p)"
-									>
+									><button class="primary" :disabled="busy" @click="save(p)">
 										Сохранить тест
 									</button>
 								</div>
@@ -296,10 +295,11 @@
 			@close="close"
 		>
 			<div class="stack">
+				<p v-if="progress" role="status" class="progress">{{ progress }}</p>
 				<p v-if="error" class="warn" role="alert">{{ error }}</p>
 				<template v-if="previewRows.length">
 					<button
-						v-if="sample && sample.ready !== 0"
+						v-if="sample"
 						:disabled="busy"
 						class="primary"
 						@click="save(sample)"
@@ -372,6 +372,11 @@ import Questions from './Questions.vue'
 const router = useRouter(),
 	user = inject('$user')
 const showPdfImport = ref(false)
+const progress = ref('')
+let stopped = false
+onUnmounted(() => {
+	stopped = true
+})
 const canAuthor = computed(
 	() => user.data?.is_instructor && !window.read_only_mode
 )
@@ -592,10 +597,20 @@ function askTitle() {
 }
 function save(p) {
 	run(async () => {
-		const result = await api(
-			'create',
-			p ? { sample: p.id, keys: [] } : { keys: keys.value, title: title.value }
-		)
+		const args = p
+			? { sample: p.id, keys: [] }
+			: { keys: keys.value, title: title.value }
+		let result = await api('create', args)
+		try {
+			while (result.pending) {
+				progress.value = `Проверяем ответы. Осталось ${result.pending} из ${result.total} заданий.`
+				await new Promise((resolve) => setTimeout(resolve, 5000))
+				if (stopped) return
+				result = await api('create', { ...args, waiting: 1 })
+			}
+		} finally {
+			progress.value = ''
+		}
 		toast.success('Тест добавлен в общий список')
 		await router.push({ name: 'Quizzes', query: { group: result.group } })
 	})
@@ -609,6 +624,14 @@ onMounted(() => {
 })
 </script>
 <style scoped>
+.progress {
+	position: sticky;
+	top: 8px;
+	z-index: 4;
+	padding: 12px;
+	border-radius: 10px;
+	background: var(--surface-gray-2);
+}
 .lab {
 	background: var(--surface-gray-1);
 }

@@ -1,7 +1,10 @@
 """Only the server can turn a catalogue ID into quiz content or marks."""
 
 import base64
+import hashlib
+import json
 import re
+import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
 
@@ -78,7 +81,7 @@ def synthesize(keys: list, source: str = ""):
 
 
 @frappe.whitelist(methods=["POST"])
-def create(keys: list, sample: str = "", title: str = ""):
+def create(keys: list, sample: str = "", title: str = "", waiting: int = 0):
 	with _catalog() as db:
 		origin = "manual"
 		if sample:
@@ -93,6 +96,9 @@ def create(keys: list, sample: str = "", title: str = ""):
 		title = title.strip()
 		if not title or len(title) > 140 or "<" in title or ">" in title:
 			raise ValueError
+		pending = _prepare(db, entries, waiting)
+		if pending:
+			return pending
 		base = title
 		index = 2
 		while frappe.db.exists("LMS Quiz", {"title": title, "owner": frappe.session.user}):
@@ -100,6 +106,72 @@ def create(keys: list, sample: str = "", title: str = ""):
 			title = base[: 140 - len(suffix)] + suffix
 			index += 1
 		return _insert(db, entries, title, origin)
+
+
+def _prepare(db, entries, waiting):
+	from frappe.utils.background_jobs import is_job_enqueued
+
+	missing = [
+		item["label"]
+		for e in entries
+		for i, item in enumerate(e["items"])
+		if bank.grading(db, e["id"], i, item) is None
+	]
+	if not missing:
+		return None
+	ids = [e["id"] for e in entries]
+	job_id = "lab-keys-" + hashlib.sha256(json.dumps(ids).encode()).hexdigest()
+	if not is_job_enqueued(job_id):
+		if waiting:
+			frappe.throw(
+				"Не удалось подтвердить ответы для № "
+				+ ", ".join(map(str, missing))
+				+ ". Состав сохранён на странице. Повторите проверку."
+			)
+		frappe.enqueue(
+			"lms.lms.laboratory.api.prepare_keys",
+			queue="long",
+			job_id=job_id,
+			deduplicate=True,
+			timeout=1800,
+			ids=ids,
+		)
+	return dict(pending=len(missing), total=sum(len(e["items"]) for e in entries))
+
+
+def prepare_keys(ids):
+	"""Resolve teacher selections without waiting for the offline sweep."""
+	from lms.lms.quiz_ai import client
+
+	from .solving import run
+
+	path = Path(frappe.get_site_path("private", "laboratory-keys.sqlite")).resolve()
+	with (
+		_catalog() as db,
+		closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=30)) as writer,
+	):
+		entries = [(key, json.dumps(bank.read(db, key)["items"], ensure_ascii=False)) for key in ids]
+		config = client.settings()
+		run(db, writer, config, entries, workers=2, passes=5)
+		# A fresh independent tie-breaker on a retry after the bulk passes.
+		for entry, raw in entries:
+			for item in json.loads(raw):
+				key = bank.identity(item)
+				if writer.execute("select 1 from keys where hash=?", (key,)).fetchone():
+					continue
+				last = (
+					writer.execute("select max(pass) from attempts where hash=?", (key,)).fetchone()[0] or 0
+				)
+				if last >= 5:
+					run(
+						db,
+						writer,
+						config,
+						[(entry, json.dumps([item]))],
+						workers=1,
+						start=last + 1,
+						passes=last + 1,
+					)
 
 
 def _insert(db, entries, title, origin):

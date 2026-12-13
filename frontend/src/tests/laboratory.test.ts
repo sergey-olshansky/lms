@@ -103,3 +103,27 @@ it('opens the PDF importer from the shared laboratory header even without bank d
 	await page.get('main > .between button').trigger('click')
 	expect(page.get('[data-testid="pdf-import"]').exists()).toBe(true)
 })
+
+it('waits for missing keys and saves the same sample once', async () => {
+	const page = mountPage()
+	await flushPromises()
+	await page.findAll('nav button')[1].trigger('click')
+	vi.useFakeTimers()
+	try {
+		mocks.call.mockResolvedValueOnce({ pending: 2, total: 34 })
+		await page.get('.sample-grid .primary').trigger('click')
+		await flushPromises()
+		expect(page.text()).toContain('Осталось 2 из 34')
+		expect(mocks.push).not.toHaveBeenCalled()
+		await vi.advanceTimersByTimeAsync(5000)
+		expect(mocks.call).toHaveBeenLastCalledWith('lms.lms.laboratory.api.create', {
+			sample: 'sample1',
+			keys: [],
+			waiting: 1,
+		})
+		expect(mocks.push).toHaveBeenCalledTimes(1)
+	} finally {
+		vi.useRealTimers()
+		page.unmount()
+	}
+})
