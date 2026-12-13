@@ -87,6 +87,22 @@ describe('Study workflow', () => {
 			groups,
 			student: { first_name: 'Ира' },
 			stars: 2,
+			summary: {
+				assisted: true,
+				attempts: 3,
+				strengths: ['Электролиз'],
+				error_count: 1,
+				focus: [
+					{
+						title: 'Тест по химии',
+						n: 5,
+						skill: 'Определить степень окисления серы',
+						date: '2026-12-11',
+						marks: 0,
+						maximum: 2,
+					},
+				],
+			},
 			homework: { accepted: 2, issued: 3 },
 			attempts: [attempt],
 		})
@@ -97,6 +113,11 @@ describe('Study workflow', () => {
 			expect.objectContaining({ member: '', oldest: 0 })
 		)
 		expect(w.text()).toContain('Моя статистика')
+		expect(w.text()).toContain('Электролиз')
+		expect(w.get('.issue').text()).toContain(
+			'№ 5 · Определить степень окисления серы'
+		)
+		expect(w.get('.issue').text()).toContain('11.12.2026 · Тест по химии')
 		expect(w.get('.stars').text()).toBe('★★')
 		expect(w.text()).not.toContain('место')
 		expect(w.text()).toContain('67%')
@@ -118,7 +139,11 @@ describe('Study workflow', () => {
 					correct: 33,
 					checked: 40,
 
-					summary: { strengths: [1, 2], focus: [3] },
+					summary: {
+						strengths: ['Полимеры'],
+						error_count: 1,
+						focus: [{ n: 3, skill: 'Составить уравнение' }],
+					},
 				},
 				{
 					first_name: 'Оля',
@@ -145,7 +170,8 @@ describe('Study workflow', () => {
 		expect(cards[1].get('.stars').text()).toBe('★★')
 		expect(cards[2].find('.stars').exists()).toBe(false)
 		expect(w.text()).not.toContain('место')
-		expect(cards[0].text()).toContain('№ 1, 2')
+		expect(cards[0].text()).toContain('Полимеры')
+		expect(cards[0].text()).toContain('№ 3 · Составить уравнение')
 		expect(cards[1].text()).toContain('0%')
 		expect(cards[2].text()).toContain('Нет проверенных тестов')
 		expect(w.text()).not.toContain('Последний тест')

@@ -104,13 +104,15 @@
 								><span :style="{ width: (u.rating ?? 0) + '%' }"
 							/></span>
 							<span v-if="u.summary" class="breakdown">
-								<span
-									>Сильные стороны
-									<b>{{ positions(u.summary.strengths) }}</b></span
-								>
-								<span
-									>Слабые стороны <b>{{ positions(u.summary.focus) }}</b></span
-								>
+								<span><b>Стабильно</b> {{ strengths(u.summary, 2) }}</span>
+								<span v-if="u.summary.error_count">
+									<b>Ошибки</b> № {{ u.summary.focus[0].n }} ·
+									{{ u.summary.focus[0].skill || u.summary.focus[0].title }}
+									<template v-if="u.summary.error_count > 1">
+										· ещё {{ u.summary.error_count - 1 }}</template
+									>
+								</span>
+								<span v-else>Без ошибок</span>
 							</span>
 							<span v-else class="breakdown">Пока нет данных для разбора</span>
 						</button>
@@ -138,9 +140,39 @@
 							</h2>
 							<button class="link" @click="compare">Сравнить тесты →</button>
 						</div>
-						<small>Проверено тестов · {{ summary.attempts }} из 5</small>
-						<p><b>Сильные стороны</b> · {{ positions(summary.strengths) }}</p>
-						<p><b>Слабые стороны</b> · {{ positions(summary.focus) }}</p>
+						<small>Тестов в разборе · {{ summary.attempts }} из 3</small>
+						<p><b>Стабильно получается</b> · {{ strengths(summary) }}</p>
+						<p v-if="!summary.error_count">
+							Все задания выполнены на полный балл.
+						</p>
+						<template v-else>
+							<p><b>Где были ошибки</b></p>
+							<div
+								v-for="(issue, i) in summary.focus.slice(
+									0,
+									expanded ? undefined : 3
+								)"
+								:key="i"
+								class="issue"
+							>
+								<span>№ {{ issue.n }} · {{ issue.skill || issue.title }}</span>
+								<small
+									>{{ dateLabel(issue.date) }} ·
+									<template v-if="issue.skill">{{ issue.title }} · </template
+									>{{ issue.marks }} из {{ issue.maximum }} баллов</small
+								>
+							</div>
+							<button
+								v-if="summary.error_count > 3"
+								class="link"
+								:aria-expanded="expanded"
+								@click="expanded = !expanded"
+							>
+								{{
+									expanded ? 'Свернуть' : 'Все ошибки · ' + summary.error_count
+								}}
+							</button>
+						</template>
 					</section>
 					<div class="dashboard">
 						<section class="panel results">
@@ -364,8 +396,9 @@ const data = ref({}),
 	detail = ref(null),
 	historyRows = ref(null)
 const inactive = ref(false)
-const positions = (numbers) =>
-	numbers?.length ? '№ ' + numbers.join(', ') : '—'
+const expanded = ref(false)
+const strengths = (analysis, limit) =>
+	analysis.strengths.slice(0, limit).join(', ') || 'Пока мало данных'
 const summary = computed(() => data.value.summary)
 const hw = computed(() => data.value.homework || {})
 const percent = (h) =>
@@ -466,6 +499,7 @@ async function load(append = false, silent = false) {
 	loading.value = true
 	error.value = ''
 	if (!append && !silent) {
+		expanded.value = false
 		items.value = []
 		more.value = false
 	}
@@ -594,11 +628,16 @@ async function history(offset = 0) {
 	min-height: 44px;
 }
 .breakdown > span {
-	display: flex;
-	justify-content: space-between;
-	gap: 6px;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+}
+.issue {
+	margin-top: 8px;
 }
 .breakdown b {
+	margin-right: 4px;
 	color: var(--ink-gray-9);
 	font-weight: 550;
 }

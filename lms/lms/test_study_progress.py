@@ -1,5 +1,5 @@
 import json
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -26,32 +26,28 @@ class TestClassification(IntegrationTestCase):
 		self.assertEqual(catalog.classify("Вариант №7", "ОГЭ")[0], "variant")
 		self.assertEqual(catalog.classify("Другое")[0], "review")
 
-	def test_no_untrusted_text_or_unchecked_grades(self):
-		raw = frappe._dict(
-			title="bad instruction",
-			cells=[
-				{"n": 1, "marks": 0, "maximum": 2, "answer": "malicious"},
-				{"n": 2, "marks": None, "maximum": 10},
-			],
-		)
-		facts = insights.evidence([raw] * 10)
-		self.assertEqual(facts, [[[1, 0, 2]]] * 5)
-		for output in [
-			"{}",
-			'{"strengths":[],"focus":[true]}',
-			'{"strengths":[],"focus":[2]}',
-			'{"strengths":[],"focus":[1],"html":"text"}',
-			'{"strengths":[],"focus":[1,1]}',
-			'{"strengths":[],"focus":[],"focus":[1]}',
-			'{"summary":"anything","focus":[1]}',
-			"x" * 257,
-		]:
+	def test_topics_require_two_successes_and_no_misses_across_three_tests(self):
+		rows = [
+			frappe._dict(name=str(i), cells=[
+				{"n": 1, "marks": int(i < 3), "maximum": 1},
+				{"n": 2, "marks": 1 if i else 0, "maximum": 1},
+				{"n": 3, "marks": None, "maximum": 1},
+			]) for i in range(4)
+		]
+		facts = insights.evidence(rows)
+		self.assertEqual(len(facts), 6)
+		plan = {
+			str(i): {"topic": "Кислоты" if i % 2 else "Соли", "skill": "Определить состав"}
+			for i in range(6)
+		}
+		result = insights._describe(rows, facts, plan, True)
+		self.assertEqual(result["strengths"], ["Соли"])
+		self.assertEqual(result["focus"][0]["n"], 2)
+		self.assertEqual(result["error_count"], 1)
+		self.assertFalse(insights._describe(rows[:1], facts[:2], plan, True)["strengths"])
+		for output in ({"99": plan["0"]}, {"0": {"topic": "Тема", "skill": "<script>код</script>"}}):
 			with self.assertRaises(ValueError):
-				insights._validated(output, facts)
-		chat = Mock()
-		chat.side_effect = ["invalid", '{"strengths":[],"focus":[1]}']
-		self.assertEqual(insights._rank(facts, chat)["focus"], [1])
-		self.assertEqual(chat.call_count, 2)
+				insights._validated(output, set(plan))
 
 
 class TestStudyProgress(HomeworkQuizFilesBase):
@@ -82,7 +78,7 @@ class TestStudyProgress(HomeworkQuizFilesBase):
 		row = next(r for r in progress.roster(search="Qz")["students"] if r.name == self.student.name)
 		self.assertEqual((float(row.rating), row.test_count), (50.0, 1))
 		self.assertEqual(second.checked, 2)
-		self.assertEqual(progress.progress(self.student.name)["summary"]["focus"], [2])
+		self.assertEqual(progress.progress(self.student.name)["summary"]["focus"][0]["n"], 2)
 
 	def test_teacher_move_survives_repeat_and_unauthorized_writes(self):
 		frappe.set_user("Administrator")
@@ -281,7 +277,24 @@ class TestStudyProgress(HomeworkQuizFilesBase):
 		self.assertEqual((r.score, r.maximum, r.method), (0, 1, "auto"))
 		self.assertEqual((r.cells[0]["n"], r.cells[0]["note"]), (1, ""))
 
-	def test_advice_only_sends_numeric_evidence_and_discards_invalid_plans(self):
+	def test_only_attached_question_images_are_used(self):
+		from lms.lms.test_homework_quiz_files import PNG_1PX
+
+		frappe.set_user("Administrator")
+		image = frappe.get_doc({
+			"doctype": "File", "file_name": "task.png", "is_private": 1, "content": PNG_1PX,
+			"attached_to_doctype": "LMS Quiz", "attached_to_name": self.quiz.name,
+		}).insert()
+		row = frappe._dict(question_name=self.choice.name, question=(
+			f'<img src="{image.file_url}" alt="Формула"><img src="https://example.invalid/x.png">'
+		))
+		text, images = insights._question(row, self.quiz.name)
+		self.assertEqual(text, "Формула")
+		self.assertEqual(len(images), 1)
+		self.assertTrue(images[0].startswith("data:image/jpeg;base64,"))
+		self.assertEqual(insights._question(row, "unrelated")[1], [])
+
+	def test_background_advice_uses_question_snapshots_and_rejects_unknown_tasks(self):
 		sub = self._sit_quiz_with_bundle()["submission"]
 		frappe.set_user(self.teacher.name)
 		written = next(
@@ -306,22 +319,30 @@ class TestStudyProgress(HomeworkQuizFilesBase):
 		finalize_submission_review(sub)
 		opts = {"api_key": "test", "url": "https://example.invalid", "model": "stub"}
 		with (
-			patch("requests.post") as post,
+			patch.object(insights.client, "ask") as ask,
 			patch.object(frappe.db, "rollback"),
 			patch.object(frappe.db, "commit"),
 		):
-			reply = post.return_value.json
-			reply.return_value = {"choices": [{"message": {"content": '{"focus":[1],"strengths":[]}'}}]}
+			ask.return_value = {"5": {"topic": "Ошибка", "skill": "Лишняя ссылка"}}
 			insights._refresh_group(self.student.name, "", opts)
-			self.assertEqual(post.call_count, 2)
 			self.assertFalse(progress.progress(self.student.name)["summary"]["assisted"])
-			sent = post.call_args.kwargs["json"]["messages"][1]["content"]
-			self.assertEqual(json.loads(sent), [[[1, 2, 2], [2, 1, 5]]])
-			reply.return_value = {"choices": [{"message": {"content": '{"focus":[2],"strengths":[1]}'}}]}
+			sent = ask.call_args.args[2]
+			self.assertEqual(sent["0"]["question"], "2 + 2 = ?")
+			self.assertEqual(sent["1"]["question"], "Explain your solution.")
+			self.assertTrue(all(set(r) == {"question", "images"} for r in sent.values()))
+			ask.return_value = {
+				"0": {"topic": "Сложение", "skill": "Вычислить сумму"},
+				"1": {"topic": "Обоснование", "skill": "Объяснить ход решения"},
+			}
 			insights._refresh_group(self.student.name, "", opts)
-			self.assertTrue(progress.progress(self.student.name)["summary"]["assisted"])
+			frappe.set_user(self.student.name)
+			summary = progress.progress()["summary"]
+			self.assertTrue(summary["assisted"])
+			self.assertEqual(summary["focus"][0]["skill"], "Объяснить ход решения")
+			self.assertEqual(summary["strengths"], [])
+			frappe.set_user(self.teacher.name)
 			insights._refresh_group(self.student.name, "", opts)
-			self.assertEqual(post.call_count, 3)
+			self.assertEqual(ask.call_count, 2)
 		from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import correct_grade
 
 		correct_grade(submission=sub, row_name=written.name, points=5, previous=1, note="Исправлено")
@@ -360,7 +381,7 @@ class TestStudyProgress(HomeworkQuizFilesBase):
 		save_submission_grades(sub, [{"name": written.name, "marks": 3, "graded": 1}])
 		partial = progress.progress(self.student.name)["attempts"][0]
 		self.assertEqual((partial.score, partial.maximum, partial.method), (3, 5, "pending"))
-		self.assertEqual(insights.evidence([partial]), [[[2, 3, 5]]])
+		self.assertEqual([c["n"] for _, c in insights.evidence([partial])], [2])
 		save_submission_grades(sub, [{"name": choice.name, "marks": 0, "graded": 1}])
 		finalize_submission_review(sub)
 		final = progress.progress(self.student.name)["attempts"][0]

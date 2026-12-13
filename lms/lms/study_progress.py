@@ -214,7 +214,9 @@ def _rated_attempts(members, group):
 		return by_member
 	rows = frappe.db.sql(
 		_SCORES.format(scope="AND u.name IN %(members)s")
-		+ """ SELECT member,name FROM recent WHERE seq<=5 ORDER BY member,seq""",
+		+ """ SELECT r.member,r.name,s.quiz,s.creation,COALESCE(s.quiz_title,s.quiz) AS title
+			FROM recent r JOIN `tabLMS Quiz Submission` s ON s.name=r.name
+			WHERE r.seq<=3 ORDER BY r.member,r.seq""",
 		{**_params(group), "members": tuple(members)},
 		as_dict=True,
 	)
@@ -281,7 +283,7 @@ def progress(member: str = "", group: str = "", oldest: int = 0, offset: int = 0
 			groups=groups,
 			student=frappe.db.get_value("User", student, ["first_name", "user_image"], as_dict=True),
 			homework=_homework_counts([student]).get(student, {}),
-			summary=summaries(group, latest).get(student),
+			summary=summaries(group, latest, details=True).get(student),
 			stars=_stars(place),
 		)
 	return data
