@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
+import safeHtml from '@/directives/safeHtml'
 import Laboratory from '@/laboratory/Laboratory.vue'
 
 const mocks = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ vi.mock('@/components/Modals/ImportChemedgePdfTrainerModal.vue', () => ({
 const mountPage = (teacher = true) =>
 	mount(Laboratory, {
 		global: {
+			directives: { safeHtml },
 			mocks: { __: (text: string) => text },
 			provide: { $user: { data: { is_instructor: teacher } } },
 			stubs: { StudyDialog: { template: '<section><slot/></section>' } },
@@ -97,12 +99,12 @@ it('keeps a linked block selected for replacement', async () => {
 	await flushPromises()
 	await page.get('article button').trigger('click')
 	await flushPromises()
-	expect(page.text()).toContain('Заполнено 3')
-	await page.get('.picked button').trigger('click')
+	expect(page.get('.meter').text()).toContain('3 из 34')
+	expect(page.get('.picked button').text()).toBe('Убрать')
 	await page.get('article:not(.picked) button').trigger('click')
 	await flushPromises()
 	expect(page.get('.picked').text()).toContain('B')
-	expect(page.text()).toContain('Заполнено 3')
+	expect(page.get('.meter').text()).toContain('3 из 34')
 })
 
 it('opens the PDF importer from the shared laboratory header even without bank data', async () => {
@@ -148,10 +150,13 @@ it('counts whole blocks, filters topics by source and switches the main list', a
 	await page.get('.browse').trigger('click')
 	const fourth = page.findAll('button.topic-line')[1]
 	expect(fourth.attributes('disabled')).toBeDefined()
+	expect(page.text()).not.toContain('Выбрать готовый тест')
+	expect(page.findAll('button.topic-line')).toHaveLength(31)
+	expect(page.get('button.topic-line').text()).toContain('11')
 	await page.get('.synthesis select').setValue('')
 	await flushPromises()
 	expect(page.get('.topic-volume').text()).toContain('21 блок')
-	expect(page.get('.topic-volume').text()).toContain('Без ожидания · 17')
+	expect(page.get('.topic-volume').text()).toContain('17 без ожидания')
 	expect(page.get('.synthesis option').text()).toContain('65 заданий')
 	await fourth.trigger('click')
 	await flushPromises()
@@ -161,4 +166,71 @@ it('counts whole blocks, filters topics by source and switches the main list', a
 		'lms.lms.laboratory.api.choices',
 		expect.objectContaining({ slot: 4, source: '' })
 	)
+})
+
+it('previews learner inputs without creating an attempt or sending answers', async () => {
+	String.prototype.format = function (...args: unknown[]) {
+		return this.replace(/\{(\d+)\}/g, (_match: string, index: number) =>
+			String(args[index])
+		)
+	}
+	const page = mountPage()
+	await flushPromises()
+	await page.get('article button').trigger('click')
+	await flushPromises()
+	const common =
+		'<table><tr><td>Для выполнения заданий используйте ряд элементов</td></tr></table>'
+	const items = [
+		{ type: 'Choices', option_1: '1', option_2: '2', multiple: 1 },
+		{ type: 'User Input' },
+		{ type: 'Open Ended' },
+	].map((controls, i) => ({
+		controls,
+		label: String(i + 1),
+		html: common + '<p>Задание</p>',
+	}))
+	mocks.call.mockResolvedValueOnce([{ id: 'A', items }])
+	await page.get('.footer button').trigger('click')
+	await flushPromises()
+	expect(page.findAll('.paper-item')).toHaveLength(3)
+	expect(page.findAll('details.common')).toHaveLength(2)
+	expect(page.get('details.common').text()).toContain('ряд элементов')
+	await page.get('.options input').setValue(true)
+	expect(page.get('.entry b').text()).toBe('1')
+	await page.get('textarea').setValue('42')
+	expect(page.get('.written').exists()).toBe(true)
+	expect(page.find('.check-now').exists()).toBe(false)
+	expect(mocks.call).toHaveBeenLastCalledWith(
+		'lms.lms.laboratory.api.preview',
+		{ keys: ['A'] }
+	)
+})
+
+it('only combines identical shared conditions in a linked block', async () => {
+	const page = mountPage()
+	await flushPromises()
+	const row = (id: string, last: string) => ({
+		id,
+		source: 'ФИПИ',
+		slot: 1,
+		items: ['Na', 'Na', last].map((text, i) => ({
+			label: String(i + 1),
+			html:
+				'<table><tr><td>Для выполнения заданий ' +
+				text +
+				'</td></tr></table><p>Задание ' +
+				i +
+				'</p>',
+		})),
+	})
+	mocks.call.mockResolvedValueOnce({
+		rows: [row('A', 'Na'), row('B', 'K')],
+		more: false,
+	})
+	await page.get('.synthesis select').setValue('')
+	await flushPromises()
+	const [same, different] = page.findAll('article')
+	expect(same.findAll('table')).toHaveLength(1)
+	expect(same.text()).toContain('Задание 2')
+	expect(different.findAll('table')).toHaveLength(3)
 })

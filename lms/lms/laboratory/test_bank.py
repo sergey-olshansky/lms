@@ -49,6 +49,12 @@ class TestBank(unittest.TestCase):
 		with self.assertRaises(ValueError):
 			bank.trainer_task(dict(answers=["16"], count=5, unordered=True), 4)
 
+	def test_removes_only_empty_trailing_answer_box(self):
+		box = "<div><br/><div><table><tr><td></td></tr></table></div><br/></div>"
+		self.assertEqual(bank.numbered("<p>Question</p>" + box), "<p>Question</p>")
+		condition = box.replace("<td>", "<td>KCl")
+		self.assertEqual(bank.numbered(condition), condition)
+
 	def test_explicit_numbers(self):
 		self.assertEqual(
 			bank.numbered("<ul><li>Na</li><li>K</li></ul>"), "<div><b>1)</b> Na</div><div><b>2)</b> K</div>"

@@ -1,18 +1,24 @@
 <template>
+	<div v-if="common" class="question common" v-safe-html:rich="common" />
 	<div v-for="item in items" :key="item.label">
 		<strong>№ {{ item.label }}</strong>
 		<span v-if="item.mode" class="mode">{{ modes[item.mode] }}</span>
-		<div class="question" v-safe-html:rich="item.html" />
+		<div class="question" v-safe-html:rich="item.html.slice(common.length)" />
 	</div>
 </template>
 <script setup>
+import { computed } from 'vue'
+import { sharedInstruction } from '@/utils/quizPaper'
 const modes = {
 	choices: 'Выбор вариантов · автопроверка',
 	input: 'Краткий ответ · автопроверка',
 	written: 'Решение от руки · приложить файл',
 	pending: 'Краткий ответ · проверим ключ при сохранении',
 }
-defineProps({ items: Array })
+const props = defineProps({ items: Array })
+const common = computed(() =>
+	sharedInstruction(props.items.map((item) => item.html))
+)
 </script>
 <style scoped>
 .mode {
@@ -23,8 +29,13 @@ defineProps({ items: Array })
 .question {
 	overflow: auto;
 	font:
-		17px/1.5 Georgia,
+		16px/1.5 Georgia,
 		serif;
+}
+.common {
+	padding: 8px 14px;
+	background: var(--surface-gray-1);
+	border-radius: 10px;
 }
 .question :deep(img) {
 	display: inline-block;

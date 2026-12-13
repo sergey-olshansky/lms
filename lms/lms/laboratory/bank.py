@@ -83,6 +83,12 @@ def trainer_task(key, number):
 
 
 def numbered(html):
+	# Remove the empty answer box at the end of FIPI prompts. The quiz renders
+	# its own input. Leave tables with any content or attributes intact.
+	html = re.sub(
+		r"<div><br\s*/?><div><table><tr><td></td></tr></table></div><br\s*/?></div>\s*$", "", html
+	)
+
 	# A visible ordinal survives the rich text sanitizer and list-style resets.
 	def number_list(match):
 		body = match[1]

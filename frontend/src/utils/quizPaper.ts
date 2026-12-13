@@ -50,3 +50,29 @@ export function paperOptions(details: QuizQuestionDetails) {
 	}
 	return options
 }
+
+export function pickPaperOption(
+	details: QuizQuestionDetails,
+	answer: (string | null | undefined)[],
+	option: number
+) {
+	const value = details[`option_${option}`]
+	if (!value) return
+	if (!details.multiple) return [value]
+	return answer.includes(value)
+		? answer.filter((a) => a !== value)
+		: [...answer, value]
+}
+
+// Only fold a complete matching instruction table. Different element orders,
+// images and standalone questions must keep their full prompts.
+export function sharedInstruction(questions: string[]) {
+	if (questions.length < 2) return ''
+	const prefix = questions[0].match(
+		/^\s*<table\b[^>]*>(?:(?!<table\b)[\s\S])*?<\/table>/i
+	)?.[0]
+	if (!prefix || !/для выполнения заданий/i.test(prefix) || /<img\b/i.test(prefix)) return ''
+	return questions.every(
+		(question) => question.startsWith(prefix) && question.slice(prefix.length).trim()
+	) ? prefix : ''
+}
