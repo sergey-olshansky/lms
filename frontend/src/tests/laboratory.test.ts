@@ -1,9 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { sharedInstruction } from '@/utils/quizPaper'
 import safeHtml from '@/directives/safeHtml'
 import Laboratory from '@/laboratory/Laboratory.vue'
 
 const mocks = vi.hoisted(() => ({
+	currentRoute: { value: {} },
 	call: vi.fn(),
 	push: vi.fn(),
 	replace: vi.fn(),
@@ -33,6 +35,7 @@ const mountPage = (teacher = true) =>
 	})
 beforeEach(() => {
 	vi.clearAllMocks()
+	mocks.currentRoute.value = {}
 	HTMLElement.prototype.scrollIntoView = vi.fn()
 	mocks.call.mockImplementation(async (method) => {
 		switch (method.split('.').pop()) {
@@ -187,7 +190,7 @@ it('previews learner inputs without creating an attempt or sending answers', asy
 	].map((controls, i) => ({
 		controls,
 		label: String(i + 1),
-		html: common + '<p>Задание</p>',
+		html: common + '<p>Задание ' + i + '</p>',
 	}))
 	mocks.call.mockResolvedValueOnce([{ id: 'A', items }])
 	await page.get('.footer button').trigger('click')
@@ -233,4 +236,54 @@ it('only combines identical shared conditions in a linked block', async () => {
 	expect(same.findAll('table')).toHaveLength(1)
 	expect(same.text()).toContain('Задание 2')
 	expect(different.findAll('table')).toHaveLength(3)
+})
+
+it('retains the selection across layout remounts only within the current visit', async () => {
+	const desktop = mountPage()
+	await flushPromises()
+	await desktop.get('.synthesis select').setValue('')
+	await flushPromises()
+	await desktop.get('article button').trigger('click')
+	await flushPromises()
+	desktop.unmount()
+	const mobile = mountPage()
+	await flushPromises()
+	expect(mobile.get('.meter').text()).toContain('3 из 34')
+	expect(mobile.get('.picked').text()).toContain('A')
+	expect(mocks.call).toHaveBeenLastCalledWith(
+		'lms.lms.laboratory.api.choices',
+		expect.objectContaining({ selected: 'A', source: '' })
+	)
+	mobile.unmount()
+	mocks.currentRoute.value = {}
+	const next = mountPage()
+	await flushPromises()
+	expect(next.get('.meter').text()).toContain('0 из 34')
+})
+
+it('shares complete paragraph and nested instructions, keeping each question intact', () => {
+	for (const prefix of [
+		'<p>Для выполнения заданий 1–3 используйте ряд химических элементов:</p> <p>1) Sn 2) K 3) B 4) C 5) Ca</p>',
+		'<div><div><p>Для выполнения заданий 1–3</p><div>1. Na 2. Li 3. K 4. H 5. N</div></div></div>',
+		'<div><p>Дан следующий перечень веществ: хлор, бром, вода.</p></div>',
+		'<p>Для выполнения задания используйте перечень веществ: хлор, бром, вода.</p>',
+	]) {
+		const questions = ['A', 'B', 'C'].map(
+			(q) => prefix + '<p>Выберите ' + q + '</p>'
+		)
+		expect(sharedInstruction(questions)).toBe(prefix)
+	}
+})
+it('keeps prompts with differing element orders, images or no separate question', () => {
+	const intro =
+		'<p>Для выполнения заданий 1–3 используйте ряд химических элементов:</p>'
+	expect(
+		sharedInstruction([
+			intro + '<p>1) Na 2) H</p>',
+			intro + '<p>1) H 2) Na</p>',
+		])
+	).toBe('')
+	const image = '<div>Для выполнения заданий <img src="/a.png"></div>'
+	expect(sharedInstruction([image + '<p>A</p>', image + '<p>B</p>'])).toBe('')
+	expect(sharedInstruction([intro, intro])).toBe('')
 })

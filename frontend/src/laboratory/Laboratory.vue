@@ -371,6 +371,11 @@
 	</div>
 	<ImportChemedgePdfTrainerModal v-if="canAuthor" v-model="showPdfImport" />
 </template>
+<script>
+// App swaps its desktop and mobile layouts on resize. Keep only the current
+// route visit's draft in memory, without persisting it across navigation.
+const drafts = new WeakMap()
+</script>
 <script setup>
 import {
 	computed,
@@ -417,19 +422,24 @@ const mark = (s) =>
 	})[s] || '•'
 const catalog = ref(),
 	error = ref(''),
-	busy = ref(false),
-	tab = ref(0)
-const source = ref(fi),
-	cart = ref({}),
-	slot = ref(1),
-	query = ref(''),
-	more = ref(false),
+	busy = ref(false)
+const visit = router.currentRoute.value
+const draft = drafts.get(visit) ?? {
+	tab: ref(0),
+	source: ref(fi),
+	cart: ref({}),
+	slot: ref(1),
+	query: ref(''),
+	collection: ref(''),
+	search: ref(''),
+	expanded: ref({}),
+}
+if (canAuthor.value) drafts.set(visit, draft)
+const { tab, source, cart, slot, query, collection, search, expanded } = draft
+const more = ref(false),
 	rows = ref([]),
 	loading = ref(false),
 	heading = ref()
-const collection = ref(''),
-	search = ref(''),
-	expanded = ref({})
 const modal = ref(''),
 	previewRows = ref([]),
 	sample = ref(),
