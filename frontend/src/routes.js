@@ -246,6 +246,11 @@ export const routes = [
 		component: () => import('@/pages/QuizGroups.vue'),
 	},
 	{
+		path: '/quizzes/laboratory',
+		name: 'Laboratory',
+		component: () => import('@/laboratory/Laboratory.vue'),
+	},
+	{
 		path: '/quizzes/manage',
 		name: 'QuizManagement',
 		component: () => import('@/pages/Quizzes.vue'),

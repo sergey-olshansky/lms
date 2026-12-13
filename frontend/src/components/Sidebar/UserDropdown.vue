@@ -17,20 +17,17 @@ import { call, createResource, SidebarHeader, toast } from 'frappe-ui'
 import { useRouter } from 'vue-router'
 import { usersStore } from '@/stores/user'
 import { useSettings } from '@/stores/settings'
-import { computed } from 'vue'
+import { computed, h } from 'vue'
 import { createDialog } from '@/utils/dialogs'
-import FrappeCloudIcon from '@/components/Icons/FrappeCloudIcon.vue'
 import SettingsModal from '@/components/Settings/Settings.vue'
-import { openExternal } from '@/utils/openExternal'
 import { pushSettingsHash } from '@/composables/useSettingsHash'
 import { redirectToLogin } from '@/utils/loginReturn'
 
 const router = useRouter()
-const { logout, branding } = sessionStore()
+const { logout } = sessionStore()
 let { userResource } = usersStore()
 const settingsStore = useSettings()
 let { isLoggedIn } = sessionStore()
-const frappeCloudBaseEndpoint = 'https://frappecloud.com'
 const $dialog = createDialog
 
 const apps = createResource({
@@ -43,7 +40,7 @@ const apps = createResource({
 function deskApp() {
 	return {
 		name: 'frappe',
-		logo: '/assets/lms/images/desk.png',
+		logo: '/assets/lms/frontend/learning.svg',
 		title: __('Desk'),
 		route: '/desk/learning',
 	}
@@ -51,7 +48,7 @@ function deskApp() {
 
 function siblingApps(data) {
 	return data
-		.filter((app) => app.name !== 'lms')
+		.filter((app) => !['lms', 'frappe'].includes(app.name))
 		.map((app) => ({
 			name: app.name,
 			logo: app.logo,
@@ -151,34 +148,6 @@ const userDropdownOptions = computed(() => {
 					},
 				},
 				{
-					icon: FrappeCloudIcon,
-					label: __('Login to Frappe Cloud'),
-					onClick: () => {
-						$dialog({
-							title: __('Login to Frappe Cloud?'),
-							message: __(
-								'Are you sure you want to login to your Frappe Cloud dashboard?'
-							),
-							actions: [
-								{
-									label: __('Confirm'),
-									variant: 'solid',
-									onClick({ close }) {
-										loginToFrappeCloud()
-										close()
-									},
-								},
-							],
-						})
-					},
-					condition: () => {
-						return (
-							userResource.data?.is_system_manager &&
-							userResource.data?.is_fc_site
-						)
-					},
-				},
-				{
 					icon: 'lucide-log-out',
 					label: __('Log out'),
 					onClick: () => {
@@ -205,16 +174,11 @@ const userDropdownOptions = computed(() => {
 	]
 })
 
-const loginToFrappeCloud = () => {
-	let redirect_to = '/dashboard/sites/' + userResource.data.sitename
-	openExternal(`${frappeCloudBaseEndpoint}${redirect_to}`)
-}
-
 const clearDemoDataConfirmation = () => {
 	$dialog({
 		title: __('Confirm clearing demo data?'),
 		message: __(
-			'Are you sure you want to clear the demo data? This would delete the course "A guide  to Frappe Learning" along with all its associated data. This action cannot be undone.'
+			'Are you sure you want to clear the demo data? This would delete the demo course along with all its associated data. This action cannot be undone.'
 		),
 		actions: [
 			{

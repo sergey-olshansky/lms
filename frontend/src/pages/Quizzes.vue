@@ -28,16 +28,6 @@
 				:label="__('Questions')"
 				icon="lucide-circle-help"
 			/>
-			<Button
-				v-if="!readOnlyMode"
-				variant="outline"
-				@click="showChemedgeImport = true"
-			>
-				<template #prefix>
-					<span class="lucide-file-up size-4" />
-				</template>
-				{{ __('Import PDF Trainer') }}
-			</Button>
 			<Button v-if="!readOnlyMode" variant="solid" @click="createQuiz">
 				<template #prefix>
 					<span class="lucide-plus size-4" />
@@ -77,13 +67,11 @@
 			</Button>
 		</template>
 	</ListPage>
-	<ImportChemedgePdfTrainerModal v-model="showChemedgeImport" />
 </template>
 <script setup>
 import { Button, Checkbox, createListResource, usePageMeta } from 'frappe-ui'
 import ListPage from '@/components/Layouts/pages/ListPage.vue'
 import HeaderButton from '@/components/HeaderButton.vue'
-import ImportChemedgePdfTrainerModal from '@/components/Modals/ImportChemedgePdfTrainerModal.vue'
 import { useRouter } from 'vue-router'
 import { computed, inject, onMounted, ref, watch } from 'vue'
 
@@ -95,7 +83,6 @@ const user = inject('$user')
 const dayjs = inject('$dayjs')
 const router = useRouter()
 const search = ref('')
-const showChemedgeImport = ref(false)
 const readOnlyMode = window.read_only_mode
 const quizFilters = ref({})
 

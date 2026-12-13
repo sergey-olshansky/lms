@@ -1,4 +1,4 @@
-// Native login and SPA share the same calm, random travel and colour mixing.
+// Motion for the desktop sidebar divider.
 (function (root) {
 	if (!root || root.lmsDividerMotion) return;
 	root.lmsDividerMotion = {

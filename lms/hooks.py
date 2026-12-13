@@ -6,7 +6,7 @@ app_name = "frappe_lms"
 app_title = "Learning"
 app_publisher = "Frappe"
 app_description = "Open Source Learning Management System built with Frappe Framework"
-app_icon_url = "/assets/lms/images/lms-logo.png"
+app_icon_url = "/assets/lms/frontend/learning.svg"
 app_icon_title = "Learning"
 app_icon_route = "/lms"
 app_color = "grey"
@@ -32,10 +32,10 @@ def get_lms_path():
 # include js, css files in header of web template
 # web_include_css = "/assets/lms/css/lms.css"
 web_include_js = [
-	"/assets/lms/js/mytutor-divider-motion.js",
 	"/assets/lms/js/mytutor-login.js",
+	"/assets/lms/js/mytutor-login-return.js",
 ]
-# Login-only CSS selectors (body[data-path=login]); no auth markup or handlers overridden.
+# The login grid uses the native Frappe form and auth handlers.
 web_include_css = "/assets/lms/css/mytutor-login.css"
 
 # include custom scss in every website theme (without file extension ".scss")
@@ -196,6 +196,7 @@ doc_events = {
 	# is checked for `write` on the destination only, and reaches the child gate never.
 	"LMS Quiz": {
 		"validate": CHILD_ROW_MOVE_GATE,
+		"before_save": "lms.lms.laboratory.protection.guard_quiz",
 		"on_update": "lms.lms.quiz_catalog.organize",
 		"on_trash": "lms.lms.quiz_catalog.remove_placements",
 	},
@@ -222,8 +223,14 @@ doc_events = {
 		"on_change": "lms.lms.homework_service.on_course_folder_changed",
 		"after_delete": "lms.lms.homework_service.on_course_folder_deleted",
 	},
-	"LMS Question": {"validate": CHILD_ROW_MOVE_GATE},
-	"LMS Quiz Question": {"validate": CHILD_ROW_MOVE_GATE},
+	"LMS Question": {
+		"validate": CHILD_ROW_MOVE_GATE,
+		"before_save": "lms.lms.laboratory.protection.guard_question",
+	},
+	"LMS Quiz Question": {
+		"validate": CHILD_ROW_MOVE_GATE,
+		"before_save": "lms.lms.laboratory.protection.guard_question",
+	},
 	"LMS Test Case": {"validate": CHILD_ROW_MOVE_GATE},
 	"LMS Content Author": {"validate": CHILD_ROW_MOVE_GATE},
 	# LMS Program carries `authors` too -- composed into its own has_permission hook
@@ -297,6 +304,13 @@ website_route_rules = [
 ]
 
 website_redirects = [
+	# Only bare login. Explicit return URLs and recovery parameters must pass through.
+	{
+		"source": "/login",
+		"target": f"/login?redirect-to=/{get_lms_path()}",
+		"match_with_query_string": True,
+		"redirect_http_status": 302,
+	},
 	{"source": "/update-profile", "target": "/edit-profile"},
 	{"source": "/courses", "target": f"/{get_lms_path()}/courses"},
 	{
@@ -321,6 +335,7 @@ website_redirects = [
 
 update_website_context = [
 	"lms.widgets.update_website_context",
+	"lms.branding.login_context",
 ]
 
 jinja = {

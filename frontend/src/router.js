@@ -50,8 +50,6 @@ export async function guardNavigation(to, from, next) {
 	}
 
 	if (!isLoggedIn) {
-		if (to.name == 'Home') router.push({ name: 'Courses' })
-
 		await settings.promise
 		if (!settings.data.allow_guest_access) {
 			// E01: the FULL current address -- base path, route, query and hash
@@ -67,6 +65,7 @@ export async function guardNavigation(to, from, next) {
 			window.location.href = `/login?redirect-to=${encodeURIComponent(fullPath)}`
 			return
 		}
+		if (to.name === 'Home') return next({ name: 'Courses' })
 	}
 
 	if (

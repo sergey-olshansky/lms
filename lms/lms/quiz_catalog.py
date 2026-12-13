@@ -99,6 +99,8 @@ def organize(doc, method=None, *, run=None, dry_run=False):
 	kind, title, slot = classify(
 		doc.title, course, lesson[0] if lesson else "", _lookup("Course Chapter", lesson[1]) if lesson else ""
 	)
+	if getattr(doc, "laboratory_origin", None):
+		kind, title, slot = "variant", "Варианты ЕГЭ", 0
 	if dry_run:
 		return title
 	key = normalize(title)
