@@ -13,7 +13,7 @@ from frappe.utils.background_jobs import get_redis_conn
 from PIL import Image
 
 from lms.lms import homework_attachments
-from lms.lms.quiz_ai import agent, dispatcher, grading, runs
+from lms.lms.quiz_ai import agent, dispatcher, grading, homework, runs
 from lms.lms.test_homework_quiz_files import HomeworkQuizFilesBase, _multipart
 
 
@@ -30,6 +30,20 @@ class StubGLM(BaseHTTPRequestHandler):
 			answer = {"tasks": [dict(id=t["id"], text=t["text"], complete=True) for t in data["tasks"]]}
 		elif prompt.startswith(agent.READ):
 			answer = {"parts": [dict(text="2 + 2 = 4", readable=True)]}
+		elif prompt.startswith(agent.HOMEWORK):
+			answer = {
+				"results": [
+					dict(
+						id=a["id"],
+						status="checked",
+						correct=False,
+						question=data["material"],
+						reason="Ответ не совпадает",
+						reference_answer="5",
+					)
+					for a in data["answers"]
+				]
+			}
 		elif prompt.startswith(agent.MATCH):
 			answer = {
 				"matches": [
@@ -221,6 +235,100 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 		finally:
 			conn.delete(key)
 
+	def test_separate_files_without_attempt_and_private_report(self):
+		frappe.db.set_value(runs.HW, self.assignment, "details", "<p>Сложите 2 и 3</p>")
+		frappe.set_user(self.student.name)
+		with _multipart("loose.txt", b"2+3=4"):
+			homework_attachments.upload_solution_file(self.assignment)
+		with patch.object(grading, "enabled", return_value=True):
+			for user in [self.student.name, self.outsider.name]:
+				frappe.set_user(user)
+				for method in (homework.review, homework.download, runs.start):
+					with self.assertRaises(frappe.PermissionError):
+						method(assignment=self.assignment)
+			frappe.set_user(self.teacher.name)
+			self.assertEqual(runs.start(assignment=self.assignment)["started"], 1)
+			self.assertEqual(runs.start(assignment=self.assignment)["started"], 0)
+			self.assertTrue(runs.panel(assignment=self.assignment)["items"])
+			server = ThreadingHTTPServer(("127.0.0.1", 0), StubGLM)
+			Thread(target=server.serve_forever, daemon=True).start()
+			try:
+				config = dict(api_key="stub", url=f"http://127.0.0.1:{server.server_port}")
+				with (
+					patch.object(frappe.db, "commit"),
+					patch.object(dispatcher.client, "settings", return_value=config),
+				):
+					dispatcher.pump()
+			finally:
+				server.shutdown()
+				server.server_close()
+			frappe.set_user(self.teacher.name)
+			report = homework.review(self.assignment)
+			self.assertEqual(report["loose"][0]["status"], "rejected")
+			self.assertIn("Сложите 2 и 3", report["loose"][0]["question"])
+			self.assertFalse(report["tests"][0]["attempts"])
+			report["loose"][0]["reason"] = "<script>test</script>"
+			self.assertIn("&lt;script&gt;", homework.report_html(report))
+			frappe.db.set_value(runs.HW, self.assignment, "details", "Другие условия")
+			self.assertFalse(homework.review(self.assignment)["has_report"])
+
+	def test_mixed_files_and_duplicate_filenames(self):
+		frappe.set_user(self.student.name)
+		for line in (b"first", b"second", b"first"):
+			with _multipart("same.txt", line):
+				homework_attachments.upload_solution_file(self.assignment)
+		frappe.set_user(self.teacher.name)
+		hw = runs._homework(self.assignment)
+		rows = homework.shared(hw)
+		used = rows[0]
+		entry = {"evidence": [dict(file=used.file_name, attachment=used.name)]}
+		remaining = homework.remaining_files(
+			hw, rows, {"test": [frappe._dict(name="example")]}, {"example": {"row": entry}}
+		)
+		self.assertEqual([r.name for r in remaining], [rows[1].name])
+		self.assertFalse(homework.resolve({"evidence": [dict(file="same.txt")]}, rows))
+
+	def test_materials_only_use_visible_lesson_text_and_vouched_files(self):
+		from lms.lms.doctype.course_lesson import course_lesson
+
+		lesson = frappe._dict(
+			body="",
+			instructor_content="teacher secret",
+			content=json.dumps(
+				{
+					"blocks": [
+						{"type": "paragraph", "data": {"text": "<p>Задача 2</p>"}},
+						{"type": "pdf", "data": {"url": "/private/files/lesson.pdf"}},
+						{"type": "pdf", "data": {"url": "/private/files/foreign.pdf"}},
+						{"type": "quiz", "data": {"text": "not homework"}},
+					]
+				}
+			),
+		)
+		with (
+			patch.object(course_lesson, "can_access_lesson", return_value=True),
+			patch.object(course_lesson, "_resolve_lesson_references", side_effect=lambda url: url),
+			patch.object(
+				course_lesson,
+				"_references_vouched_by_owner",
+				side_effect=lambda url: [("lesson", False)] if url.endswith("/lesson.pdf") else [],
+			),
+			patch.object(frappe, "get_doc", return_value=lesson),
+			patch.object(frappe.db, "get_value", return_value="file") as lookup,
+		):
+			texts, files = homework._lesson_sources(
+				frappe._dict(teacher=self.teacher.name), frappe._dict(lesson="lesson")
+			)
+		self.assertEqual("".join(texts), "Задача 2")
+		self.assertEqual(files, ["file"])
+		lookup.assert_called_once_with("File", {"file_url": "/private/files/lesson.pdf"}, "name")
+
+	def test_loose_file_without_material_does_not_invent_a_grade(self):
+		output = []
+		body = dict(material="", source_pages=0, answers=[dict(id="loose")])
+		agent.check_homework(dict(body=body, images=[]), self.fail, output.append)
+		self.assertEqual(output[0]["review"]["status"], "manual")
+
 	def test_old_homework(self):
 		png = io.BytesIO()
 		Image.new("RGB", (50, 50), "white").save(png, "PNG")
@@ -235,9 +343,13 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 				runs.start(submission=name)
 			frappe.set_user(self.teacher.name)
 			self.assertEqual(runs.panel(assignment=self.assignment)["choices"][0]["name"], name)
+			self.assertIn("Без оценки", homework.report_html(homework.review(self.assignment)))
 			args = dict(assignment=self.assignment)
 			self.assertEqual(runs.start(**args)["started"], 1)
 			self.assertEqual(runs.start(**args)["started"], 0)
+			frappe.db.set_value(
+				runs.HW, self.assignment, "assigned_at", add_to_date(now_datetime(), seconds=-1000)
+			)
 			frappe.db.set_value(runs.SUB, name, "creation", add_to_date(now_datetime(), seconds=-901))
 			self.assertEqual(grading.status(name)["stage"], "queued")
 			self.assertEqual(runs.panel(submission=name, show_queue=1)["items"][0]["position"], 1)
@@ -259,6 +371,9 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 					ticks = iter([0, 599])
 					clock.monotonic.side_effect = lambda: next(ticks, 601)
 					dispatcher.pump()
+					self.assertIsNone(runs.active(name))
+					# The homework pass starts only after the quiz has committed.
+					dispatcher.pump()
 			finally:
 				server.shutdown()
 				server.server_close()
@@ -267,6 +382,8 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 			self.assertEqual(grading.status(name)["review_status"], "final")
 			self.assertIsNone(runs.active(name))
 			self.assertTrue(runs.panel(submission=name)["report"])
+			self.assertFalse(homework.review(self.assignment)["loose"])
+			self.assertEqual(homework.latest(self.assignment).state, "done")
 			frappe.set_user(self.student.name)
 			with self.assertRaises(frappe.PermissionError):
 				runs.panel(submission=name)

@@ -18,7 +18,7 @@ from frappe.utils.background_jobs import get_redis_conn
 from PIL import Image
 from redis.exceptions import RedisError
 
-from . import agent, client, grading, runs
+from . import agent, client, grading, homework, runs
 
 SLOTS = "lms:grader:slots:v1"
 LIMIT = 10
@@ -165,6 +165,7 @@ def _payload(group, redis, prepare):
 					text=value if texts else "",
 					image=value if pages else "",
 					file=row.file_name,
+					attachment=row.name,
 					page=number,
 				)
 				if len(sheets) > 40 or sum(len(s["text"]) for s in sheets.values()) > 100000:
@@ -259,7 +260,9 @@ def _collect(redis, group):
 			for r in group:
 				frappe.db.set_value(runs.RUN, r.name, "state", stages[-1])
 		return
-	if preparing and not failed:
+	if not run.submission:
+		homework.finish(run, events, failed)
+	elif preparing and not failed:
 		mapped = next(e["mapped"] for e in events if "mapped" in e)
 		redis.setex(_key(run), 86400, json.dumps(mapped))
 		spent = math.ceil((now_datetime() - get_datetime(run.started)).total_seconds())
@@ -276,7 +279,7 @@ def _collect(redis, group):
 
 
 def _launch(redis, pool, group):
-	prepare = group[0].state == "queued"
+	prepare = bool(group[0].submission) and group[0].state == "queued"
 	now = now_datetime()
 	budget = client.TIMEOUT - group[0].spent
 	for r in group:
@@ -292,7 +295,7 @@ def _launch(redis, pool, group):
 	try:
 		if not grading.enabled() or budget <= 0:
 			raise TimeoutError
-		data = _payload(group, redis, prepare)
+		data = _payload(group, redis, prepare) if group[0].submission else homework.payload(group[0])
 		data["until"] = time.time() + runs.remaining(group[0])
 		pool.submit(invoke, redis, stream, data)
 	except Exception as exc:
@@ -337,6 +340,7 @@ def pump():
 				for r in rows:
 					key = r.name if r.state in ("ready", "checking") else r.batch
 					groups.setdefault(key, []).append(r)
+				active_ids = {r.name for r in rows}
 				running = False
 				for group in groups.values():
 					if group[0].deadline:
@@ -345,6 +349,8 @@ def pump():
 				for group in groups.values():
 					run = group[0]
 					if run.deadline:
+						continue
+					if not run.submission and active_ids.intersection(json.loads(run.targets)):
 						continue
 					# After intake closes, finish prepared attempts if their remaining
 					# budget still fits within the RQ job's drain window.

@@ -145,8 +145,10 @@
 					     whole submission; the ZIP rides the reviewer-only
 					     archive endpoint. -->
 					<GraderPanel v-if="!isOwnSubmission && (hasAI || hasOpenQuestions || reviewStatus === 'pending_review')" :key="props.submission"
-						:submission="props.submission" :disabled="!!dirtyRows.size || finishing" @updated="refreshGrading" />
+						:submission="props.submission" :disabled="!!dirtyRows.size || finishing" @report="reports = $event" @updated="refreshGrading" />
 					<QuizGradingProgress v-if="hasAI && isOwnSubmission" :submission="props.submission" :refresh="gradingVersion" @update="onGrading" />
+					<details v-if="!isOwnSubmission" class="mb-4 text-sm">
+						<summary class="cursor-pointer text-ink-gray-6">Файлы попытки и комментарии</summary>
 					<QuizFileAttachments
 						:submission="props.submission"
 						can-archive
@@ -160,6 +162,8 @@
 						:files="files"
 						:rows="fragmentRows"
 					/>
+					</details>
+					<QuizFileAttachments v-else :submission="props.submission" can-archive @state="files = $event.rows || []" class="mb-4" />
 					<p v-if="!hasOpenQuestions && !hasAI" class="mb-3 text-sm text-ink-gray-7">
 						{{ overrideCount ? 'Проверено учителем' : 'Проверено автоматически' }}
 					</p>
@@ -167,7 +171,7 @@
 					     the teacher matches it to the written-solution tasks and
 					     records each task's marks below. -->
 					<p
-						v-if="canGrade"
+						v-if="canGrade && !Object.keys(reports).length"
 						class="mb-4 text-sm text-ink-gray-6"
 						data-testid="quiz-review-files-match-note"
 					>
@@ -200,11 +204,14 @@
 						</h2>
 						<QuizAttemptReport
 							v-if="autoRows.length"
-							:results="autoRows"
+							:results="autoRows" :include-skipped-open="!isOwnSubmission"
 							:questions-by-name="questionsByName"
 							:can-view-correct-answers="true"
 							:correct-answers="correctAnswers"
 						>
+							<template #evidence="{ resultRow }">
+								<SolutionStrip v-if="!isOwnSubmission && reports[resultRow.name]" class="mt-2" :items="evidence(resultRow)" />
+							</template>
 							<template #marks="{ row, resultRow }">
 								<div class="ms-auto flex shrink-0 items-center gap-1.5">
 									<span
@@ -251,6 +258,9 @@
 							:correct-answers="correctAnswers"
 							include-skipped-open
 						>
+							<template #evidence="{ resultRow }">
+								<SolutionStrip v-if="!isOwnSubmission && reports[resultRow.name]" class="mt-2" :items="evidence(resultRow)" />
+							</template>
 							<template #marks="{ row, resultRow }">
 								<div class="ms-auto flex shrink-0 items-center gap-1.5">
 									<span
@@ -290,11 +300,15 @@
 					<QuizAttemptReport
 						v-else
 						:results="submissionDetails.doc.result || []"
+						:include-skipped-open="!isOwnSubmission"
 						:questions-by-name="questionsByName"
 						:can-view-correct-answers="true"
 						:correct-answers="correctAnswers"
 					>
-						<template #marks="{ row, resultRow }">
+						<template #evidence="{ resultRow }">
+								<SolutionStrip v-if="!isOwnSubmission && reports[resultRow.name]" class="mt-2" :items="evidence(resultRow)" />
+							</template>
+							<template #marks="{ row, resultRow }">
 							<div class="ms-auto flex shrink-0 items-center gap-1.5">
 								<span
 									class="text-xs font-medium uppercase tracking-wide text-ink-gray-4 lg:hidden"
@@ -617,6 +631,7 @@ import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
 import PageBody from '@/components/Layouts/pages/PageBody.vue'
 import HeaderButton from '@/components/HeaderButton.vue'
 import ShortcutTooltip from '@/components/ShortcutTooltip.vue'
+import SolutionStrip from '@/components/Assessment/SolutionStrip.vue'
 import QuizAttemptReport from '@/components/Assessment/QuizAttemptReport.vue'
 import AnswerFragment from '@/components/Study/AnswerFragment.vue'
 import GraderPanel from '@/components/Assessment/GraderPanel.vue'
@@ -828,6 +843,15 @@ const attemptHistory = createResource({
 // The review state resolves the way the server's report renderer does: the
 // stored status first, an honest derivation from the rows for attempts sat
 // before the field existed. Null when the attempt never awaited a teacher.
+const reports = ref({})
+function evidence(r) {
+	const entry = reports.value[r.name]
+	if (!entry) return []
+	const status = r.graded ? (r.marks === r.marks_out_of ? 'accepted' : r.marks ? 'partial' : 'rejected') : r.ai_status === 'pending' ? 'pending' : 'manual'
+	return [{ ...entry, name: r.name, number: entry.number, marks: r.graded ? r.marks : null, total: r.marks_out_of,
+		question_html: r.question,
+		status, overridden: !!r.teacher_override }]
+}
 const files = ref([])
 const reviewStatus = computed(() => submissionReviewStatus(submissionDetails.doc))
 

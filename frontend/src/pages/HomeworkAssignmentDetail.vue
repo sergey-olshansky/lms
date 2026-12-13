@@ -65,7 +65,7 @@
 		</PageHeader>
 
 		<div class="min-h-0 flex-1 overflow-y-auto px-4 pb-8 md:px-6">
-			<div v-if="detail.loading" class="py-8 text-sm text-ink-gray-5">
+			<div v-if="detail.loading && !detail.data" class="py-8 text-sm text-ink-gray-5">
 				{{ __('Loading…') }}
 			</div>
 			<div v-else-if="!detail.data" class="py-8 text-sm text-ink-gray-5">
@@ -76,7 +76,20 @@
 				class="mx-auto max-w-3xl space-y-6"
 				data-testid="homework-detail"
 			>
-				<header class="space-y-3">
+				<header v-if="teacherReview" class="space-y-1.5 pt-4">
+					<h2 class="text-xl font-semibold text-ink-gray-9">{{ detail.data.title }}</h2>
+					<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-gray-6">
+						<span class="font-medium text-ink-gray-8">{{ detail.data.student_name }}</span>
+						<span>· {{ statusLabel(detail.data.status) }}</span>
+						<span :class="detail.data.overdue && 'text-ink-red-5'">· До {{ formatDueAt(detail.data.due_at_iso) }}</span>
+						<span v-if="detail.data.submitted_late" class="text-ink-orange-6">{{ __('Submitted after the deadline') }}</span>
+					</div>
+				</header>
+				<HomeworkReview v-if="teacherReview" :key="detail.data.name" :assignment="detail.data.name"
+					:live="['To Do', 'In Progress'].includes(detail.data.status)" @updated="detail.reload()" />
+				<component :is="teacherReview ? 'details' : 'header'" class="space-y-3" v-if="!teacherReview || detail.data.details || materialRows.length">
+					<summary v-if="teacherReview" class="cursor-pointer text-sm font-medium text-ink-gray-6">Условие и материалы</summary>
+					<template v-if="!teacherReview">
 					<p v-if="detail.data.viewer_can_teach" class="text-xl font-semibold text-ink-gray-9">{{ detail.data.student_name }}</p>
 					<p v-else class="flex items-center gap-2 font-semibold text-ink-gray-8">
 						<span class="lucide-graduation-cap size-5" />{{ __('From your teacher') }} · {{ detail.data.teacher_name }}
@@ -150,6 +163,7 @@
 							{{ __('Submitted after the deadline') }}
 						</span>
 					</p>
+					</template>
 					<!-- E05: rich details render as the sanitized HTML they are;
 					     a legacy plain-text description keeps its line breaks. -->
 					<div
@@ -215,7 +229,7 @@
 							</div>
 						</div>
 					</div>
-				</header>
+				</component>
 
 				<div
 					v-if="detail.data.cancelled"
@@ -225,10 +239,7 @@
 					{{ detail.data.cancellation_reason }}
 				</div>
 
-				<GraderPanel v-if="detail.data.viewer_can_teach && !detail.data.cancelled && detail.data.quizzes_total"
-					:key="'grader-' + detail.data.name" :assignment="detail.data.name" @updated="refreshGrading" />
-				<HomeworkAttempts ref="quizAttempts" v-if="detail.data.viewer_can_teach && !detail.data.cancelled && detail.data.quizzes_total" :key="detail.data.name" :assignment="detail.data.name" :live="['To Do','In Progress'].includes(detail.data.status)" />
-				<HomeworkSolutionFiles
+				<HomeworkSolutionFiles v-if="!teacherReview"
 					:detail="detail"
 					ref="solutionFiles"
 					@state="onSolutionState"
@@ -318,6 +329,9 @@
 					</p>
 				</div>
 
+				<component :is="teacherReview ? 'details' : 'div'" class="space-y-4">
+					<summary v-if="teacherReview" class="cursor-pointer text-sm font-medium text-ink-gray-6">План работы и история</summary>
+					<HomeworkAttempts v-if="teacherReview && detail.data.quizzes_total" :assignment="detail.data.name" drafts-only />
 				<!-- Checklist grouped by course and chapter (spec 5.3) -->
 				<section
 					v-for="(chapters, courseName) in groupedRequirements"
@@ -481,7 +495,7 @@
 								expandable sub-rows of that lesson, each with its own
 								state and, when passed, the attempt link. -->
 								<div
-									v-if="quizzesOf(row).length"
+									v-if="!teacherReview && quizzesOf(row).length"
 									class="mt-1 ms-8 divide-y divide-outline-gray-1 rounded-4 border border-outline-gray-2"
 								>
 									<button
@@ -601,6 +615,7 @@
 						</li>
 					</ol>
 				</section>
+				</component>
 			<div v-if="canAttach && detail.data.viewer_is_student && !detail.data.cancelled" class="upload-dock">
 					<button type="button" :disabled="solutionUploading" @click="solutionFiles?.chooseFiles()">
 						<span class="lucide-upload size-5" />
@@ -713,7 +728,7 @@ import {
 	toast,
 } from 'frappe-ui'
 import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
-import GraderPanel from '@/components/Assessment/GraderPanel.vue'
+import HomeworkReview from '@/components/HomeworkReview.vue'
 import HomeworkQuizReviews from '@/components/HomeworkQuizReviews.vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
@@ -736,11 +751,7 @@ const dayjs = inject('$dayjs')
 // no user data at all).
 const user = inject('$user')
 
-const quizAttempts = ref()
-function refreshGrading() {
-	detail.reload()
-	quizAttempts.value?.refresh()
-}
+const teacherReview = computed(() => detail.data?.viewer_can_teach && !detail.data?.cancelled)
 
 const props = defineProps({ assignmentID: { type: String, required: true } })
 
@@ -875,6 +886,7 @@ const groupedRequirements = computed(() => {
 			.map(rowKey)
 	)
 	for (const row of all) {
+		if (teacherReview.value && row.requirement_type === 'Pass Quiz') continue
 		if (nested.has(rowKey(row))) continue
 		const course = row.course || '—'
 		const chapter = row.chapter_title || ''
@@ -1104,6 +1116,11 @@ const revokeOpen = ref(false)
 const revokeReason = ref('')
 
 const teacherMenu = computed(() => [
+	{
+		label: 'Скачать все решения (ZIP)',
+		icon: 'lucide-folder-down',
+		onClick: () => downloadViaAnchor('/api/method/lms.lms.homework_attachments.download_assignment_archive?assignment=' + encodeURIComponent(props.assignmentID)),
+	},
 	...(detail.data?.status === 'Review'
 		? [{ label: __('Accept anyway'), onClick: () => { confirmAcceptance.value = true } }]
 		: []),

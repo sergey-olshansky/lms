@@ -18,7 +18,7 @@
 					}}
 				</span>
 			</div>
-			<div class="flex flex-wrap gap-2">
+			<div v-if="!draftsOnly" class="flex flex-wrap gap-2">
 				<router-link
 					v-for="a in test.attempts"
 					:key="a.name"
@@ -91,6 +91,7 @@ import { call } from 'frappe-ui'
 const props = defineProps({
 	assignment: { type: String, required: true },
 	live: Boolean,
+	draftsOnly: Boolean,
 })
 const items = ref([])
 let busy = false
@@ -99,9 +100,10 @@ async function refresh() {
 	if (busy || document.hidden) return
 	busy = true
 	try {
-		items.value = await call('lms.lms.quiz_history.homework_attempts', {
+		const rows = await call('lms.lms.quiz_history.homework_attempts', {
 			assignment: props.assignment,
 		})
+		items.value = props.draftsOnly ? rows.filter(row => row.draft.length) : rows
 	} catch {
 		items.value = []
 	} finally {

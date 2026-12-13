@@ -37,10 +37,10 @@ def _teacher(doc):
 	return doc.member != frappe.session.user and _may_grade_submission(doc.quiz, doc.name)
 
 
-def _homework(assignment):
+def _homework(assignment, *, lock=False):
 	from lms.lms.homework_attachments import _teacher_of
 
-	hw = frappe.get_doc(HW, assignment)
+	hw = frappe.get_doc(HW, assignment, for_update=lock)
 	if hw.cancelled or not _teacher_of(hw) or hw.student == frappe.session.user:
 		frappe.throw("Нет доступа к проверке домашней работы", frappe.PermissionError)
 	return hw
@@ -182,6 +182,13 @@ def start(submission: str | None = None, assignment: str | None = None):
 	if not grading.enabled():
 		frappe.throw("Проверка ИИ выключена")
 	if assignment and not submission:
+		from . import homework
+
+		hw = _homework(assignment, lock=True)
+		if frappe.db.get_value(
+			RUN, {"assignment": assignment, "state": ("in", ACTIVE)}, "name", for_update=True
+		):
+			return {"started": 0}
 		attempts = [a.name for a in _latest(assignment)]
 	elif submission and not assignment:
 		attempts = [submission]
@@ -190,7 +197,11 @@ def start(submission: str | None = None, assignment: str | None = None):
 	docs = [frappe.get_doc(SUB, n, for_update=True) for n in sorted(attempts)]
 	if not all(_teacher(d) for d in docs):
 		frappe.throw("Нет права проверять попытку", frappe.PermissionError)
-	return {"started": len(create(docs, assignment))}
+	if assignment and any(active(d.name, lock=True) for d in docs):
+		return {"started": 0}
+	names = create(docs, assignment)
+	extra = assignment and homework.enqueue(hw, names)
+	return {"started": len(names) or int(bool(extra))}
 
 
 @frappe.whitelist()
@@ -201,7 +212,11 @@ def panel(submission: str | None = None, assignment: str | None = None, show_que
 	report = {}
 	last_state = None
 	if assignment:
+		from . import homework
+
 		choices = list(_latest(assignment))
+		last = homework.latest(assignment)
+		last_state = last.state if last else None
 	elif submission:
 		doc = frappe.get_doc(SUB, submission)
 		if not _teacher(doc):
@@ -221,11 +236,28 @@ def panel(submission: str | None = None, assignment: str | None = None, show_que
 		)
 		if latest:
 			last_state = latest[0].state
-		if latest and latest[0].report:
-			from lms.lms.homework_attachments import _teacher_of
+		from lms.lms.homework_attachments import _teacher_of
 
-			if not latest[0].assignment or _teacher_of(frappe.get_doc(HW, latest[0].assignment)):
-				report = json.loads(latest[0].report)
+		from . import homework
+
+		common = []
+		context = None
+		prior = frappe.get_all(
+			RUN,
+			filters={"submission": submission, "assignment": ("is", "set")},
+			pluck="assignment",
+			order_by="creation desc",
+			limit=1,
+		)
+		if prior:
+			hw = frappe.get_doc(HW, prior[0])
+			if not hw.cancelled and hw.student == doc.member and _teacher_of(hw):
+				context = hw.name
+				common = homework._public_rows(homework.shared(hw))
+		report = homework.reports([submission], context).get(submission, {})
+		own = homework._public_rows(_bound_rows(submission))
+		for entry in report.values():
+			entry["files"] = homework.resolve(entry, own + common)
 	else:
 		frappe.throw("Укажите попытку или домашнюю работу")
 	from .dispatcher import page_progress
@@ -236,7 +268,7 @@ def panel(submission: str | None = None, assignment: str | None = None, show_que
 	for r in frappe.get_all(
 		RUN,
 		filters={"state": ("in", ACTIVE)},
-		fields=["name", "batch", "submission", "state", "deadline", "creation"],
+		fields=["name", "batch", "submission", "assignment", "state", "deadline", "creation"],
 		order_by="creation asc, name asc",
 	):
 		busy.add(r.submission)
@@ -244,6 +276,24 @@ def panel(submission: str | None = None, assignment: str | None = None, show_que
 			slots.add(r.name if r.state == "checking" else r.batch)
 		else:
 			waiting += 1
+		if not r.submission:
+			if not show_queue and assignment != r.assignment:
+				continue
+			from lms.lms.homework_attachments import _teacher_of
+
+			hw = frappe.get_doc(HW, r.assignment)
+			if not hw.cancelled and _teacher_of(hw) and hw.student != frappe.session.user:
+				items.append(
+					dict(
+						assignment=hw.name,
+						title=hw.title,
+						student=frappe.utils.get_fullname(hw.student),
+						stage="homework" if r.deadline else "queued",
+						seconds=max(0, int(remaining(r))) if r.deadline else None,
+						position=None if r.deadline else waiting,
+					)
+				)
+			continue
 		if not show_queue and not any(a.name == r.submission for a in choices):
 			continue
 		attempt = frappe.db.get_value(SUB, r.submission, ["quiz", "member", "quiz_title"], as_dict=True)
@@ -265,9 +315,7 @@ def panel(submission: str | None = None, assignment: str | None = None, show_que
 			)
 	ready = [a for a in choices if a.name not in busy]
 	file_count = sum(len(_bound_rows(a.name)) for a in ready)
-	shared_count = (
-		frappe.db.count("LMS Homework Attachment", {"assignment": assignment}) if assignment and ready else 0
-	)
+	shared_count = frappe.db.count("LMS Homework Attachment", {"assignment": assignment}) if assignment else 0
 	return dict(
 		file_count=file_count,
 		shared_count=shared_count,

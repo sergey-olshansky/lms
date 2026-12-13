@@ -43,7 +43,9 @@ CHECK = """Ты проверяющий преподаватель. Самост�
 Для письменных задач с нумерованными подпунктами верни массив subparts по порядку,
 ровно по одному значению на каждый пункт: true — полностью верен, false — неверен,
 null — неясно или частично верен. При смешанных результатах оставь оценку учителю.
-Формат {"subparts":[],"status":"checked|unchecked|read","correct":null,"answer":"дословный ответ ученика",
+В used_images перечисли номера фото ученика (с 1 в порядке изображений в запросе),
+которые относятся именно к этой задаче. Не включай чужие листы или фото условия.
+Формат {"used_images":[1],"subparts":[],"status":"checked|unchecked|read","correct":null,"answer":"дословный ответ ученика",
 "reference_answer":"правильный ответ","reason":"краткое обоснование для учителя"}."""
 
 
@@ -143,11 +145,55 @@ def prepare(data, ask, emit):
 	return {k: v for k, v in mapped.items() if v["task"]["condition"]}
 
 
+HOMEWORK = """Проверь оставшиеся решения по материалам домашней работы. Первые source_pages
+изображений — материалы, дальше ответы ученика с номерами изображений от 1 (сквозная нумерация).
+Найди в материалах условие для каждого файла. Учитывай продолжения на других листах.
+Не придумывай условия. Чужая задача, отсутствие условия, неясный почерк, частичное решение
+или разные результаты на одном листе требуют unchecked. Для каждого файла верни один результат.
+Сформулируй условие, обоснуй оценку и приведи правильный ответ на русском языке.
+{"results":[{"id":"id файла","question":"условие","status":"checked|unchecked",
+"correct":true,"reason":"объяснение","reference_answer":"правильный ответ"}]}"""
+
+
+def check_homework(data, ask, emit):
+	body = data["body"]
+	items = {}
+	if body["answers"] and (body["material"] or body["source_pages"]):
+		reply = ask(HOMEWORK, body, data["images"])
+		items = index_unique(reply.get("results") or [], "id")
+	for row in body["answers"]:
+		item = items.get(row["id"], {})
+		question = str(item.get("question") or "")[:2500]
+		reason = str(item.get("reason") or "")[:2000]
+		verdict = "manual"
+		if (
+			question.strip()
+			and reason.strip()
+			and item.get("status") == "checked"
+			and type(item.get("correct")) is bool
+		):
+			verdict = "accepted" if item["correct"] else "rejected"
+		emit(
+			dict(
+				file=row["id"],
+				review=dict(
+					status=verdict,
+					question=question,
+					reason=reason
+					or "В материалах не удалось найти однозначное условие. Проверьте решение вручную.",
+					reference=str(item.get("reference_answer") or "")[:2000],
+				),
+			)
+		)
+
+
 def run(data, emit):
 	def ask(prompt, body, images):
 		config = dict(data["config"], transcription=prompt in (EXTRACT, READ))
 		return client.ask(config, prompt, body, images, deadline=data["until"])
 
+	if data["operation"] == "homework":
+		return check_homework(data, ask, emit)
 	if data["operation"] == "prepare":
 		emit({"stage": "extracting"})
 		emit({"mapped": prepare(data, ask, emit)})
@@ -170,6 +216,15 @@ def run(data, emit):
 				count = max(subpart_count(task["text"]), subpart_count(task.get("condition")))
 				body["subpart_count"] = count
 			answer = ask(CHECK, body, images)
+			used = answer.get("used_images")
+			photos = [p for p in pages if data["sheets"][p]["image"]]
+			if (
+				isinstance(used, list)
+				and used
+				and all(type(i) is int and 1 <= i <= len(photos) for i in used)
+			):
+				keep = {photos[i - 1] for i in used}
+				pages = [p for p in pages if p not in photos or p in keep]
 			if not consistent_parts(answer, count):
 				answer.update(status="unchecked", correct=None)
 		except (ValueError, OSError):
@@ -183,7 +238,12 @@ def run(data, emit):
 				row=key,
 				result=answer,
 				evidence=[
-					dict(file=data["sheets"][p]["file"], page=data["sheets"][p]["page"]) for p in pages
+					dict(
+						file=data["sheets"][p]["file"],
+						page=data["sheets"][p]["page"],
+						attachment=data["sheets"][p].get("attachment"),
+					)
+					for p in pages
 				],
 			)
 		)

@@ -127,28 +127,37 @@ def _pages(rows, doctype):
 		f = frappe.get_doc("File", row.file)
 		if not f.is_private or f.attached_to_doctype != doctype or f.attached_to_name != row.name:
 			raise ValueError("Invalid submission file")
-		content = f.get_content()
-		if isinstance(content, str):
-			content = content.encode()
-		if content.startswith(b"%PDF"):
-			with pdfplumber.open(io.BytesIO(content)) as pdf:
-				if len(pdf.pages) + len(pages) > 20:
-					raise ValueError("Review long submissions manually")
-				for page in pdf.pages:
-					pages.append(
-						client.jpeg(
-							page.to_image(resolution=min(170, 150000 / max(page.width, page.height))).original
-						)
-					)
-		elif row.file_name.lower().endswith(".txt"):
-			texts.append(content.decode("utf8"))
-		else:
-			with Image.open(io.BytesIO(content)) as im:
-				if im.width * im.height > 45000000 or getattr(im, "n_frames", 1) != 1:
-					raise ValueError("Unsupported image")
-				pages.append(client.jpeg(im))
+		rendered, words = file_pages(f)
+		pages.extend(rendered)
+		texts.extend(words)
 		if len(pages) > 20 or sum(map(len, texts)) > 50000:
 			raise ValueError("Review large submissions manually")
+	return pages, texts
+
+
+def file_pages(f):
+	"""Render a file after its owning submission or material was authorized."""
+	pages, texts = [], []
+	content = f.get_content()
+	if isinstance(content, str):
+		content = content.encode()
+	if content.startswith(b"%PDF"):
+		with pdfplumber.open(io.BytesIO(content)) as pdf:
+			if len(pdf.pages) > 20:
+				raise ValueError("Review long submissions manually")
+			for page in pdf.pages:
+				pages.append(
+					client.jpeg(
+						page.to_image(resolution=min(170, 150000 / max(page.width, page.height))).original
+					)
+				)
+	elif f.file_name.lower().endswith(".txt"):
+		texts.append(content.decode("utf8"))
+	else:
+		with Image.open(io.BytesIO(content)) as im:
+			if im.width * im.height > 45000000 or getattr(im, "n_frames", 1) != 1:
+				raise ValueError("Unsupported image")
+			pages.append(client.jpeg(im))
 	return pages, texts
 
 
