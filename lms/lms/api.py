@@ -37,6 +37,7 @@ from frappe.utils.file_manager import get_content_hash
 from frappe.utils.response import Response
 from pypika import functions as fn
 
+from lms.branding import site_name
 from lms.lms.course_import_export import export_course_zip, import_course_zip, validate_archive
 from lms.lms.doctype.course_lesson.course_lesson import (
 	cleanup_lesson_backreferences,
@@ -480,6 +481,7 @@ def get_branding():
 		else:
 			settings.update({field: value})
 
+	settings.app_name = site_name(settings.app_name)
 	return settings
 
 
@@ -3264,7 +3266,8 @@ def get_progress_distribution(progressList: list):
 @frappe.whitelist(allow_guest=True)
 def get_pwa_manifest():
 	"""Web app manifest for installing the LMS as a PWA."""
-	title = frappe.db.get_single_value("Website Settings", "app_name") or "Frappe Learning"
+
+	title = site_name(frappe.db.get_single_value("Website Settings", "app_name"))
 	route = get_lms_route()
 
 	# `display` was absent, so it defaulted to "browser" and the installed app
@@ -3281,7 +3284,7 @@ def get_pwa_manifest():
 		"id": route,
 		"name": title,
 		"short_name": title,
-		"description": "Easy to use, 100% open source Learning Management System",
+		"description": "Курсы и домашние задания",
 		"start_url": route,
 		"scope": route,
 		"display": "standalone",

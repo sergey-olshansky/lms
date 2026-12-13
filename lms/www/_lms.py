@@ -7,6 +7,7 @@ from frappe.translate import get_user_lang
 from frappe.utils.data import escape_html
 from frappe.utils.telemetry import capture
 
+from lms.branding import site_icon, site_name
 from lms.lms.utils import get_lms_path, get_lms_route, resolve_text_direction
 
 no_cache = 1
@@ -18,8 +19,8 @@ def get_context():
 	frappe.db.commit()
 
 	app_path = frappe.form_dict.get("app_path")
-	favicon = frappe.db.get_single_value("Website Settings", "favicon") or "/assets/lms/frontend/favicon.png"
-	title = frappe.db.get_single_value("Website Settings", "app_name") or "Frappe Learning"
+	favicon = site_icon(frappe.db.get_single_value("Website Settings", "favicon"))
+	title = site_name(frappe.db.get_single_value("Website Settings", "app_name"))
 
 	context.meta = get_meta(app_path, title, favicon)
 	context.title = title

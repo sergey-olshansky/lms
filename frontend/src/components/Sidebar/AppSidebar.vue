@@ -82,15 +82,6 @@
 						"
 					/>
 				</Tooltip>
-				<Tooltip
-					v-if="SHOW_FRAPPE_ATTRIBUTION"
-					:text="__('Powered by Frappe Learning')"
-				>
-					<span
-						class="lucide-zap size-4 text-ink-gray-7 cursor-pointer"
-						@click="redirectToWebsite()"
-					/>
-				</Tooltip>
 			</div>
 		</div>
 		<HelpModal
@@ -99,13 +90,12 @@
 			v-model="showHelpModal"
 			v-model:articles="articles"
 			appName="learning"
-			title="Frappe Learning"
+			title="MyTutor"
 			:logo="LMSLogo"
 			:afterSkip="(step) => capture('onboarding_step_skipped_' + step)"
 			:afterSkipAll="() => capture('onboarding_steps_skipped')"
 			:afterReset="(step) => capture('onboarding_step_reset_' + step)"
 			:afterResetAll="() => capture('onboarding_steps_reset')"
-			docsLink="https://docs.frappe.io/learning"
 		/>
 		<IntermediateStepModal
 			v-model="showIntermediateModal"
@@ -166,11 +156,7 @@ import InviteIcon from '@/components/Icons/InviteIcon.vue'
 import UserDropdown from '@/components/Sidebar/UserDropdown.vue'
 import SidebarLink from '@/components/Sidebar/SidebarLink.vue'
 import CommandPalette from '@/components/CommandPalette/CommandPalette.vue'
-import {
-	SHOW_FRAPPE_ATTRIBUTION,
-	SHOW_SIDEBAR_HELP,
-} from '@/customization/sidebar'
-import { openExternal } from '@/utils/openExternal'
+import { SHOW_SIDEBAR_HELP } from '@/customization/sidebar'
 import { pushSettingsHash } from '@/composables/useSettingsHash'
 import {
 	loadUnreadCount,
@@ -485,10 +471,6 @@ const updateSidebarLinks = () => {
 	sidebarLinks.value = getSidebarLinks()
 	loadSidebarSettings()
 	updateUnreadCount()
-}
-
-const redirectToWebsite = () => {
-	openExternal('https://frappe.io/learning')
 }
 
 const isStudent = computed(() => {
