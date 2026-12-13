@@ -50,7 +50,8 @@ def prepare(rows, questions, pool, carried, has_files):
 		if questions
 		else {}
 	)
-	allow_ai = enabled()
+	# Objective answers without a file are fully evaluated by LMS.
+	allow_ai = (has_files or any(r["question_type"] == "Open Ended" for r in rows)) and enabled()
 	for row in rows:
 		q = row["question_name"]
 		row["source_number"] = refs.get(q) or positions.get(q) or 0
@@ -67,26 +68,16 @@ def prepare(rows, questions, pool, carried, has_files):
 def enqueue(doc):
 	if not enabled() or frappe.flags.in_test or not any(r.ai_status == "pending" for r in doc.result):
 		return
-	name = doc.name
+	from .runs import create
 
-	def dispatch():
-		try:
-			frappe.enqueue(
-				"lms.lms.quiz_ai.grading.run",
-				queue="long",
-				timeout=client.TIMEOUT,
-				submission=name,
-				job_id=f"quiz-grade-{name}",
-				deduplicate=True,
-			)
-		except Exception:
-			_finish(name, {}, final=True)
-			frappe.db.commit()
-
-	frappe.db.after_commit.add(dispatch)
+	create([doc], automatic=True)
 
 
 def _remaining(doc):
+	from .runs import active, remaining
+
+	if run := active(doc.name):
+		return remaining(run)
 	return client.TIMEOUT - (now_datetime() - get_datetime(doc.creation)).total_seconds()
 
 
@@ -104,12 +95,16 @@ def display_state(attempt):
 def _student_pages(submission):
 	from lms.lms.quiz_submission_attachments import _bound_rows
 
+	return _pages(_bound_rows(submission), "LMS Quiz Submission Attachment")
+
+
+def _pages(rows, doctype):
 	pages, texts = [], []
-	for row in _bound_rows(submission):
+	for row in rows:
 		f = frappe.get_doc("File", row.file)
 		if (
 			not f.is_private
-			or f.attached_to_doctype != "LMS Quiz Submission Attachment"
+			or f.attached_to_doctype != doctype
 			or f.attached_to_name != row.name
 		):
 			raise ValueError("Invalid submission file")
@@ -257,12 +252,15 @@ def run(submission):
 		frappe.db.commit()
 
 
-def _finish(name, results, completed=(), final=False):
+def _finish(name, results, completed=(), final=False, run_id=None, timely=False):
 	"""Re-read under lock. A teacher verdict and the 10-minute cutoff always win."""
 	doc = frappe.get_doc("LMS Quiz Submission", name, for_update=True)
-	if doc.review_status != "pending_review":
+	from .runs import active
+
+	current = active(name)
+	if (current.name if current else None) != run_id or doc.review_status != "pending_review":
 		return doc
-	expired = not enabled() or _remaining(doc) <= 0
+	expired = not enabled() or (not timely and _remaining(doc) <= 0)
 	dirty = False
 	for row in doc.result:
 		if row.ai_status != "pending" or not (expired or final or row.name in completed):
@@ -290,8 +288,10 @@ def expire():
 	"""Reconcile abandoned jobs even when the learner closed the results page."""
 	from frappe.utils import add_to_date
 
-	if not enabled():
-		return
+	from .runs import ACTIVE, RUN, active, wake
+
+	if frappe.db.exists(RUN, {"state": ("in", ACTIVE)}):
+		wake()
 	limit = add_to_date(now_datetime(), seconds=-client.TIMEOUT)
 	names = frappe.get_all(
 		"LMS Quiz Result",
@@ -302,7 +302,8 @@ def expire():
 		limit=100,
 	)
 	for name in names:
-		_finish(name, {}, final=True)
+		if not active(name):
+			_finish(name, {}, final=True)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -316,7 +317,11 @@ def status(submission: str):
 
 
 def snapshot(doc):
+	from .runs import active
+
+	job = active(doc.name) if doc.ai_state == "pending" else None
 	return dict(
+		stage=job.state if job else None,
 		submission=doc.name,
 		score=doc.score,
 		score_out_of=doc.score_out_of,

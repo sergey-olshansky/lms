@@ -5,7 +5,7 @@
 			<span v-else-if="!state">Загружаем результат…</span>
 			<span v-else-if="pending" class="inline-flex items-center gap-2">
 				<span class="lucide-loader-circle size-4 animate-spin" aria-hidden="true" />
-				ИИ проверяет работу · до 10 минут
+				{{ state.stage === 'queued' || state.stage === 'ready' ? 'Тест в очереди на проверку' : 'Тест проверяется · до 10 минут' }}
 			</span>
 			<span v-else>{{ state.review_status === 'final' ? 'Проверка завершена' : 'Работа сдана' }}</span>
 			<strong v-if="state">{{ state.score }} из {{ state.score_out_of }} баллов</strong>

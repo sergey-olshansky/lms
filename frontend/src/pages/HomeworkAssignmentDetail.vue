@@ -225,6 +225,8 @@
 					{{ detail.data.cancellation_reason }}
 				</div>
 
+				<GraderPanel v-if="detail.data.viewer_can_teach && !detail.data.cancelled && detail.data.quizzes_total"
+					:key="'grader-' + detail.data.name" :assignment="detail.data.name" @updated="detail.reload()" />
 				<HomeworkAttempts v-if="detail.data.viewer_can_teach && !detail.data.cancelled && detail.data.quizzes_total" :key="detail.data.name" :assignment="detail.data.name" :live="['To Do','In Progress'].includes(detail.data.status)" />
 				<HomeworkSolutionFiles
 					:detail="detail"
@@ -711,6 +713,7 @@ import {
 	toast,
 } from 'frappe-ui'
 import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
+import GraderPanel from '@/components/Assessment/GraderPanel.vue'
 import HomeworkQuizReviews from '@/components/HomeworkQuizReviews.vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '@/components/Layouts/pages/PageHeader.vue'

@@ -1,0 +1,87 @@
+{
+ "doctype": "DocType",
+ "name": "LMS Grading Run",
+ "autoname": "hash",
+ "module": "LMS",
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "batch",
+   "fieldtype": "Data",
+   "label": "Batch",
+   "search_index": 1
+  },
+  {
+   "fieldname": "submission",
+   "fieldtype": "Data",
+   "label": "Submission",
+   "search_index": 1
+  },
+  {
+   "fieldname": "assignment",
+   "fieldtype": "Data",
+   "label": "Assignment",
+   "search_index": 0
+  },
+  {
+   "fieldname": "state",
+   "fieldtype": "Data",
+   "label": "State",
+   "search_index": 1
+  },
+  {
+   "fieldname": "started",
+   "fieldtype": "Datetime",
+   "label": "Started",
+   "search_index": 0
+  },
+  {
+   "fieldname": "deadline",
+   "fieldtype": "Datetime",
+   "label": "Deadline",
+   "search_index": 0
+  },
+  {
+   "fieldname": "targets",
+   "fieldtype": "Long Text",
+   "label": "Targets",
+   "search_index": 0
+  },
+  {
+   "fieldname": "fingerprint",
+   "fieldtype": "Data",
+   "label": "Fingerprint",
+   "search_index": 0
+  },
+  {
+   "fieldname": "report",
+   "fieldtype": "Long Text",
+   "label": "Report",
+   "search_index": 0
+  },
+  {
+   "fieldname": "spent",
+   "fieldtype": "Int",
+   "label": "Seconds spent preparing"
+  }
+ ],
+ "field_order": [
+  "batch",
+  "submission",
+  "assignment",
+  "state",
+  "started",
+  "deadline",
+  "targets",
+  "fingerprint",
+  "report",
+  "spent"
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "modified": "2026-12-13 14:15:00.000000"
+}

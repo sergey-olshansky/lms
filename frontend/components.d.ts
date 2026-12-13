@@ -74,6 +74,7 @@ declare module 'vue' {
     FormShell: typeof import('./src/components/FormShell.vue')['default']
     FrappeCloudIcon: typeof import('./src/components/Icons/FrappeCloudIcon.vue')['default']
     GoogleCalendarDetail: typeof import('./src/components/Settings/GoogleCalendar/GoogleCalendarDetail.vue')['default']
+    GraderPanel: typeof import('./src/components/Assessment/GraderPanel.vue')['default']
     HeaderButton: typeof import('./src/components/HeaderButton.vue')['default']
     HomeworkAssignDialog: typeof import('./src/components/Modals/HomeworkAssignDialog.vue')['default']
     HomeworkAttempts: typeof import('./src/components/HomeworkAttempts.vue')['default']

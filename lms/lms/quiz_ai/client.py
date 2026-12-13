@@ -36,7 +36,7 @@ def ask(config, instruction, data, images=(), *, deadline):
 	content = [{"type": "text", "text": text}]
 	content.extend({"type": "image_url", "image_url": {"url": url}} for url in images)
 	body = {
-		"model": MODEL,
+		"model": config.get("model") or MODEL,
 		"thinking": {"type": "enabled"},
 		"reasoning_effort": "max",
 		"stream": True,

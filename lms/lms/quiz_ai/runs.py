@@ -1,0 +1,263 @@
+"""Grading queue, teacher actions and access checks. One durable run per attempt."""
+
+import hashlib
+import json
+
+import frappe
+from frappe.utils import get_datetime, now_datetime
+
+from lms.lms.doctype.lms_quiz_submission.lms_quiz_submission import _may_grade_submission
+from lms.lms.quiz_submission_attachments import _bound_rows
+
+from . import grading
+
+RUN = "LMS Grading Run"
+SUB = "LMS Quiz Submission"
+HW = "LMS Homework Assignment"
+ACTIVE = ("queued", "extracting", "reading", "matching", "ready", "checking")
+
+
+def active(name, *, lock=False):
+	return frappe.db.get_value(
+		RUN,
+		{"submission": name, "state": ("in", ACTIVE)},
+		["name", "state", "creation", "deadline"],
+		as_dict=True,
+		for_update=lock,
+	)
+
+
+def remaining(run):
+	if not run.deadline:
+		return grading.client.TIMEOUT
+	return (get_datetime(run.deadline) - now_datetime()).total_seconds()
+
+
+def _teacher(doc):
+	return doc.member != frappe.session.user and _may_grade_submission(doc.quiz, doc.name)
+
+
+def _homework(assignment):
+	from lms.lms.homework_attachments import _teacher_of
+
+	hw = frappe.get_doc(HW, assignment)
+	if hw.cancelled or not _teacher_of(hw) or hw.student == frappe.session.user:
+		frappe.throw("Нет доступа к проверке домашней работы", frappe.PermissionError)
+	return hw
+
+
+def _attempts(assignment):
+	hw = _homework(assignment)
+	quizzes = {r.quiz for r in hw.requirements if r.requirement_type == "Pass Quiz" and r.quiz}
+	if not quizzes:
+		return []
+	return frappe.get_all(
+		SUB,
+		filters={
+			"member": hw.student,
+			"quiz": ("in", list(quizzes)),
+			"creation": (">=", hw.assigned_at),
+			"review_status": "pending_review",
+		},
+		fields=["name", "quiz", "quiz_title", "creation"],
+		order_by="creation desc, name desc",
+	)
+
+
+def _targets(doc):
+	return [
+		r
+		for r in doc.result
+		if not r.graded
+		and not r.teacher_override
+		and (r.question_type == "Open Ended" or r.ai_status in ("manual", "pending"))
+	]
+
+
+def attachments(doc, assignment):
+	rows = [("LMS Quiz Submission Attachment", doc.name, r) for r in _bound_rows(doc.name)]
+	if assignment:
+		rows.extend(
+			("LMS Homework Attachment", "shared", r)
+			for r in frappe.get_all(
+				"LMS Homework Attachment",
+				filters={"assignment": assignment, "student": doc.member},
+				fields=["name", "file", "file_name"],
+				order_by="creation asc, name asc",
+			)
+		)
+	return rows
+
+
+def fingerprint(doc, assignment, ids):
+	files = sorted(
+		(scope, row.name, row.file, frappe.db.get_value("File", row.file, "content_hash"))
+		for _, scope, row in attachments(doc, assignment)
+	)
+	rows = [
+		(
+			r.name,
+			r.question_name,
+			r.question,
+			r.answer,
+			r.marks_out_of,
+			r.source_number,
+			str(frappe.db.get_value("LMS Quiz Reference", r.question_name, "modified")),
+		)
+		for r in doc.result
+		if r.name in ids
+	]
+	return hashlib.sha256(json.dumps([doc.member, doc.quiz, rows, files], default=str).encode()).hexdigest()
+
+
+def wake():
+	try:
+		frappe.enqueue(
+			"lms.lms.quiz_ai.dispatcher.pump",
+			queue="long",
+			timeout=1320,
+			job_id="quiz-grader-pump",
+			deduplicate=True,
+		)
+	except Exception:
+		frappe.logger("lms").warning("Grader dispatch deferred to scheduler")
+
+
+def create(docs, assignment=None, automatic=False):
+	batch = frappe.generate_hash(length=24)
+	names = []
+	for doc in docs:
+		if active(doc.name, lock=True):
+			continue
+		rows = [r for r in _targets(doc) if not automatic or r.ai_status == "pending"]
+		if doc.review_status != "pending_review" or not rows:
+			continue
+		if not attachments(doc, assignment) and not any(r.answer for r in rows):
+			continue
+		if not automatic:
+			for r in rows:
+				r.ai_status = "pending"
+			doc.flags.server_grading = True
+			# nosemgrep: lms-unjustified-ignore-permissions - start checks the reviewer on each locked attempt
+			doc.save(ignore_permissions=True)
+		ids = [r.name for r in rows]
+		# nosemgrep: lms-unjustified-ignore-permissions - internal job for an authorized attempt, no public insert
+		run = frappe.get_doc(
+			dict(
+				doctype=RUN,
+				batch=batch,
+				submission=doc.name,
+				assignment=assignment,
+				state="queued",
+				targets=json.dumps(ids),
+				fingerprint=fingerprint(doc, assignment, ids),
+			)
+		).insert(ignore_permissions=True)
+		names.append(run.name)
+	if names:
+		frappe.db.after_commit.add(wake)
+	return names
+
+
+@frappe.whitelist(methods=["POST"])
+def start(submission: str | None = None, assignment: str | None = None, attempts: list | None = None):
+	if not grading.enabled():
+		frappe.throw("Проверка ИИ выключена")
+	if assignment and not submission:
+		available = {a.name: a.quiz for a in _attempts(assignment)}
+		if not attempts or not all(isinstance(n, str) and n in available for n in attempts):
+			frappe.throw("Выберите попытки из этой домашней работы", frappe.PermissionError)
+		if len({available[n] for n in attempts}) != len(attempts):
+			frappe.throw("Выберите одну попытку каждого теста")
+	elif submission and not assignment:
+		attempts = [submission]
+	else:
+		frappe.throw("Укажите попытку или домашнюю работу")
+	docs = [frappe.get_doc(SUB, n, for_update=True) for n in sorted(attempts)]
+	if not all(_teacher(d) for d in docs):
+		frappe.throw("Нет права проверять попытку", frappe.PermissionError)
+	return {"started": len(create(docs, assignment))}
+
+
+@frappe.whitelist()
+def panel(submission: str | None = None, assignment: str | None = None, show_queue: int = 0):
+	if not grading.enabled():
+		return {"enabled": False}
+	choices = []
+	report = {}
+	last_state = None
+	if assignment:
+		for a in _attempts(assignment):
+			doc = frappe.get_doc(SUB, a.name)
+			targets = _targets(doc)
+			if _teacher(doc) and targets and (attachments(doc, assignment) or any(r.answer for r in targets)):
+				choices.append(a)
+	elif submission:
+		doc = frappe.get_doc(SUB, submission)
+		if not _teacher(doc):
+			frappe.throw("Нет права проверять попытку", frappe.PermissionError)
+		if (
+			doc.review_status == "pending_review"
+			and _targets(doc)
+			and (attachments(doc, None) or any(r.answer for r in _targets(doc)))
+		):
+			choices.append(doc)
+		latest = frappe.get_all(
+			RUN,
+			filters={"submission": submission},
+			fields=["report", "state", "assignment"],
+			order_by="creation desc",
+			limit=1,
+		)
+		if latest:
+			last_state = latest[0].state
+		if latest and latest[0].report:
+			from lms.lms.homework_attachments import _teacher_of
+
+			if not latest[0].assignment or _teacher_of(frappe.get_doc(HW, latest[0].assignment)):
+				report = json.loads(latest[0].report)
+	else:
+		frappe.throw("Укажите попытку или домашнюю работу")
+	items, slots = [], set()
+	waiting = 0
+	busy = set()
+	for r in frappe.get_all(
+		RUN,
+		filters={"state": ("in", ACTIVE)},
+		fields=["name", "batch", "submission", "state", "deadline", "creation"],
+		order_by="creation asc, name asc",
+	):
+		busy.add(r.submission)
+		if r.deadline:
+			slots.add(r.name if r.state == "checking" else r.batch)
+		else:
+			waiting += 1
+		if not show_queue and not any(a.name == r.submission for a in choices):
+			continue
+		attempt = frappe.db.get_value(SUB, r.submission, ["quiz", "member", "quiz_title"], as_dict=True)
+		if (
+			attempt
+			and attempt.member != frappe.session.user
+			and _may_grade_submission(attempt.quiz, r.submission)
+		):
+			items.append(
+				dict(
+					submission=r.submission,
+					title=attempt.quiz_title,
+					student=frappe.utils.get_fullname(attempt.member),
+					stage=r.state,
+					seconds=max(0, int(remaining(r))) if r.deadline else None,
+					position=None if r.deadline else waiting,
+				)
+			)
+	return dict(
+		enabled=True,
+		last_state=last_state,
+		occupied=len(slots),
+		items=items,
+		report=report,
+		choices=[
+			dict(name=a.name, quiz=a.quiz, title=a.quiz_title, date=str(a.creation)[:16], busy=a.name in busy)
+			for a in choices
+		],
+	)

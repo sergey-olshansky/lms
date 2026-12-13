@@ -144,6 +144,8 @@
 					     what the open part is graded against. One bundle for the
 					     whole submission; the ZIP rides the reviewer-only
 					     archive endpoint. -->
+					<GraderPanel v-if="!isOwnSubmission && (hasAI || hasOpenQuestions)" :key="props.submission"
+						:submission="props.submission" @updated="gradingVersion++; submissionDetails.reload()" />
 					<QuizGradingProgress v-if="hasAI" :submission="props.submission" :refresh="gradingVersion" @update="onGrading" />
 					<QuizFileAttachments
 						:submission="props.submission"
@@ -623,6 +625,7 @@ import HeaderButton from '@/components/HeaderButton.vue'
 import ShortcutTooltip from '@/components/ShortcutTooltip.vue'
 import QuizAttemptReport from '@/components/Assessment/QuizAttemptReport.vue'
 import AnswerFragment from '@/components/Study/AnswerFragment.vue'
+import GraderPanel from '@/components/Assessment/GraderPanel.vue'
 import QuizGradingProgress from '@/components/Assessment/QuizGradingProgress.vue'
 import QuizFileAttachments from '@/components/Assessment/QuizFileAttachments.vue'
 import {
