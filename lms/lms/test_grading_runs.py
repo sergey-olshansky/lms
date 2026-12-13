@@ -443,6 +443,9 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 		data = dict(body=body, page_index=index, images=list(range(1, 41)))
 
 		def ask(prompt, request, images):
+			if prompt == agent.LINK:
+				self.assertEqual(images, list(range(32, 41)))
+				return {"links": []}
 			if prompt == agent.PAGE_INDEX:
 				self.assertEqual(images, [3])
 				return {"pages": [dict(page=1, description="reaction")]}
@@ -570,3 +573,27 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 			out = []
 			agent._check_batch(body, [], ask, out.append)
 			self.assertEqual(out[0]["review"]["status"], status)
+
+	def test_continuation_across_group_boundary_retains_both_photos(self):
+		rows = [dict(id=str(n), text="", images=[n]) for n in range(1, 6)]
+		images = list("abcde")
+
+		def ask(prompt, request, photos):
+			self.assertEqual(prompt, agent.LINK)
+			self.assertEqual(photos, images)
+			return dict(
+				links=[
+					dict(start="3", end="4", evidence="same formula"),
+					dict(start="4", end="missing", evidence="foreign"),
+					dict(start="1", end="2", evidence=""),
+				]
+			)
+
+		groups = list(agent._groups(rows, images, ask))
+		self.assertEqual([[r["id"] for r in g] for g in groups], [["3", "4"], ["1", "2", "5"]])
+		self.assertEqual(groups[0][1]["linked"], {"3": "same formula"})
+		body = dict(material="conditions", source_pages=0, answers=rows)
+		req, photos = agent._batch_request(dict(body=body, images=images), groups[0], {}, ask)
+		self.assertEqual(photos, list("cd"))
+		self.assertEqual(req["answers"][1]["images"], [2])
+		self.assertEqual(req["answers"][0]["linked"], {"4": "same formula"})

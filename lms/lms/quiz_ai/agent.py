@@ -154,6 +154,8 @@ answers — работы ученика. Нумерация изображени
 Сопоставляй по данным, варианту, рисункам, формулам и подписям, не по одному номеру.
 Поле candidates, если есть, содержит предварительные совпадения для каждого id.
 Проверь их по исходным страницам. Если ни одно не подтвердилось, верни unchecked.
+В задачах на вывод формулы проверь массы элементов и число атомов, массовые доли и совпадение
+молекулярной и структурной формул. Не подменяй данные на фото типовым веществом.
 Сначала вычисли ожидаемый ответ по условию независимо от ученика. Проверь каждое равенство
 пошагово, подставляя значения заново. Только потом сравни с фото. Не копируй вычисления ученика.
 Один итог без данных условия при нескольких вариантах не позволяет выбрать вариант.
@@ -199,6 +201,22 @@ def _criteria(item):
 	return consistent, lines
 
 
+LINK = """Это фотографии одной домашней работы. Не оценивай и не решай. Найди переходы
+одного решения с листа на лист, даже если на листе нет номера. На одном листе может быть
+окончание одной задачи и начало следующей. Сравни конец расчёта на одном листе с началом
+другого: формулы, числа, структуру, обозначения. Например, после расчёта молекулярной формулы
+могут следовать структурная формула и уравнение реакции на следующем фото.
+Номер или соседство сами по себе не доказывают связь. Перечисли только явные продолжения
+с конкретным общим признаком. Для несвязанных фото верни пустой links.
+{"links":[{"start":"id начала","end":"id продолжения","evidence":"что именно продолжается"}]}"""
+
+CONTINUATIONS = """ Поле linked связывает фрагменты одного решения. Прочитай ВСЕ связанные
+фотографии вместе. Сверяй связь по оригиналам. Для каждого id верни результат с учётом
+всего решения. Конец предыдущей задачи и начало следующей могут быть на одном листе.
+Не требуй повторять расчёты и уравнения на каждом фото. Не ставь минус за отсутствие шага,
+который может быть на соседнем листе. Если полного решения не видно, оставь решение учителю. Не упоминай номера фотографий или id в разборе, укажи задание и связанный шаг."""
+
+
 PAGE_INDEX = """Это страницы условий, нумерация с 1 в порядке изображений в запросе.
 Укажи для каждого задания номер, вариант, отличительные данные. Прочитай рисунки, графики, таблицы,
 структурные формулы и схемы реакций, подписи и стрелки. Привяжи их к номерам. Отметь продолжения.
@@ -233,17 +251,84 @@ def _index_pages(data, ask):
 	return index
 
 
-def _batches(rows):
+def _batches(rows, *, files=3, pages=4):
 	batch = []
 	size = 0
 	for row in rows:
-		if batch and (len(batch) == 3 or size + len(row["images"]) > 4):
+		if batch and (len(batch) == files or size + len(row.get("images", [])) > pages):
 			yield batch
 			batch, size = [], 0
 		batch.append(row)
-		size += len(row["images"])
+		size += len(row.get("images", []))
 	if batch:
 		yield batch
+
+
+def _link_sheets(rows, images, ask):
+	"""Find continuations before splitting into grading batches, without guessing by order."""
+	by_id = {r["id"]: r for r in rows}
+	links = {}
+	previous = []
+	for batch in _batches(rows, files=9, pages=10):
+		window = previous + batch
+		previous = batch[-1:] if len(batch[-1]["images"]) <= 2 else []
+		if len(window) < 2:
+			continue
+		photos, inputs = _remap(window, images)
+		try:
+			reply = ask(LINK, dict(answers=inputs), photos)
+		except (ValueError, OSError):
+			# Still collect explanations, but don't grade a potentially split solution.
+			for row in window:
+				by_id[row["id"]] = dict(row, link_failed=True)
+			continue
+		allowed = {r["id"] for r in window}
+		for link in reply.get("links") or []:
+			if not isinstance(link, dict):
+				continue
+			a, b = link.get("start"), link.get("end")
+			hint = str(link.get("evidence") or "").strip()[:350]
+			if not hint or not isinstance(a, str) or not isinstance(b, str) or a == b or {a, b} - allowed:
+				continue
+			links.setdefault(a, {})[b] = hint
+			links.setdefault(b, {})[a] = hint
+	# Keep individual photo results, but put related sheets together in a request.
+	seen = set()
+	for key in by_id:
+		if key in seen:
+			continue
+		group = []
+		queue = [key]
+		while queue:
+			current = queue.pop()
+			if current not in seen:
+				seen.add(current)
+				group.append(current)
+				queue.extend(links.get(current, {}))
+		yield [dict(row, linked=links[k]) if k in links else row for k, row in by_id.items() if k in group]
+
+
+def _remap(rows, images, selected=None):
+	photos = [] if selected is None else selected
+	result = []
+	for row in rows:
+		start = len(photos) + 1
+		photos.extend(images[n - 1] for n in row["images"])
+		result.append(dict(row, images=list(range(start, len(photos) + 1))))
+	return photos, result
+
+
+def _groups(rows, images, ask):
+	if len(rows) < 2 or not any(r.get("images") for r in rows):
+		yield from _batches(rows)
+		return
+	pending = []
+	for group in _link_sheets(rows, images, ask):
+		if len(group) == 1:
+			pending.extend(group)
+		else:
+			yield from _batches(group)
+	yield from _batches(pending)
 
 
 def _batch_request(data, answers, index, ask):
@@ -252,11 +337,7 @@ def _batch_request(data, answers, index, ask):
 	pages = list(range(1, body["source_pages"] + 1))
 	candidates = {}
 	if len(pages) > 8:
-		photos, solutions = [], []
-		for row in answers:
-			start = len(photos) + 1
-			photos.extend(images[n - 1] for n in row["images"])
-			solutions.append(dict(row, images=list(range(start, len(photos) + 1))))
+		photos, solutions = _remap(answers, images)
 		reply = ask(SELECT, dict(pages=index, material=body["material"], answers=solutions), photos)
 		matches = index_unique(reply.get("matches") or [], "id")
 		for row in answers:
@@ -272,20 +353,16 @@ def _batch_request(data, answers, index, ask):
 	# separate, and never turn a source page into evidence for a solution.
 	selected_images = [images[n - 1] for n in pages]
 
-	def remap(row):
-		positions = []
-		for number in row["images"]:
-			selected_images.append(images[number - 1])
-			positions.append(len(selected_images))
-		return dict(row, images=positions)
+	_, guides = _remap(body.get("guides", []), images, selected_images)
+	_, local_answers = _remap(answers, images, selected_images)
 
 	request = dict(
 		body,
 		source_pages=len(pages),
 		locations=[_location(data["page_index"][n - 1]) for n in pages],
 		candidates=candidates,
-		guides=[remap(r) for r in body.get("guides", [])],
-		answers=[remap(r) for r in answers],
+		guides=guides,
+		answers=local_answers,
 	)
 	return request, selected_images
 
@@ -299,7 +376,10 @@ def check_homework(data, ask, emit):
 	answers = body["answers"]
 	if not answers:
 		return
-	if len(answers) <= 3 and body["source_pages"] <= 8:
+	if not (body["source_pages"] or body.get("guides") or body["material"]):
+		_check_batch(body, [], ask, emit)
+		return
+	if body["source_pages"] <= 8 and (len(answers) == 1 or not any(r.get("images") for r in answers)):
 		locations = [_location(entry) for entry in data.get("page_index", [])]
 		_check_batch(dict(body, locations=locations), data["images"], ask, emit)
 		return
@@ -327,7 +407,7 @@ def check_homework(data, ask, emit):
 
 	failed = False
 	with ThreadPoolExecutor(max_workers=2) as pool:
-		jobs = [pool.submit(evaluate, batch) for batch in _batches(answers)]
+		jobs = [pool.submit(evaluate, batch) for batch in _groups(answers, data["images"], ask)]
 		for job in as_completed(jobs):
 			for event in job.result():
 				failed |= "error_type" in event
@@ -396,6 +476,8 @@ def _check_batch(body, images, ask, emit):
 		elif not consistent and item.get("status") == "checked":
 			reason = "ИИ не дал разбора по критериям. Проверьте решение вручную."
 		sources = _sources(body, item)
+		if row.get("link_failed") or row.get("linked", {}).keys() - items.keys():
+			sources = None
 		if sources is None and item:
 			reason = "Не удалось подтвердить, к какому условию относится решение. Проверьте вручную."
 		elif sources and reason.strip():
@@ -438,9 +520,11 @@ def run(data, emit):
 	def ask(prompt, body, images):
 		config = dict(
 			data["config"],
-			transcription=prompt in (EXTRACT, READ, SELECT, PAGE_INDEX),
+			transcription=prompt in (EXTRACT, READ, SELECT, PAGE_INDEX, LINK),
 			direct_review=prompt in (HOMEWORK, AUDIT),
 		)
+		if prompt in (SELECT, HOMEWORK, AUDIT) and any(r.get("linked") for r in body["answers"]):
+			prompt += CONTINUATIONS
 		return client.ask(config, prompt, body, images, deadline=data["until"])
 
 	if data["operation"] == "homework":
