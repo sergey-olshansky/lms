@@ -201,6 +201,15 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 		self.assertTrue(mapped["a"]["task"]["missing_page"])
 		self.assertEqual([e["page"] for e in progress if "page" in e], [1, 2])
 
+	def test_mixed_subparts_cannot_be_graded_zero_or_full(self):
+		count = agent.subpart_count("Арены. 1) Формула вещества 2) Структура 3) Уравнение реакции")
+		self.assertEqual(count, 3)
+		self.assertEqual(agent.subpart_count("Ca(OH)2 + 2HCl"), 0)
+		for correct in (True, False):
+			self.assertTrue(agent.consistent_parts(dict(correct=correct, subparts=[correct] * 3), count))
+			for parts in ([True, True, False], [True, None, True], [], [False], [True, True, 1]):
+				self.assertFalse(agent.consistent_parts(dict(correct=correct, subparts=parts), count))
+
 	def test_slots(self):
 		conn = get_redis_conn()
 		key = "test-grading-slots-" + frappe.generate_hash(length=16)

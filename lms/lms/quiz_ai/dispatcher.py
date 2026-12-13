@@ -18,7 +18,7 @@ from frappe.utils.background_jobs import get_redis_conn
 from PIL import Image
 from redis.exceptions import RedisError
 
-from . import client, grading, runs
+from . import agent, client, grading, runs
 
 SLOTS = "lms:grader:slots:v1"
 LIMIT = 10
@@ -209,6 +209,10 @@ def _apply(run, events, failed):
 			reason=str(item.get("reason") or "")[:1500],
 			reference=str(item.get("reference_answer") or "")[:2000],
 		)
+		if row.question_type == "Open Ended":
+			count = agent.subpart_count(strip_html(row.question or ""))
+			if not agent.consistent_parts(item, count):
+				continue
 		answer = item.get("answer")
 		if not isinstance(answer, str) or not answer.strip() or len(answer) > 2000 or "<" in answer:
 			continue

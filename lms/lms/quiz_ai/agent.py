@@ -1,6 +1,7 @@
 """Private JSON-lines worker. Only inherited pipes, no HTTP listener or Frappe session."""
 
 import json
+import re
 import sys
 import time
 from collections import Counter
@@ -39,8 +40,31 @@ CHECK = """Ты проверяющий преподаватель. Самост�
 и correct=true/false. Отсутствие обоснования у краткого ответа не является ошибкой.
 Если needs_judgment=false, верни read. Для Choices перепиши номера выбранных
 вариантов через запятую, для User Input только итоговый ответ. Ключ проверит LMS.
-Формат {"status":"checked|unchecked|read","correct":null,"answer":"дословный ответ ученика",
+Для письменных задач с нумерованными подпунктами верни массив subparts по порядку,
+ровно по одному значению на каждый пункт: true — полностью верен, false — неверен,
+null — неясно или частично верен. При смешанных результатах оставь оценку учителю.
+Формат {"subparts":[],"status":"checked|unchecked|read","correct":null,"answer":"дословный ответ ученика",
 "reference_answer":"правильный ответ","reason":"краткое обоснование для учителя"}."""
+
+
+def subpart_count(text):
+	"""Count a continuous ordered list starting at 1), without treating formulae as lists."""
+	expected = 1
+	for match in re.finditer(r"(?<!\S)([1-9]\d?)\)", text or ""):
+		if int(match[1]) == expected:
+			expected += 1
+	return expected - 1 if expected > 2 else 0
+
+
+def consistent_parts(item, count):
+	if count == 0:
+		return True
+	parts = item.get("subparts")
+	return (
+		isinstance(parts, list)
+		and len(parts) == count
+		and all(type(value) is bool and value is item.get("correct") for value in parts)
+	)
 
 
 def index_unique(items, key):
@@ -141,7 +165,13 @@ def run(data, emit):
 			# Source image numbers refer to the extraction batch. Remap them for this call.
 			body = dict(**item, criteria=data["criteria"].get(key))
 			body["task"] = dict(task, image=len(images) if task["image"] else None)
+			count = 0
+			if task["kind"] == "Open Ended":
+				count = max(subpart_count(task["text"]), subpart_count(task.get("condition")))
+				body["subpart_count"] = count
 			answer = ask(CHECK, body, images)
+			if not consistent_parts(answer, count):
+				answer.update(status="unchecked", correct=None)
 		except (ValueError, OSError):
 			answer = dict(status="unchecked", reason="Не удалось проверить ответ. Проверьте вручную.")
 		if task.get("missing_page") and not task["typed"] and answer.get("correct") is not True:
