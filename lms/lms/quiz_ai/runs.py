@@ -70,7 +70,11 @@ def _targets(doc):
 		for r in doc.result
 		if not r.graded
 		and not r.teacher_override
-		and (r.question_type == "Open Ended" or r.ai_status in ("manual", "pending"))
+		and (
+			r.question_type == "Open Ended"
+			or r.ai_status in ("manual", "pending")
+			or (r.answer or "").strip()
+		)
 	]
 
 
@@ -103,6 +107,7 @@ def fingerprint(doc, assignment, ids):
 			r.marks_out_of,
 			r.source_number,
 			str(frappe.db.get_value("LMS Quiz Reference", r.question_name, "modified")),
+			str(frappe.db.get_value("LMS Question", r.question_name, "modified")),
 		)
 		for r in doc.result
 		if r.name in ids
@@ -159,16 +164,25 @@ def create(docs, assignment=None, automatic=False):
 	return names
 
 
+def _latest(assignment):
+	"""One submission per quiz, newest pending attempt with material."""
+	seen = set()
+	for attempt in _attempts(assignment):
+		if attempt.quiz in seen:
+			continue
+		doc = frappe.get_doc(SUB, attempt.name)
+		targets = _targets(doc)
+		if _teacher(doc) and targets and (attachments(doc, assignment) or any(r.answer for r in targets)):
+			seen.add(attempt.quiz)
+			yield attempt
+
+
 @frappe.whitelist(methods=["POST"])
-def start(submission: str | None = None, assignment: str | None = None, attempts: list | None = None):
+def start(submission: str | None = None, assignment: str | None = None):
 	if not grading.enabled():
 		frappe.throw("Проверка ИИ выключена")
 	if assignment and not submission:
-		available = {a.name: a.quiz for a in _attempts(assignment)}
-		if not attempts or not all(isinstance(n, str) and n in available for n in attempts):
-			frappe.throw("Выберите попытки из этой домашней работы", frappe.PermissionError)
-		if len({available[n] for n in attempts}) != len(attempts):
-			frappe.throw("Выберите одну попытку каждого теста")
+		attempts = [a.name for a in _latest(assignment)]
 	elif submission and not assignment:
 		attempts = [submission]
 	else:
@@ -187,11 +201,7 @@ def panel(submission: str | None = None, assignment: str | None = None, show_que
 	report = {}
 	last_state = None
 	if assignment:
-		for a in _attempts(assignment):
-			doc = frappe.get_doc(SUB, a.name)
-			targets = _targets(doc)
-			if _teacher(doc) and targets and (attachments(doc, assignment) or any(r.answer for r in targets)):
-				choices.append(a)
+		choices = list(_latest(assignment))
 	elif submission:
 		doc = frappe.get_doc(SUB, submission)
 		if not _teacher(doc):
@@ -199,7 +209,7 @@ def panel(submission: str | None = None, assignment: str | None = None, show_que
 		if (
 			doc.review_status == "pending_review"
 			and _targets(doc)
-			and (attachments(doc, None) or any(r.answer for r in _targets(doc)))
+			and (active(doc.name) or attachments(doc, None) or any(r.answer for r in _targets(doc)))
 		):
 			choices.append(doc)
 		latest = frappe.get_all(
@@ -218,6 +228,8 @@ def panel(submission: str | None = None, assignment: str | None = None, show_que
 				report = json.loads(latest[0].report)
 	else:
 		frappe.throw("Укажите попытку или домашнюю работу")
+	from .dispatcher import page_progress
+
 	items, slots = [], set()
 	waiting = 0
 	busy = set()
@@ -246,18 +258,23 @@ def panel(submission: str | None = None, assignment: str | None = None, show_que
 					title=attempt.quiz_title,
 					student=frappe.utils.get_fullname(attempt.member),
 					stage=r.state,
+					progress=page_progress(r),
 					seconds=max(0, int(remaining(r))) if r.deadline else None,
 					position=None if r.deadline else waiting,
 				)
 			)
+	ready = [a for a in choices if a.name not in busy]
+	file_count = sum(len(_bound_rows(a.name)) for a in ready)
+	shared_count = (
+		frappe.db.count("LMS Homework Attachment", {"assignment": assignment}) if assignment and ready else 0
+	)
 	return dict(
+		file_count=file_count,
+		shared_count=shared_count,
 		enabled=True,
 		last_state=last_state,
 		occupied=len(slots),
 		items=items,
 		report=report,
-		choices=[
-			dict(name=a.name, quiz=a.quiz, title=a.quiz_title, date=str(a.creation)[:16], busy=a.name in busy)
-			for a in choices
-		],
+		choices=[dict(name=a.name, quiz=a.quiz, title=a.quiz_title, busy=a.name in busy) for a in choices],
 	)

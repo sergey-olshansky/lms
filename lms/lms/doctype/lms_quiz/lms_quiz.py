@@ -723,7 +723,7 @@ def process_results(results: list, quiz_details: dict):
 
 		if question_details.type != "Open Ended":
 			if question_details.type == "User Input":
-				correct = bool(check_input_answers(question_details.question, result["answer"][0]))
+				correct = check_input_answers(question_details.question, result["answer"][0])
 			else:
 				correct = verify_answer(question_details.question, result["answer"])
 			result["answer"] = ", ".join(result["answer"])
@@ -732,9 +732,8 @@ def process_results(results: list, quiz_details: dict):
 			else:
 				result["marks"] = -quiz_details.marks_to_cut if quiz_details.enable_negative_marking else 0
 			result["is_correct"] = 1 if correct else 0
-			# The machine's verdict is a verdict (task #35, C01): objective rows
-			# arrive graded, only open-ended answers wait for a human one.
-			result["graded"] = 1
+			# A missing verdict differs from a definite incorrect answer.
+			result["graded"] = int(correct is not None)
 
 		else:
 			is_open_ended = True

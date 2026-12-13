@@ -144,9 +144,9 @@
 					     what the open part is graded against. One bundle for the
 					     whole submission; the ZIP rides the reviewer-only
 					     archive endpoint. -->
-					<GraderPanel v-if="!isOwnSubmission && (hasAI || hasOpenQuestions)" :key="props.submission"
-						:submission="props.submission" @updated="gradingVersion++; submissionDetails.reload()" />
-					<QuizGradingProgress v-if="hasAI" :submission="props.submission" :refresh="gradingVersion" @update="onGrading" />
+					<GraderPanel v-if="!isOwnSubmission && (hasAI || hasOpenQuestions || reviewStatus === 'pending_review')" :key="props.submission"
+						:submission="props.submission" :disabled="!!dirtyRows.size || finishing" @updated="refreshGrading" />
+					<QuizGradingProgress v-if="hasAI && isOwnSubmission" :submission="props.submission" :refresh="gradingVersion" @update="onGrading" />
 					<QuizFileAttachments
 						:submission="props.submission"
 						can-archive
@@ -178,7 +178,7 @@
 						}}
 					</p>
 
-					<p v-if="canGrade" role="status" class="mb-4 text-sm font-medium text-ink-gray-8">
+					<p v-if="canGrade && hasOpenQuestions" role="status" class="mb-4 text-sm font-medium text-ink-gray-8">
 						{{ __('Written-solution tasks graded: {0} of {1}.').format(
 							openRows.filter(r => r.graded).length, openRows.length
 						) }}
@@ -192,13 +192,14 @@
 					     included. Untouched auto rows keep their preliminary
 					     marks; overridden rows are marked in words. -->
 					<template v-if="hasOpenQuestions">
-						<h2 class="mb-2 text-sm-semibold text-ink-gray-7">
+						<h2 v-if="autoRows.length" class="mb-2 text-sm-semibold text-ink-gray-7">
 							{{ __('Part 1 · Auto-checked questions') }}
 							<span v-if="canGrade" class="ms-1 font-normal text-ink-gray-5">
 								({{ __('preliminary scores; adjust where needed') }})
 							</span>
 						</h2>
 						<QuizAttemptReport
+							v-if="autoRows.length"
 							:results="autoRows"
 							:questions-by-name="questionsByName"
 							:can-view-correct-answers="true"
@@ -241,14 +242,7 @@
 						</QuizAttemptReport>
 
 						<h2 class="mb-2 mt-6 text-sm-semibold text-ink-gray-7">
-							{{ __('Part 2 · Written-solution tasks') }}
-							<span v-if="canGrade" class="ms-1 font-normal text-ink-gray-5">
-								({{
-									__(
-										'graded by you from the attached solution files; a recorded zero is allowed'
-									)
-								}})
-							</span>
+							{{ autoRows.length ? __('Part 2 · Written-solution tasks') : 'Задания с письменным решением' }}
 						</h2>
 						<QuizAttemptReport
 							:results="openRows"
@@ -840,6 +834,12 @@ const reviewStatus = computed(() => submissionReviewStatus(submissionDetails.doc
 const finishing = ref(false)
 const canGrade = computed(() => !!submissionDetails.doc && !isOwnSubmission.value && !submissionDetails.doc.reviewed_on && (reviewStatus.value !== 'final' || hasAI.value))
 const resultRows = computed(() => submissionDetails.doc?.result || [])
+function refreshGrading() {
+	if (dirtyRows.value.size || finishing.value) return
+	gradingVersion.value++
+	submissionDetails.reload()
+	attemptHistory.reload?.()
+}
 const gradingVersion = ref(0)
 const fragmentRows = computed(() =>
 	resultRows.value.filter((row) => row.question_type === 'Open Ended' || row.ai_status)

@@ -226,8 +226,8 @@
 				</div>
 
 				<GraderPanel v-if="detail.data.viewer_can_teach && !detail.data.cancelled && detail.data.quizzes_total"
-					:key="'grader-' + detail.data.name" :assignment="detail.data.name" @updated="detail.reload()" />
-				<HomeworkAttempts v-if="detail.data.viewer_can_teach && !detail.data.cancelled && detail.data.quizzes_total" :key="detail.data.name" :assignment="detail.data.name" :live="['To Do','In Progress'].includes(detail.data.status)" />
+					:key="'grader-' + detail.data.name" :assignment="detail.data.name" @updated="refreshGrading" />
+				<HomeworkAttempts ref="quizAttempts" v-if="detail.data.viewer_can_teach && !detail.data.cancelled && detail.data.quizzes_total" :key="detail.data.name" :assignment="detail.data.name" :live="['To Do','In Progress'].includes(detail.data.status)" />
 				<HomeworkSolutionFiles
 					:detail="detail"
 					ref="solutionFiles"
@@ -735,6 +735,12 @@ const dayjs = inject('$dayjs')
 // E01: the guest-vs-signed distinction the login return needs (a guest has
 // no user data at all).
 const user = inject('$user')
+
+const quizAttempts = ref()
+function refreshGrading() {
+	detail.reload()
+	quizAttempts.value?.refresh()
+}
 
 const props = defineProps({ assignmentID: { type: String, required: true } })
 

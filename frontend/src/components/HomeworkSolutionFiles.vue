@@ -163,7 +163,7 @@
 			>
 				<span class="text-ink-gray-8">
 					{{ __('Quiz files') }} · {{ bundle.quiz_title }} · Попытка {{ bundle.attempt_number }}
-					<b v-if="bundle.ai_manual" class="block text-ink-orange-6">Работа сдана. Учитель должен завершить проверку.</b>
+					<b v-if="bundle.ai_manual" class="block text-ink-orange-6">Сдано · ожидает проверки</b>
 					<span v-else-if="bundle.ai_pending" class="block">Проверяет ИИ</span>
 				</span>
 				<span class="lucide-paperclip size-4 shrink-0 text-ink-gray-5" aria-hidden="true" />

@@ -5,11 +5,10 @@ import GraderPanel from '@/components/Assessment/GraderPanel.vue'
 
 vi.mock('frappe-ui', () => ({ call: vi.fn() }))
 
-it('requires a choice for multiple attempts and starts a single homework batch', async () => {
+it('starts all homework tests in one click without technical identifiers', async () => {
 	const panel = {
 		enabled: true, occupied: 2, items: [], report: {},
 		choices: [
-			{ quiz: 'one', name: 'A', title: 'Арены' },
 			{ quiz: 'one', name: 'B', title: 'Арены' },
 			{ quiz: 'two', name: 'C', title: 'Алканы' },
 		],
@@ -17,14 +16,13 @@ it('requires a choice for multiple attempts and starts a single homework batch',
 	vi.mocked(call).mockResolvedValue(panel)
 	const wrapper = mount(GraderPanel, { props: { assignment: 'work' } })
 	await flushPromises()
-	expect(wrapper.text()).toContain('занято 2 из 10')
-	expect(wrapper.findAll('select').map(el => el.element.value)).toEqual(['', 'C'])
-	await wrapper.get('select').setValue('B')
+	expect(wrapper.text()).toContain('Проверить все тесты с ИИ')
+	expect(wrapper.find('select').exists()).toBe(false)
 	vi.mocked(call).mockResolvedValueOnce({ started: 2 })
 	await wrapper.get('button').trigger('click')
 	await flushPromises()
-	expect(call).toHaveBeenCalledWith('lms.lms.quiz_ai.runs.start', { assignment: 'work', attempts: ['B','C'] })
-	expect(wrapper.text()).toContain('Добавлено в очередь · 2')
+	expect(call).toHaveBeenCalledWith('lms.lms.quiz_ai.runs.start', { assignment: 'work' })
+	expect(wrapper.emitted('updated')).toHaveLength(1)
 	wrapper.unmount()
 })
 
@@ -39,10 +37,25 @@ it('shows the scoped queue and disables duplication of a running test', async ()
 		global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
 	})
 	await flushPromises()
-	const [start, queue] = wrapper.findAll('button')
-	expect(start.element.disabled).toBe(true)
+	const queue = wrapper.get('button')
+	expect(wrapper.text()).not.toContain('Проверить этот тест с ИИ')
 	await queue.trigger('click')
 	await flushPromises()
 	expect(wrapper.text()).toContain('место 3')
+	wrapper.unmount()
+})
+
+it('checks only the open attempt directly from the test', async () => {
+	vi.mocked(call).mockResolvedValue({
+		enabled: true, occupied: 0, items: [], report: {},
+		choices: [{ quiz: 'one', name: 'internal-id', busy: false }],
+	})
+	const wrapper = mount(GraderPanel, { props: { submission: 'internal-id' } })
+	await flushPromises()
+	expect(wrapper.text()).toContain('Проверить этот тест с ИИ')
+	expect(wrapper.text()).not.toContain('internal-id')
+	await wrapper.get('button').trigger('click')
+	await flushPromises()
+	expect(call).toHaveBeenCalledWith('lms.lms.quiz_ai.runs.start', { submission: 'internal-id' })
 	wrapper.unmount()
 })

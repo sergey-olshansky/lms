@@ -28,10 +28,17 @@ certain=false для всех затронутых задач. Если напе
 CHECK = """Ты проверяющий преподаватель. Самостоятельно реши задачу, проверь рассуждение
 и ответ ученика по критериям. Учитывай равносильные решения. Оцени только указанные
 фрагменты, остальные области листа игнорируй. Напечатанный ответ приоритетен.
-При конфликте, неполной видимости или сомнении в привязке верни unchecked.
-Для Open Ended верни checked и correct=true/false только при уверенной проверке.
-Для Choices перепиши номера выбранных вариантов через запятую, для User Input только
-итоговый ответ. Для этих типов верни read, их проверяет LMS.
+Приложенные фото — первоисточник. Перепроверь по ним каждую цифру, индекс и структурную
+формулу. Ошибка распознавания не является ошибкой ученика. Если запись на фото
+расходится с распознанным текстом, используй фото. Пропущенная страница, неразборчивое
+доказательство или сомнение в привязке требуют unchecked. Для неполного решения,
+которое заслуживает частичного балла, тоже верни unchecked и объясни причину.
+Для Open Ended или если needs_judgment=true, независимо от типа задачи самостоятельно установи правильный
+ответ по условию и вариантам. Сравни его с фактическим ответом ученика, даже если
+это краткий ответ или выбор вариантов. Только при уверенной проверке верни checked
+и correct=true/false. Отсутствие обоснования у краткого ответа не является ошибкой.
+Если needs_judgment=false, верни read. Для Choices перепиши номера выбранных
+вариантов через запятую, для User Input только итоговый ответ. Ключ проверит LMS.
 Формат {"status":"checked|unchecked|read","correct":null,"answer":"дословный ответ ученика",
 "reference_answer":"правильный ответ","reason":"краткое обоснование для учителя"}."""
 
@@ -84,21 +91,38 @@ def prepare(data, ask, emit):
 		task["condition"] = condition.get("text") if condition.get("complete") is True else None
 	emit({"stage": "reading"})
 	parts = {}
-	for page, sheet in data["sheets"].items():
-		raw = ask(READ, {"text": sheet["text"]}, [sheet["image"]] if sheet["image"] else [])
-		for part in raw.get("parts", []):
+	incomplete = set()
+	for index, (page, sheet) in enumerate(data["sheets"].items(), 1):
+		emit(dict(stage="reading", page=index, total=len(data["sheets"])))
+		segments = []
+		for _ in range(2):
+			try:
+				reply = ask(READ, {"text": sheet["text"]}, [sheet["image"]] if sheet["image"] else [])
+				if isinstance(reply.get("parts"), list) and all(isinstance(p, dict) for p in reply["parts"]):
+					segments = reply["parts"]
+					break
+			except (ValueError, OSError):
+				continue
+		if not any(p.get("readable") is True and p.get("text") for p in segments):
+			incomplete.add(sheet["scope"])
+		for part in segments:
 			if part.get("readable") is True and isinstance(part.get("text"), str) and part["text"].strip():
 				parts[f"f{len(parts) + 1}"] = dict(page=page, scope=sheet["scope"], text=part["text"])
 	emit({"stage": "matching"})
 	outline = {k: {"text": v["text"], "scope": v["scope"]} for k, v in parts.items()}
 	matches = ask(MATCH, {"tasks": tasks, "parts": outline}, []).get("matches", []) if parts else []
 	mapped = distribute(tasks, parts, matches)
+	# Never reject a student because a page that could contain a continuation was lost.
+	for entry in mapped.values():
+		task = entry["task"]
+		task["missing_page"] = "shared" in incomplete or task["scope"] in incomplete
 	return {k: v for k, v in mapped.items() if v["task"]["condition"]}
 
 
 def run(data, emit):
 	def ask(prompt, body, images):
-		return client.ask(data["config"], prompt, body, images, deadline=data["until"])
+		config = dict(data["config"], transcription=prompt in (EXTRACT, READ))
+		return client.ask(config, prompt, body, images, deadline=data["until"])
 
 	if data["operation"] == "prepare":
 		emit({"stage": "extracting"})
@@ -119,7 +143,11 @@ def run(data, emit):
 			body["task"] = dict(task, image=len(images) if task["image"] else None)
 			answer = ask(CHECK, body, images)
 		except (ValueError, OSError):
-			continue
+			answer = dict(status="unchecked", reason="Не удалось проверить ответ. Проверьте вручную.")
+		if task.get("missing_page") and not task["typed"] and answer.get("correct") is not True:
+			answer = dict(
+				status="unchecked", reason="Не все листы удалось прочитать. Проверьте продолжение решения."
+			)
 		emit(
 			dict(
 				row=key,
@@ -134,5 +162,6 @@ def run(data, emit):
 if __name__ == "__main__":
 	try:
 		run(json.load(sys.stdin), lambda event: print(json.dumps(event, ensure_ascii=False), flush=True))
-	except Exception:
+	except Exception as exc:
+		print(json.dumps({"failed": True, "error_type": type(exc).__name__}), flush=True)
 		sys.exit(1)

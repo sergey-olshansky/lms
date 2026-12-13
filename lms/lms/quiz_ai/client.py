@@ -51,6 +51,10 @@ def ask(config, instruction, data, images=(), *, deadline):
 			{"role": "user", "content": content if images else text},
 		],
 	}
+	# Transcription does not require solving each photographed exercise.
+	if config.get("transcription"):
+		body["thinking"] = {"type": "disabled"}
+		body.pop("reasoning_effort")
 	with requests.post(
 		config["url"],
 		headers={"Authorization": "Bearer " + config["api_key"]},

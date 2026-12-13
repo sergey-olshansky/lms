@@ -16,6 +16,7 @@ import frappe
 from frappe.utils import add_to_date, get_datetime, now_datetime, strip_html
 from frappe.utils.background_jobs import get_redis_conn
 from PIL import Image
+from redis.exceptions import RedisError
 
 from . import client, grading, runs
 
@@ -35,6 +36,21 @@ def _key(run):
 
 def _stream(run):
 	return _key(run) + (":" + run.name if run.state == "checking" else ":prepare")
+
+
+def page_progress(run):
+	"""Expose only progress counters. Streams can also contain private answers."""
+	if run.state != "reading":
+		return None
+	try:
+		latest = get_redis_conn().xrevrange(_stream(run), count=1)
+		if latest:
+			entry = json.loads(latest[0][1][b"data"])
+			if entry.get("stage") == "reading" and entry.get("total"):
+				return {"page": int(entry["page"]), "total": int(entry["total"])}
+	except (RedisError, ValueError, KeyError):
+		return None
+	return None
 
 
 def _publish(redis, stream, event):
@@ -92,6 +108,9 @@ def _payload(group, redis, prepare):
 		doc = frappe.get_doc(runs.SUB, run.submission)
 		_validate(run, doc)
 		targets = json.loads(run.targets)
+		keyed = grading.usable_keys(
+			{r.question_name: r.question_type for r in doc.result if r.question_type != "Open Ended"}
+		)
 		for r in doc.result:
 			if r.name not in targets and r.question_type != "Open Ended":
 				continue
@@ -106,12 +125,23 @@ def _payload(group, redis, prepare):
 			elif "<img" in (r.question or "").lower():
 				continue
 			criteria[r.name] = ref.reference if ref else ""
+			options = {}
+			if r.question_type == "Choices":
+				from lms.lms.doctype.lms_quiz.lms_quiz import get_question_details
+
+				source = get_question_details(r.question_name)
+				options = {
+					i: strip_html(source[f"option_{i}"]) for i in range(1, 11) if source.get(f"option_{i}")
+				}
+
 			tasks.append(
 				dict(
 					id=r.name,
 					scope=doc.name,
 					title=doc.quiz_title,
 					kind=r.question_type,
+					options=options,
+					needs_judgment=r.question_name not in keyed or bool((r.answer or "").strip()),
 					number=r.source_number or r.idx,
 					position=r.quiz_position or r.idx,
 					text=strip_html(r.question or ""),
@@ -165,6 +195,9 @@ def _apply(run, events, failed):
 		events = []
 		failed = True
 	by_id = {r.name: r for r in doc.result if r.name in json.loads(run.targets) and r.ai_status == "pending"}
+	keyed = grading.usable_keys(
+		{r.question_name: r.question_type for r in by_id.values() if r.question_type != "Open Ended"}
+	)
 	for event in events:
 		row = by_id.get(event.get("row"))
 		item = event.get("result")
@@ -179,7 +212,7 @@ def _apply(run, events, failed):
 		answer = item.get("answer")
 		if not isinstance(answer, str) or not answer.strip() or len(answer) > 2000 or "<" in answer:
 			continue
-		if row.question_type == "Open Ended":
+		if row.question_type == "Open Ended" or row.question_name not in keyed or (row.answer or "").strip():
 			if item.get("status") == "checked" and type(item.get("correct")) is bool:
 				results[row.name] = (answer, item["correct"])
 		elif item.get("status") == "read":
@@ -188,6 +221,18 @@ def _apply(run, events, failed):
 					[row], {"results": [dict(number=row.source_number, answer=answer, verdict="read")]}
 				)
 			)
+	for key, row in by_id.items():
+		entry = report.setdefault(
+			key,
+			dict(
+				number=row.source_number or row.idx,
+				reason="Не удалось однозначно определить решение. Проверьте вручную.",
+				evidence=[],
+			),
+		)
+		entry["verdict"] = (
+			("Зачтено" if results[key][1] else "Не зачтено") if key in results else "Нужна проверка"
+		)
 	expired = runs.remaining(run) <= 0
 	# Only the pipe reader can publish results, and it drops events past the hard deadline.
 	grading._finish(doc.name, results, final=True, run_id=run.name, timely=True)
@@ -199,6 +244,9 @@ def _collect(redis, group):
 	run = group[0]
 	stream = _stream(run)
 	events = [json.loads(fields[b"data"]) for _, fields in redis.xrange(stream)]
+	for event in events:
+		if event.get("error_type"):
+			frappe.logger("lms").warning("Agent failed (%s): %s", run.name, event["error_type"])
 	failed = not grading.enabled() or runs.remaining(run) <= 0 or any(e.get("failed") for e in events)
 	preparing = run.state != "checking"
 	if not failed and not any(e.get("done") for e in events):

@@ -76,6 +76,74 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 			self.assertFalse(runs.active(result["submission"]))
 			self.assertEqual(result["score"], 2)
 
+	def test_missing_keys_fall_back_but_definite_wrong_stays_graded(self):
+		from lms.lms.doctype.lms_quiz.lms_quiz import submit_quiz
+
+		short = frappe.get_doc(
+			dict(
+				doctype="LMS Question", question="Сколько будет 3 + 4?", type="User Input", possibility_1="7"
+			)
+		).insert()
+		self.quiz.set("questions", [])
+		for item in (self.choice, short):
+			self.quiz.append("questions", {"question": item.name, "marks": 2})
+		self.quiz.save()
+		# Legacy imported key is blank. The valid key on the other question rejects "5".
+		frappe.db.set_value("LMS Question", short.name, "possibility_1", " ")
+		frappe.set_user(self.student.name)
+		with patch.object(grading, "enabled", return_value=True):
+			result = submit_quiz(
+				self.quiz.name,
+				results=json.dumps(
+					[
+						dict(question_name=self.choice.name, answer=["5"]),
+						dict(question_name=short.name, answer=["7"]),
+					]
+				),
+			)
+			self.assertTrue(result["ai_review"])
+			doc = frappe.get_doc(runs.SUB, result["submission"])
+			self.assertEqual([r.graded for r in doc.result], [1, 0])
+			self.assertEqual(result["auto_score_out_of"], 2)
+			runs.create([doc], automatic=True)
+			run = frappe.get_doc(runs.RUN, runs.active(doc.name).name)
+			tasks = dispatcher._payload([run], get_redis_conn(), True)["tasks"]
+			self.assertEqual(len(tasks), 1)
+			self.assertTrue(tasks[0]["needs_judgment"])
+			self.assertEqual(tasks[0]["typed"], "7")
+			dispatcher._apply(
+				run,
+				[dict(row=tasks[0]["id"], result=dict(answer="7", correct=True, status="checked"))],
+				False,
+			)
+			updated = frappe.get_doc(runs.SUB, doc.name)
+			self.assertEqual((updated.score, updated.review_status), (2, "final"))
+			self.assertEqual(updated.result[0].marks, 0)
+
+	def test_choice_without_verdict_has_options_and_defers_to_agent(self):
+		from lms.lms.doctype.lms_quiz import lms_quiz
+
+		self.quiz.set("questions", [])
+		self.quiz.append("questions", {"question": self.choice.name, "marks": 2})
+		self.quiz.save()
+		frappe.set_user(self.student.name)
+		with (
+			patch.object(grading, "enabled", return_value=True),
+			patch.object(lms_quiz, "verify_answer", return_value=None),
+		):
+			result = lms_quiz.submit_quiz(
+				self.quiz.name, results=json.dumps([dict(question_name=self.choice.name, answer=["4"])])
+			)
+			self.assertTrue(result["ai_review"])
+			doc = frappe.get_doc(runs.SUB, result["submission"])
+			runs.create([doc], automatic=True)
+			run = frappe.get_doc(runs.RUN, runs.active(doc.name).name)
+			task = dispatcher._payload([run], get_redis_conn(), True)["tasks"][0]
+			self.assertEqual(task["options"], {1: "4", 2: "5"})
+			self.assertTrue(task["needs_judgment"])
+			dispatcher._apply(run, [dict(row=task["id"], result=dict(answer="4", status="unchecked"))], False)
+			self.assertEqual(grading.status(doc.name)["rows"][0]["status"], "manual")
+
 	def test_empty_written_no_job(self):
 		from lms.lms.doctype.lms_quiz.lms_quiz import submit_quiz
 
@@ -108,6 +176,31 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 			)
 			self.assertEqual(grading.status(name)["score"], 5)
 
+	def test_unreadable_page_keeps_uncertain_answers_for_review(self):
+		tasks = [dict(id="a", scope="one", typed="", image=None)]
+		data = dict(
+			tasks=tasks,
+			sources=[],
+			sheets={
+				"first": dict(scope="shared", image="img", text=""),
+				"second": dict(scope="one", image="damaged", text=""),
+			},
+		)
+		progress = []
+
+		def ask(prompt, body, images):
+			if prompt == agent.EXTRACT:
+				return {"tasks": [dict(id="a", complete=True, text="Задача")]}
+			if prompt == agent.READ:
+				if images == ["damaged"]:
+					raise ValueError("invalid transcription")
+				return {"parts": [dict(readable=True, text="1. Решение")]}
+			return {"matches": [dict(task="a", certain=True, conflict=False, parts=["f1"])]}
+
+		mapped = agent.prepare(data, ask, progress.append)
+		self.assertTrue(mapped["a"]["task"]["missing_page"])
+		self.assertEqual([e["page"] for e in progress if "page" in e], [1, 2])
+
 	def test_slots(self):
 		conn = get_redis_conn()
 		key = "test-grading-slots-" + frappe.generate_hash(length=16)
@@ -132,7 +225,7 @@ class TestGradingRuns(HomeworkQuizFilesBase):
 				runs.start(submission=name)
 			frappe.set_user(self.teacher.name)
 			self.assertEqual(runs.panel(assignment=self.assignment)["choices"][0]["name"], name)
-			args = dict(assignment=self.assignment, attempts=[name])
+			args = dict(assignment=self.assignment)
 			self.assertEqual(runs.start(**args)["started"], 1)
 			self.assertEqual(runs.start(**args)["started"], 0)
 			frappe.db.set_value(runs.SUB, name, "creation", add_to_date(now_datetime(), seconds=-901))

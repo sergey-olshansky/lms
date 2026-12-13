@@ -31,9 +31,9 @@
 					:class="{ 'best-result': a.best }"
 				>
 					{{ __('Attempt {0}').format(String(a.attempt_number)) }} ·
-					{{ a.pending ? a.score + ' / ' + a.score_out_of : a.percentage + '%' }}
-					<b v-if="a.ai_manual" class="block text-ink-orange-6">Сдано · обязательна проверка учителем</b>
-					<span v-else-if="a.pending" class="block">{{ a.ai_pending ? 'Проверяет ИИ' : __('Awaiting grading') }}</span>
+					{{ a.pending ? (a.score ? a.score + ' / ' + a.score_out_of : 'Без итоговой оценки') : a.percentage + '%' }}
+					<b v-if="a.ai_manual" class="block text-ink-orange-6">Сдано · ожидает проверки</b>
+					<span v-else-if="a.pending" class="block">{{ a.ai_pending ? 'Тест проверяется' : __('Awaiting grading') }}</span>
 					<b v-if="a.best" class="block text-xs">{{ __('Best attempt') }}</b>
 				</router-link>
 				<span
@@ -108,6 +108,7 @@ async function refresh() {
 		busy = false
 	}
 }
+defineExpose({ refresh })
 onMounted(() => {
 	refresh()
 	if (props.live) timer = setInterval(refresh, 15000)

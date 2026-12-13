@@ -20,6 +20,23 @@ def enabled():
 	return cint(frappe.conf.get("lms_quiz_ai_grading")) == 1
 
 
+def usable_keys(kinds):
+	"""A blank or image-only short-answer key cannot yield a reliable comparison."""
+	from lms.lms.doctype.lms_quiz.lms_quiz import _correct_answers_for_questions
+
+	if not kinds:
+		return set()
+	keys = _correct_answers_for_questions(list(kinds))
+	return {
+		name
+		for name, answers in keys.items()
+		if any(
+			str(answer).strip() and (kinds[name] == "Choices" or "<img" not in str(answer).lower())
+			for answer in answers
+		)
+	}
+
+
 def prepare(rows, questions, pool, carried, has_files):
 	"""Typed answers take priority. Add omitted file-only answers in offered order."""
 	offered = pool or list(questions)
@@ -50,8 +67,9 @@ def prepare(rows, questions, pool, carried, has_files):
 		if questions
 		else {}
 	)
-	# Objective answers without a file are fully evaluated by LMS.
-	allow_ai = (has_files or any(r["question_type"] == "Open Ended" for r in rows)) and enabled()
+	objective = {r["question_name"]: r["question_type"] for r in rows if r["question_type"] != "Open Ended"}
+	keyed = usable_keys(objective)
+	allow_ai = enabled()
 	for row in rows:
 		q = row["question_name"]
 		row["source_number"] = refs.get(q) or positions.get(q) or 0
@@ -59,9 +77,14 @@ def prepare(rows, questions, pool, carried, has_files):
 			continue
 		written = row["question_type"] == "Open Ended"
 		typed = bool((row.get("answer") or "").strip())
-		if written or (has_files and not typed):
+		# A definite mismatch with a valid key is a grade. Missing evidence is not.
+		unresolved = typed and (q not in keyed or row.get("graded") == 0)
+		if written or unresolved or (has_files and not typed):
 			row.update(
-				marks=0, graded=0, is_correct=0, ai_status="pending" if allow_ai and (typed or has_files) else "manual"
+				marks=0,
+				graded=0,
+				is_correct=0,
+				ai_status="pending" if allow_ai and (typed or has_files) else "manual",
 			)
 
 
@@ -102,11 +125,7 @@ def _pages(rows, doctype):
 	pages, texts = [], []
 	for row in rows:
 		f = frappe.get_doc("File", row.file)
-		if (
-			not f.is_private
-			or f.attached_to_doctype != doctype
-			or f.attached_to_name != row.name
-		):
+		if not f.is_private or f.attached_to_doctype != doctype or f.attached_to_name != row.name:
 			raise ValueError("Invalid submission file")
 		content = f.get_content()
 		if isinstance(content, str):

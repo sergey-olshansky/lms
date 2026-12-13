@@ -17,6 +17,11 @@ class TestAnswerLocks(HomeworkQuizFilesBase):
 	def check(self, value):
 		return check_answer(self.quiz.name, self.choice.name, "Choices", json.dumps([value]), "initial")
 
+	def test_no_key_does_not_lock_a_false_verdict(self):
+		frappe.db.set_value("LMS Question", self.choice.name, "is_correct_1", 0)
+		self.assertEqual(self.check("4"), {"deferred": True})
+		self.assertFalse(quiz_sheet.current(self.quiz.name))
+
 	def test_checked_choice_stays_locked_and_private(self):
 		self.assertEqual(self.check("5"), 0)
 		self.assertEqual(self.check("5"), 0)

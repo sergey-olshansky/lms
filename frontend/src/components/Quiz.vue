@@ -1885,10 +1885,14 @@ const checkAnswer = (idx: number): void => {
 			answers: JSON.stringify(answers),
 		},
 		auto: true,
-		onSuccess(data: AnswerVerdict[] | AnswerVerdict) {
+		onSuccess(data: AnswerVerdict[] | AnswerVerdict | { deferred: true }) {
 			delete pending[question.question]
 			if (pending !== checking.value || quiz.data !== activeQuiz || quizSubmission.data) return
 			if (sheet.value[idx]?.answer !== answers || sheet.value[idx]?.question.question !== question.question) return
+			if (data && typeof data === 'object' && 'deferred' in data) {
+				toast.info('Этот ответ будет проверен после сдачи теста.')
+				return
+			}
 			checkedVerdicts.value[question.question] = Array.isArray(data)
 				? Array.from({ length: MAX_OPTIONS }, (_, i) => answers.includes(details[`option_${i+1}`]) || data[i] === 2 ? data[i] : undefined)
 				: [data]
