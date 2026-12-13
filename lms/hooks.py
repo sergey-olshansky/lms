@@ -6,7 +6,7 @@ app_name = "frappe_lms"
 app_title = "Learning"
 app_publisher = "Frappe"
 app_description = "Open Source Learning Management System built with Frappe Framework"
-app_icon_url = "/assets/lms/images/lms-logo.png"
+app_icon_url = "/assets/lms/frontend/learning.svg"
 app_icon_title = "Learning"
 app_icon_route = "/lms"
 app_color = "grey"
@@ -34,6 +34,7 @@ def get_lms_path():
 web_include_js = [
 	"/assets/lms/js/mytutor-divider-motion.js",
 	"/assets/lms/js/mytutor-login.js",
+	"/assets/lms/js/mytutor-login-return.js",
 ]
 # Login-only CSS selectors (body[data-path=login]); no auth markup or handlers overridden.
 web_include_css = "/assets/lms/css/mytutor-login.css"
@@ -292,6 +293,13 @@ website_route_rules = [
 ]
 
 website_redirects = [
+	# Only bare login. Explicit return URLs and recovery parameters must pass through.
+	{
+		"source": "/login",
+		"target": f"/login?redirect-to=/{get_lms_path()}",
+		"match_with_query_string": True,
+		"redirect_http_status": 302,
+	},
 	{"source": "/update-profile", "target": "/edit-profile"},
 	{"source": "/courses", "target": f"/{get_lms_path()}/courses"},
 	{
@@ -316,6 +324,7 @@ website_redirects = [
 
 update_website_context = [
 	"lms.widgets.update_website_context",
+	"lms.branding.login_context",
 ]
 
 jinja = {
