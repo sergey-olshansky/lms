@@ -125,8 +125,8 @@
 						<div
 							class="flex flex-col space-y-3 md:space-y-0 md:flex-row md:items-center justify-between"
 						>
-							<div class="flex flex-col">
-								<h1 class="text-4xl-semibold text-ink-gray-9">
+							<div class="flex min-w-0 flex-col">
+								<h1 class="text-4xl-semibold text-ink-gray-9 [overflow-wrap:anywhere]">
 									{{ lesson.data.title }}
 								</h1>
 
@@ -260,7 +260,7 @@
 							@mouseup="toggleInlineMenu"
 							class="ProseMirror prose prose-table:table-fixed prose-td:p-2 prose-th:p-2 prose-td:border prose-th:border prose-td:border-outline-gray-2 prose-th:border-outline-gray-2 prose-td:relative prose-th:relative prose-th:bg-surface-gray-2 prose-sm max-w-none !whitespace-normal mt-8"
 						>
-							<div id="editor"></div>
+							<div id="editor" class="lesson-reading"></div>
 						</div>
 						<div
 							v-else
@@ -413,6 +413,7 @@ import CertificationLinks from '@/components/CertificationLinks.vue'
 import CourseOutline from '@/components/CourseOutline.vue'
 import LockedLessonNotice from '@/components/LockedLessonNotice.vue'
 import LessonNavButtons from '@/components/LessonNavButtons.vue'
+import { groupLessonImages } from '@/utils/lessonGallery'
 import StudentLessonSidebar from '@/components/StudentLessonSidebar.vue'
 import BottomSheet from '@/components/BottomSheet.vue'
 import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
@@ -660,6 +661,9 @@ const openLinksInNewTab = (holder: string): void => {
 const renderEditor = (holder: string, content: string): EditorJS | null => {
 	const data = parseStoredEditorJs(content)
 	if (!data) return null
+	if (holder === 'editor' && Array.isArray(data.blocks)) {
+		data.blocks = groupLessonImages(data.blocks)
+	}
 	// A fresh child per editor, so a late destroy() of the previous one cannot
 	// empty it. Attached after render: the holder is under v-if="lesson.data".
 	const host = document.createElement('div')

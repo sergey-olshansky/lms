@@ -56,6 +56,12 @@
 				data-testid="board-student-select"
 			/>
 		</div>
+		<HomeworkWeek
+			v-if="!canPickStudent && !cancelledOnly && week"
+			:week="week"
+			v-model:offset="weekOffset"
+			@open="openCard"
+		/>
 		<div class="flex flex-wrap items-center gap-2 px-4 pb-2 md:px-6">
 			<FormControl
 				type="text"
@@ -488,6 +494,7 @@ import {
 } from 'frappe-ui'
 import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import HomeworkWeek from '@/components/HomeworkWeek.vue'
 import HomeworkWorkspaceTabs from '@/components/HomeworkWorkspaceTabs.vue'
 import HomeworkStudentPicker from '@/components/HomeworkStudentPicker.vue'
 import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
@@ -555,6 +562,8 @@ const emptyColumns = () =>
 	}))
 
 const columns = ref(emptyColumns())
+const weekOffset = ref(0)
+const week = ref(null)
 const boardLoaded = ref(false)
 const offsets = ref({})
 
@@ -578,6 +587,7 @@ const fetchBoard = ({ merge = false, offsets: requestedOffsets } = {}) => {
 		course: courseFilter.value || null,
 		offsets: JSON.stringify(requestedOffsets || offsets.value),
 		include_cancelled: cancelledOnly.value,
+		week_offset: canPickStudent.value ? undefined : weekOffset.value,
 	})
 	request
 		.then((data) => {
@@ -616,6 +626,7 @@ const restoreOffsetsFromColumns = () => {
 // duplicate beside a count that disagrees. `merge` stays in the signature for
 // the call sites; with full-depth windows, replacing IS the merge.
 const applyBoard = (data, { merge }) => {
+	week.value = data.week ?? null
 	columns.value = data.columns
 	boardLoaded.value = true
 }
@@ -773,7 +784,9 @@ watch(
 		if (overviewOpen.value) loadOverview()
 	}
 )
+watch(weekOffset, () => fetchBoard())
 watch(student, () => {
+	week.value = null
 	overviewOpen.value = canPickStudent.value && !student.value
 })
 const openStudentBoard = (studentName) => {

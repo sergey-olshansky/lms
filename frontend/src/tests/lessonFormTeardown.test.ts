@@ -34,7 +34,7 @@ vi.mock('frappe-ui', async () => {
 				lastHandlers: null,
 			})
 			// Run the real makeParams so the recorded params reflect production
-			// serialisation (e.g. set_value's `fieldname` is the live lesson object).
+			// serialisation (including the snapshot passed to set_value).
 			r.submit = vi.fn((params: any, handlers: any) => {
 				r.lastParams = config.makeParams ? config.makeParams(params) : params
 				r.lastHandlers = handlers
@@ -73,7 +73,7 @@ vi.mock('@/components/BlockEditor.vue', async () => {
 						field === 'instructor_content' && editorState.holdInstructorReady
 							? new Promise<void>((resolve) => {
 									editorState.releaseInstructorReady = resolve
-							  })
+								})
 							: Promise.resolve(),
 					render: async () => {},
 					focus: () => {},
@@ -84,7 +84,7 @@ vi.mock('@/components/BlockEditor.vue', async () => {
 						if (field === 'instructor_content' && editorState.rejectNotesSave) {
 							throw new Error('editor torn down mid-save')
 						}
-						return alive ? editorState.saveData[field] ?? null : null
+						return alive ? (editorState.saveData[field] ?? null) : null
 					},
 				})
 				return () => h('div', { class: 'block-editor-stub' })
@@ -214,6 +214,62 @@ describe('LessonForm teardown autosave', () => {
 			// already unmounted by the test
 		}
 		document.body.innerHTML = ''
+	})
+
+	it('does not acknowledge a new upload when an earlier save returns', async () => {
+		wrapper = await mountLoaded()
+		const form = wrapper.vm as any
+		const write = findResource('frappe.client.set_value')
+		let release!: () => void
+		write.submit.mockImplementationOnce((params: any, handlers: any) => {
+			write.lastParams = write._config.makeParams(params)
+			return new Promise<void>((resolve) => {
+				release = () => {
+					handlers.onSuccess()
+					resolve()
+				}
+			})
+		})
+		await editTitle(wrapper, 'Before upload')
+		const first = form.saveLesson()
+		await flushPromises()
+		editorState.saveData.content = {
+			blocks: [
+				{
+					type: 'upload',
+					data: { file_type: 'PNG', file_url: '/private/files/new.png' },
+				},
+			],
+		}
+		await editEditor(wrapper, 'content')
+		await editTitle(wrapper, 'After upload')
+		const second = form.saveLesson()
+		await flushPromises()
+		expect(write.submit).toHaveBeenCalledTimes(1)
+		expect(write.lastParams.fieldname.title).toBe('Before upload')
+		expect(write.lastParams.fieldname.content).not.toContain('new.png')
+		release()
+		await first
+		expect(form.isDirty).toBe(true)
+		await second
+		expect(write.submit).toHaveBeenCalledTimes(2)
+		expect(write.lastParams.fieldname.title).toBe('After upload')
+		expect(write.lastParams.fieldname.content).toContain('new.png')
+		write.lastHandlers.onSuccess()
+		expect(form.isDirty).toBe(false)
+	})
+
+	it('flushes a native text edit when switching lessons before the EditorJS change event', async () => {
+		wrapper = await mountLoaded()
+		editorState.saveData.content = paragraph('Last edit')
+		const body = wrapper.findAll('.block-editor-stub').at(-1)!
+		Object.defineProperty(body.element, 'isContentEditable', { value: true })
+		await body.trigger('input')
+		wrapper.unmount()
+		await flushPromises()
+		expect(
+			findResource('frappe.client.set_value').lastParams.fieldname.content
+		).toContain('Last edit')
 	})
 
 	it('folds in instructor-note edits even when unmount flushes during the body save', async () => {

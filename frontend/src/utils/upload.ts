@@ -1,3 +1,4 @@
+import LessonGallery from '@/components/LessonGallery.vue'
 import AudioBlock from '@/components/AudioBlock.vue'
 import { registerDirectives } from '@/directives'
 import VideoBlock from '@/components/VideoBlock.vue'
@@ -13,6 +14,7 @@ import translationPlugin from '../translation'
 
 // What the block saves: an uploaded file and, for a video, its in-video quizzes.
 interface UploadData {
+	readerImages?: string[]
 	file_url?: string
 	file_type?: string
 	quizzes?: VideoQuiz[]
@@ -84,6 +86,22 @@ export class Upload {
 
 	renderFile(file: UploadedFile): void {
 		this.wrapper.className = 'not-prose my-5'
+		if (
+			this.readOnly &&
+			Array.isArray(this.data.readerImages) &&
+			/^(png|jpe?g|webp)$/i.test(file.file_type)
+		) {
+			const images = this.data.readerImages.filter(
+				(v) => typeof v === 'string' && safeUrl(v)
+			)
+			if (images.length) {
+				this.app = createApp(LessonGallery, { images })
+				registerDirectives(this.app)
+				this.app.use(translationPlugin)
+				this.app.mount(this.wrapper)
+				return
+			}
+		}
 		if (this.isVideo(file.file_type)) {
 			const app = createApp(VideoBlock, {
 				file: file.file_url,
