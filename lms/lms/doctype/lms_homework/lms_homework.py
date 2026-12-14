@@ -116,3 +116,6 @@ class LMSHomework(Document):
 				_("This homework has been assigned before. Archive it instead of deleting."),
 				frappe.PermissionError,
 			)
+
+		# Never issued, so no frozen references can depend on these uploads.
+		frappe.db.delete("LMS Homework Key", {"homework": self.name})

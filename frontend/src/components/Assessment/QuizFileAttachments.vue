@@ -27,8 +27,8 @@
 			{{ __('Loading…') }}
 		</div>
 		<template v-else>
-			<HomeworkPhotos v-if="rows.length" :rows="rows" scope="quiz" />
-			<ul v-if="rows.length" class="divide-y divide-outline-gray-1" aria-live="polite">
+			<HomeworkPhotos v-if="gallery.length" :rows="gallery" scope="quiz" :reviews="reviews" :include-documents="reviewed" />
+			<ul v-if="rows.length && !reviewed" class="divide-y divide-outline-gray-1" aria-live="polite">
 				<li
 					v-for="row in rows"
 					:key="row.name"
@@ -77,7 +77,7 @@
 					</Button>
 				</li>
 			</ul>
-			<p v-else class="px-4 py-3 text-sm text-ink-gray-5">
+			<p v-else-if="!gallery.length" class="px-4 py-3 text-sm text-ink-gray-5">
 				{{
 					editable
 						? __(
@@ -179,6 +179,7 @@
 <script setup lang="ts">
 import { Button, call, toast } from 'frappe-ui'
 import SolutionBatchUploader from '@/components/SolutionBatchUploader.vue'
+import { solutionFiles } from '@/utils/solutionReview'
 import HomeworkPhotos from '@/components/HomeworkPhotos.vue'
 import { computed, ref, watch } from 'vue'
 import { openExternal } from '@/utils/openExternal'
@@ -197,6 +198,8 @@ const props = withDefaults(
 		/** The teacher's grading pane adds the one-click ZIP (reviewer-only
 		 * endpoint; the member keeps per-file links). */
 		canArchive?: boolean
+		reviews?: Record<string, unknown[]>
+		evidenceFiles?: QuizAttachmentRow[]
 	}>(),
 	{
 		quiz: '',
@@ -219,6 +222,8 @@ const state = ref<{
 }>({ loading: true, rows: [], used: 0, quota: 0 })
 
 const rows = computed(() => state.value.rows || [])
+const gallery = computed(() => solutionFiles([{ files: rows.value }], props.evidenceFiles))
+const reviewed = computed(() => !props.editable && !!Object.keys(props.reviews || {}).length)
 const mbUsed = computed(() =>
 	((state.value.used || 0) / (1024 * 1024)).toFixed(1)
 )

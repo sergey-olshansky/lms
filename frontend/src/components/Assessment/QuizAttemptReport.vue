@@ -74,8 +74,8 @@
 						class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
 						:class="statusClass[item.row.status]"
 					>
-						{{ item.source.ai_status === 'manual' ? 'Проверить вручную' :
-							item.source.ai_status === 'pending' ? 'Проверяет ИИ' : attemptRowStatusLabel(item.row.status) }}
+						{{ item.source.ai_status === 'manual' ? 'Нужна оценка учителя' :
+							item.source.ai_status === 'pending' ? 'Проверяется' : attemptRowStatusLabel(item.row.status) }}
 					</span>
 					<!-- The marks cell is the one place a review page needs its own
 					     hand: a grader edits the pending marks here (#31). Left
@@ -90,11 +90,12 @@
 					</slot>
 				</div>
 
+				<slot name="evidence" :result-row="item.source" />
 				<!-- Correct answers are decision-dependent (#1088): one
 				     render point behind one prop. A key request that comes
 				     back denied hides the section without breaking the report. -->
 				<div
-					v-if="canViewCorrectAnswers && !correctAnswers.error"
+					v-if="canViewCorrectAnswers && !correctAnswers.error && (!item.source.ai_status || correctAnswers.loading || correctAnswers.data?.[item.row.questionName]?.length)"
 					class="mt-1.5 border-s border-outline-gray-2 ps-3 text-p-base text-ink-gray-7"
 				>
 					<span
@@ -198,7 +199,7 @@ const rowsWithSource = computed<{ row: QuizReportRow; source: QuizResultRow }[]>
 			.filter(
 				(item) =>
 					item.row.status !== 'skipped' ||
-				(props.includeSkippedOpen && item.source.question_type == 'Open Ended')
+				(props.includeSkippedOpen && (item.source.question_type == 'Open Ended' || !!item.source.ai_status))
 			)
 	}
 )
@@ -212,7 +213,7 @@ const skippedCount = computed(() => {
 	return props.results.filter(
 		(row) =>
 			attemptRowStatus(row) === 'skipped' &&
-			!(props.includeSkippedOpen && row.question_type == 'Open Ended')
+			!(props.includeSkippedOpen && (row.question_type == 'Open Ended' || !!row.ai_status))
 	).length
 })
 

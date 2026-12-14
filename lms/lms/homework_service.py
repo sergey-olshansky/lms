@@ -212,6 +212,9 @@ def create_assignment(
 			return {"created": False, "name": existing.name, "idempotent": True}
 		raise
 
+	from lms.lms import homework_keys
+
+	homework_keys.freeze(homework.name, assignment.name)
 	_refresh_counts(assignment)
 	_add_history(assignment, "assigned", None, STATUS_TO_DO)
 	assignment.flags.homework_service = True

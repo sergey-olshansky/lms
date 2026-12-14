@@ -20,6 +20,23 @@ def enabled():
 	return cint(frappe.conf.get("lms_quiz_ai_grading")) == 1
 
 
+def usable_keys(kinds):
+	"""A blank or image-only short-answer key cannot yield a reliable comparison."""
+	from lms.lms.doctype.lms_quiz.lms_quiz import _correct_answers_for_questions
+
+	if not kinds:
+		return set()
+	keys = _correct_answers_for_questions(list(kinds))
+	return {
+		name
+		for name, answers in keys.items()
+		if any(
+			str(answer).strip() and (kinds[name] == "Choices" or "<img" not in str(answer).lower())
+			for answer in answers
+		)
+	}
+
+
 def prepare(rows, questions, pool, carried, has_files):
 	"""Typed answers take priority. Add omitted file-only answers in offered order."""
 	offered = pool or list(questions)
@@ -50,6 +67,8 @@ def prepare(rows, questions, pool, carried, has_files):
 		if questions
 		else {}
 	)
+	objective = {r["question_name"]: r["question_type"] for r in rows if r["question_type"] != "Open Ended"}
+	keyed = usable_keys(objective)
 	allow_ai = enabled()
 	for row in rows:
 		q = row["question_name"]
@@ -58,35 +77,30 @@ def prepare(rows, questions, pool, carried, has_files):
 			continue
 		written = row["question_type"] == "Open Ended"
 		typed = bool((row.get("answer") or "").strip())
-		if written or (has_files and not typed):
+		# A definite mismatch with a valid key is a grade. Missing evidence is not.
+		unresolved = typed and (q not in keyed or row.get("graded") == 0)
+		if written or unresolved or (has_files and not typed):
 			row.update(
-				marks=0, graded=0, is_correct=0, ai_status="pending" if allow_ai and (typed or has_files) else "manual"
+				marks=0,
+				graded=0,
+				is_correct=0,
+				ai_status="pending" if allow_ai and (typed or has_files) else "manual",
 			)
 
 
 def enqueue(doc):
 	if not enabled() or frappe.flags.in_test or not any(r.ai_status == "pending" for r in doc.result):
 		return
-	name = doc.name
+	from .learner import automatic
 
-	def dispatch():
-		try:
-			frappe.enqueue(
-				"lms.lms.quiz_ai.grading.run",
-				queue="long",
-				timeout=client.TIMEOUT,
-				submission=name,
-				job_id=f"quiz-grade-{name}",
-				deduplicate=True,
-			)
-		except Exception:
-			_finish(name, {}, final=True)
-			frappe.db.commit()
-
-	frappe.db.after_commit.add(dispatch)
+	automatic(doc)
 
 
 def _remaining(doc):
+	from .runs import active, remaining
+
+	if run := active(doc.name):
+		return remaining(run)
 	return client.TIMEOUT - (now_datetime() - get_datetime(doc.creation)).total_seconds()
 
 
@@ -104,37 +118,59 @@ def display_state(attempt):
 def _student_pages(submission):
 	from lms.lms.quiz_submission_attachments import _bound_rows
 
+	return _pages(_bound_rows(submission), "LMS Quiz Submission Attachment")
+
+
+def _pages(rows, doctype):
 	pages, texts = [], []
-	for row in _bound_rows(submission):
+	for row in rows:
 		f = frappe.get_doc("File", row.file)
-		if (
-			not f.is_private
-			or f.attached_to_doctype != "LMS Quiz Submission Attachment"
-			or f.attached_to_name != row.name
-		):
+		if not f.is_private or f.attached_to_doctype != doctype or f.attached_to_name != row.name:
 			raise ValueError("Invalid submission file")
-		content = f.get_content()
-		if isinstance(content, str):
-			content = content.encode()
-		if content.startswith(b"%PDF"):
-			with pdfplumber.open(io.BytesIO(content)) as pdf:
-				if len(pdf.pages) + len(pages) > 20:
-					raise ValueError("Review long submissions manually")
-				for page in pdf.pages:
-					pages.append(
-						client.jpeg(
-							page.to_image(resolution=min(170, 150000 / max(page.width, page.height))).original
-						)
-					)
-		elif row.file_name.lower().endswith(".txt"):
-			texts.append(content.decode("utf8"))
-		else:
-			with Image.open(io.BytesIO(content)) as im:
-				if im.width * im.height > 45000000 or getattr(im, "n_frames", 1) != 1:
-					raise ValueError("Unsupported image")
-				pages.append(client.jpeg(im))
+		rendered, words = file_pages(f)
+		pages.extend(rendered)
+		texts.extend(words)
 		if len(pages) > 20 or sum(map(len, texts)) > 50000:
 			raise ValueError("Review large submissions manually")
+	return pages, texts
+
+
+def file_pages(f, *, page_index=None):
+	"""Render a file after its owning submission or material was authorized."""
+	content = f.get_content()
+	if isinstance(content, str):
+		content = content.encode()
+	return document_pages(f.file_name, content, page_index=page_index)
+
+
+def document_pages(file_name, content, *, page_index=None):
+	pages, texts = [], []
+	if content.lstrip().startswith(b"%PDF"):
+		with pdfplumber.open(io.BytesIO(content)) as pdf:
+			if len(pdf.pages) > 20:
+				raise ValueError("Review long submissions manually")
+			for page in pdf.pages:
+				if page_index is not None:
+					try:
+						text = (page.extract_text() or "").strip()[:2500]
+						visual = bool(page.images or page.curves or page.lines or page.rects)
+						page_index.append(dict(text=text, visual=visual or not text))
+					except Exception:
+						page_index.append(dict(text="", visual=True))
+				pages.append(
+					client.jpeg(
+						page.to_image(resolution=min(170, 150000 / max(page.width, page.height))).original
+					)
+				)
+	elif file_name.lower().endswith(".txt"):
+		texts.append(content.decode("utf8"))
+	else:
+		with Image.open(io.BytesIO(content)) as im:
+			if im.width * im.height > 45000000 or getattr(im, "n_frames", 1) != 1:
+				raise ValueError("Unsupported image")
+			pages.append(client.jpeg(im))
+			if page_index is not None:
+				page_index.append(dict(text="", visual=True))
 	return pages, texts
 
 
@@ -257,12 +293,15 @@ def run(submission):
 		frappe.db.commit()
 
 
-def _finish(name, results, completed=(), final=False):
+def _finish(name, results, completed=(), final=False, run_id=None, timely=False):
 	"""Re-read under lock. A teacher verdict and the 10-minute cutoff always win."""
 	doc = frappe.get_doc("LMS Quiz Submission", name, for_update=True)
-	if doc.review_status != "pending_review":
+	from .runs import active
+
+	current = active(name)
+	if (current.name if current else None) != run_id or doc.review_status != "pending_review":
 		return doc
-	expired = not enabled() or _remaining(doc) <= 0
+	expired = not enabled() or (not timely and _remaining(doc) <= 0)
 	dirty = False
 	for row in doc.result:
 		if row.ai_status != "pending" or not (expired or final or row.name in completed):
@@ -290,8 +329,10 @@ def expire():
 	"""Reconcile abandoned jobs even when the learner closed the results page."""
 	from frappe.utils import add_to_date
 
-	if not enabled():
-		return
+	from .runs import ACTIVE, RUN, active, wake
+
+	if frappe.db.exists(RUN, {"state": ("in", ACTIVE)}):
+		wake()
 	limit = add_to_date(now_datetime(), seconds=-client.TIMEOUT)
 	names = frappe.get_all(
 		"LMS Quiz Result",
@@ -302,7 +343,8 @@ def expire():
 		limit=100,
 	)
 	for name in names:
-		_finish(name, {}, final=True)
+		if not active(name):
+			_finish(name, {}, final=True)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -311,12 +353,24 @@ def status(submission: str):
 
 	doc = _submission_for_viewer(submission)
 	if any(r.ai_status == "pending" for r in doc.result) and (not enabled() or _remaining(doc) <= 0):
-		doc = _finish(doc.name, {}, final=True)
+		# Status reads never drive grading. The dispatcher and scheduler persist expiry.
+		for row in doc.result:
+			if row.ai_status == "pending":
+				row.ai_status = "manual"
+		doc.ai_state = "manual"
 	return snapshot(doc)
 
 
 def snapshot(doc):
+	from .runs import active
+
+	job = active(doc.name) if doc.ai_state == "pending" else None
 	return dict(
+		stage=job.state if job else None,
+		learner_check=doc.member == frappe.session.user
+		and doc.review_status == "pending_review"
+		and any(r.ai_status == "manual" for r in doc.result)
+		and enabled(),
 		submission=doc.name,
 		score=doc.score,
 		score_out_of=doc.score_out_of,

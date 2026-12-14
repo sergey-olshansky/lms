@@ -19,7 +19,7 @@ class LMSQuizSubmission(Document):
 			self.validate_grading_flags()
 		self.set_review_status()
 		states = {row.ai_status for row in self.result if row.ai_status}
-		self.ai_state = "manual" if "manual" in states else "pending" if "pending" in states else "done" if states else ""
+		self.ai_state = "pending" if "pending" in states else "manual" if "manual" in states else "done" if states else ""
 		# Historical summary-only attempts have no answer rows to recompute.
 		if self.result:
 			self.set_percentage()

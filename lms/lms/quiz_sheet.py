@@ -102,6 +102,11 @@ def check(quiz, question, answers, attempt):
 		if answers != checked[question]["answer"]:
 			_different()
 		return checked[question]["correct"]
+	from lms.lms.quiz_ai.grading import usable_keys
+
+	if question not in usable_keys({question: kind}):
+		# Do not lock an uncheckable response as incorrect before submission.
+		return {"deferred": True}
 	# A scalar only: an option-by-option bitmap would disclose the key.
 	correct = int(
 		bool(

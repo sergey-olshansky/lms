@@ -167,6 +167,16 @@
 						</div>
 					</div>
 				</details>
+				<HomeworkKeys
+					class="rounded-5 border border-outline-gray-2 p-3"
+					doctype="LMS Homework"
+					:docname="savedName"
+					@busy="keysBusy = $event"
+				>
+					<Button variant="subtle" :loading="saving" @click="saveHomework(false, true)">
+						Сохранить черновик и прикрепить ответы
+					</Button>
+				</HomeworkKeys>
 				<!-- E06: with this on, finishing the materials only readies the
 				     work -- the student must attach a solution file and press
 				     Send for review. Default off: the automatic Review flow of
@@ -207,6 +217,7 @@
 				<HeaderButton :label="__('Cancel')" @click="close" />
 				<HeaderButton
 					data-testid="homework-save"
+					:disabled="keysBusy"
 					:label="__('Save')"
 					variant="subtle"
 					:loading="saving"
@@ -216,7 +227,7 @@
 					data-testid="homework-save-assign"
 					:label="__('Save and assign')"
 					variant="solid"
-					:disabled="!form.items.length"
+					:disabled="keysBusy || !form.items.length"
 					:loading="saving"
 					@click="saveHomework(true)"
 				/>
@@ -233,6 +244,7 @@ import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import FormShell from '@/components/FormShell.vue'
 import HeaderButton from '@/components/HeaderButton.vue'
 import HomeworkMaterialPicker from '@/components/Modals/HomeworkMaterialPicker.vue'
+import HomeworkKeys from '@/components/HomeworkKeys.vue'
 import HomeworkTeacherMaterials from '@/components/HomeworkTeacherMaterials.vue'
 import RichTextEditor from '@/components/RichTextEditor.vue'
 import HomeworkAssignDialog from '@/components/Modals/HomeworkAssignDialog.vue'
@@ -425,6 +437,7 @@ const save = createResource({
 const saving = computed(() => Boolean(save.loading))
 const pendingAssign = ref(false)
 const pendingStay = ref(false)
+const keysBusy = ref(false)
 const savedName = ref('')
 const assignDialogOpen = ref(false)
 

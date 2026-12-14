@@ -337,6 +337,7 @@ const MANIFEST: Record<string, Privacy[]> = {
 	// Task #35 (E03): the homework solution-files uploader is private by
 	// design -- a student's submitted work is never public storage.
 	'components/HomeworkSolutionFiles.vue': ['private'],
+	'components/HomeworkKeys.vue': ['private'],
 	// Task #35 (E05): the teacher-materials uploader -- same private-only
 	// contract, the teacher's files are never public storage either.
 	'components/HomeworkTeacherMaterials.vue': ['private'],

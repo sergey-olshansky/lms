@@ -65,7 +65,7 @@
 					variant="subtle"
 					theme="amber"
 				/>
-				<ShortcutTooltip :label="__('Save')" combo="Mod+S">
+				<ShortcutTooltip v-if="dirtyRows.size || !hasAI" :label="__('Save')" combo="Mod+S">
 					<HeaderButton
 						:label="__('Save')"
 						icon="lucide-check"
@@ -126,7 +126,7 @@
 						"
 					>
 						{{ __('Attempt {0}').format(String(a.attempt_number)) }} ·
-						{{ a.pending ? __('Awaiting grading') : a.percentage + '%' }}
+						{{ a.ai_pending ? 'Проверяется' : a.ai_manual ? 'Нужна оценка учителя' : a.pending ? __('Awaiting grading') : a.percentage + '%' }}
 						<span
 							v-if="a.best"
 							class="block text-xs font-medium text-ink-green-5"
@@ -144,15 +144,19 @@
 					     what the open part is graded against. One bundle for the
 					     whole submission; the ZIP rides the reviewer-only
 					     archive endpoint. -->
-					<QuizGradingProgress v-if="hasAI" :submission="props.submission" :refresh="gradingVersion" @update="onGrading" />
+					<GraderPanel v-if="isReviewer && (hasAI || hasOpenQuestions || reviewStatus === 'pending_review')" :key="props.submission"
+						:submission="props.submission" :results="Object.values(reviews)" :disabled="!!dirtyRows.size || finishing" @report="reports = $event" @updated="refreshGrading" />
+					<QuizGradingProgress v-if="hasAI && isOwnSubmission" :submission="props.submission" :refresh="gradingVersion" @update="onGrading" />
 					<QuizFileAttachments
 						:submission="props.submission"
+						:reviews="fileReviews"
+						:evidence-files="evidenceFiles"
 						can-archive
 						@state="files = $event.rows || []"
 						class="mb-4"
 					/>
 					<AnswerFragment
-						v-if="fragmentRows.length && !isOwnSubmission"
+						v-if="fragmentRows.length && isReviewer"
 						:key="props.submission"
 						:submission="props.submission"
 						:files="files"
@@ -165,7 +169,7 @@
 					     the teacher matches it to the written-solution tasks and
 					     records each task's marks below. -->
 					<p
-						v-if="canGrade"
+						v-if="canGrade && !hasAI"
 						class="mb-4 text-sm text-ink-gray-6"
 						data-testid="quiz-review-files-match-note"
 					>
@@ -176,32 +180,27 @@
 						}}
 					</p>
 
-					<p v-if="canGrade" role="status" class="mb-4 text-sm font-medium text-ink-gray-8">
+					<p v-if="canGrade && !hasAI && hasOpenQuestions && reviewStatus !== 'final'" role="status" class="mb-4 text-sm font-medium text-ink-gray-8">
 						{{ __('Written-solution tasks graded: {0} of {1}.').format(
 							openRows.filter(r => r.graded).length, openRows.length
 						) }}
 						{{ dirtyRows.size ? __('Not Saved') : __('You can return to this review later.') }}
 					</p>
 
-					<!-- Card #47: one list of every question, grouped by the two
-					     parts of the test. The teacher sees each task, the
-					     learner's answer and the files together, and may
-					     override the score of ANY row - the auto-checked part
-					     included. Untouched auto rows keep their preliminary
-					     marks; overridden rows are marked in words. -->
-					<template v-if="hasOpenQuestions">
-						<h2 class="mb-2 text-sm-semibold text-ink-gray-7">
-							{{ __('Part 1 · Auto-checked questions') }}
-							<span v-if="canGrade" class="ms-1 font-normal text-ink-gray-5">
-								({{ __('preliminary scores; adjust where needed') }})
-							</span>
+					<template v-for="part in reportSections" :key="part.key">
+						<h2 v-if="part.title" class="mb-2 text-sm-semibold text-ink-gray-7" :class="{ 'mt-6': part.written && autoRows.length }">
+							{{ part.title }}
 						</h2>
 						<QuizAttemptReport
-							:results="autoRows"
+							:results="part.rows"
+							:include-skipped-open="part.written || !isOwnSubmission"
 							:questions-by-name="questionsByName"
 							:can-view-correct-answers="true"
 							:correct-answers="correctAnswers"
 						>
+							<template #evidence="{ resultRow }">
+								<ReviewNotes v-if="reviews[resultRow.name]" :items="[reviews[resultRow.name]]" label="Разбор ИИ" />
+							</template>
 							<template #marks="{ row, resultRow }">
 								<div class="ms-auto flex shrink-0 items-center gap-1.5">
 									<span
@@ -218,59 +217,8 @@
 									<FormControl
 										v-if="canGrade"
 										:disabled="finishing"
-										:model-value="(resultRow.ai_status || resultRow.question_type === 'Open Ended') && !resultRow.graded ? '' : resultRow.marks"
-										type="number"
-										class="w-20"
-										:min="0"
-										:max="Number(row.marks_out_of)"
-										@update:model-value="(value) => changeMarks(resultRow, value)"
-									/>
-									<span
-										v-else
-										class="text-sm font-medium text-ink-gray-7 lg:w-20 lg:text-end"
-									>
-										{{ row.marks }}
-									</span>
-									<span class="text-sm text-ink-gray-5">
-										/ {{ row.marks_out_of }}
-									</span>
-								</div>
-							</template>
-						</QuizAttemptReport>
-
-						<h2 class="mb-2 mt-6 text-sm-semibold text-ink-gray-7">
-							{{ __('Part 2 · Written-solution tasks') }}
-							<span v-if="canGrade" class="ms-1 font-normal text-ink-gray-5">
-								({{
-									__(
-										'graded by you from the attached solution files; a recorded zero is allowed'
-									)
-								}})
-							</span>
-						</h2>
-						<QuizAttemptReport
-							:results="openRows"
-							:questions-by-name="questionsByName"
-							:can-view-correct-answers="true"
-							:correct-answers="correctAnswers"
-							include-skipped-open
-						>
-							<template #marks="{ row, resultRow }">
-								<div class="ms-auto flex shrink-0 items-center gap-1.5">
-									<span
-										class="text-xs font-medium uppercase tracking-wide text-ink-gray-4 lg:hidden"
-									>
-										{{ __('Marks:') }}
-									</span>
-									<!-- Task #35 (C01): a typed value IS the verdict --
-									     including a deliberate 0 -- and writes the row's
-									     graded flag in the same edit; clearing the input
-									     takes the verdict back. Card #47: an unanswered
-									     open task stays in this list, because it still
-									     needs the teacher's verdict (a zero included). -->
-									<FormControl
-										v-if="canGrade"
-										:disabled="finishing"
+										:aria-label="__('Answer score') + ' · ' + row.number"
+										:step="1"
 										:model-value="(resultRow.ai_status || resultRow.question_type === 'Open Ended') && !resultRow.graded ? '' : resultRow.marks"
 										type="number"
 										class="w-20"
@@ -291,47 +239,6 @@
 							</template>
 						</QuizAttemptReport>
 					</template>
-					<QuizAttemptReport
-						v-else
-						:results="submissionDetails.doc.result || []"
-						:questions-by-name="questionsByName"
-						:can-view-correct-answers="true"
-						:correct-answers="correctAnswers"
-					>
-						<template #marks="{ row, resultRow }">
-							<div class="ms-auto flex shrink-0 items-center gap-1.5">
-								<span
-									class="text-xs font-medium uppercase tracking-wide text-ink-gray-4 lg:hidden"
-								>
-									{{ __('Marks:') }}
-								</span>
-								<FormControl
-									v-if="canGrade"
-									:model-value="
-										(resultRow.ai_status || resultRow.question_type === 'Open Ended') &&
-										!resultRow.graded
-											? ''
-											: resultRow.marks
-									"
-									type="number"
-									:aria-label="__('Answer score')"
-									:min="0"
-									:max="row.marks_out_of"
-									:step="1"
-									class="w-20"
-									@update:model-value="(value) => changeMarks(resultRow, value)"
-								/>
-								<span v-else
-									class="text-sm font-medium text-ink-gray-7 lg:w-20 lg:text-end"
-								>
-									{{ row.marks }}
-								</span>
-								<span class="text-sm text-ink-gray-5">
-									/ {{ row.marks_out_of }}
-								</span>
-							</div>
-						</template>
-					</QuizAttemptReport>
 				</div>
 			</div>
 
@@ -381,7 +288,7 @@
 									"
 									aria-hidden="true"
 								/>
-								{{ hasAI && !submissionDetails.doc.reviewed_on ? (reviewStatus === 'final' ? 'Проверено' : 'Проверка не завершена') : reviewStatusLabel(reviewStatus) }}
+								{{ resultLabel }}
 							</span>
 							<div
 								v-if="reviewStatus === 'final' && submissionDetails.doc.reviewed_on"
@@ -621,8 +528,11 @@ import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
 import PageBody from '@/components/Layouts/pages/PageBody.vue'
 import HeaderButton from '@/components/HeaderButton.vue'
 import ShortcutTooltip from '@/components/ShortcutTooltip.vue'
+import ReviewNotes from '@/components/Assessment/ReviewNotes.vue'
+import { reviewsByFile, solutionFiles } from '@/utils/solutionReview'
 import QuizAttemptReport from '@/components/Assessment/QuizAttemptReport.vue'
 import AnswerFragment from '@/components/Study/AnswerFragment.vue'
+import GraderPanel from '@/components/Assessment/GraderPanel.vue'
 import QuizGradingProgress from '@/components/Assessment/QuizGradingProgress.vue'
 import QuizFileAttachments from '@/components/Assessment/QuizFileAttachments.vue'
 import {
@@ -640,12 +550,11 @@ const { brand } = sessionStore()
 const router = useRouter()
 const user = inject('$user')
 
+const staff = computed(() =>
+	user.data?.is_instructor || user.data?.is_moderator || user.data?.is_system_manager
+)
 onMounted(() => {
-	if (
-		!user.data?.is_instructor &&
-		!user.data?.is_moderator &&
-		!user.data?.is_system_manager
-	)
+	if (!staff.value)
 		router.push({ name: 'Courses' })
 })
 
@@ -821,6 +730,7 @@ const isOwnSubmission = computed(
 	() =>
 		!!user.data?.name && submissionDetails.doc?.member === user.data.name
 )
+const isReviewer = computed(() => !!staff.value && !!submissionDetails.doc?.member && !isOwnSubmission.value)
 const attemptHistory = createResource({
 	url: 'lms.lms.quiz_history.review_attempts',
 	makeParams: () => ({ submission: props.submission }),
@@ -832,16 +742,44 @@ const attemptHistory = createResource({
 // stored status first, an honest derivation from the rows for attempts sat
 // before the field existed. Null when the attempt never awaited a teacher.
 const files = ref([])
+const reports = ref({})
+const reviews = computed(() => {
+	const map = Object.create(null)
+	if (!isReviewer.value) return map
+	for (const r of resultRows.value) {
+		const entry = reports.value[r.name]
+		if (entry) map[r.name] = { ...entry, name: r.name, number: r.source_number || r.quiz_position || entry.number, question_html: r.question,
+			marks: r.graded ? r.marks : null, total: r.marks_out_of, overridden: !!r.teacher_override }
+	}
+	return map
+})
+const evidenceFiles = computed(() => solutionFiles(Object.values(reviews.value)))
+const fileReviews = computed(() => {
+	const items = Object.values(reviews.value)
+	return reviewsByFile(items, items.length ? files.value : [])
+})
 const reviewStatus = computed(() => submissionReviewStatus(submissionDetails.doc))
 
 const finishing = ref(false)
-const canGrade = computed(() => !!submissionDetails.doc && !isOwnSubmission.value && !submissionDetails.doc.reviewed_on && (reviewStatus.value !== 'final' || hasAI.value))
+const canGrade = computed(() => isReviewer.value && !submissionDetails.doc.reviewed_on && (reviewStatus.value !== 'final' || hasAI.value))
 const resultRows = computed(() => submissionDetails.doc?.result || [])
+function refreshGrading() {
+	if (dirtyRows.value.size || finishing.value) return
+	gradingVersion.value++
+	submissionDetails.reload()
+	attemptHistory.reload?.()
+}
 const gradingVersion = ref(0)
 const fragmentRows = computed(() =>
 	resultRows.value.filter((row) => row.question_type === 'Open Ended' || row.ai_status)
 )
 const hasAI = computed(() => resultRows.value.some(r => r.ai_status))
+const resultLabel = computed(() => {
+	if (!hasAI.value || submissionDetails.doc.reviewed_on) return reviewStatusLabel(reviewStatus.value)
+	if (reviewStatus.value === 'final') return 'Проверено'
+	if (resultRows.value.some(r => r.ai_status === 'pending')) return 'Тест проверяется'
+	return openUngradedCount.value ? 'Нужна оценка учителя' : 'Осталось подтвердить баллы'
+})
 const onGrading = snapshot => {
 	if (dirtyRows.value.size || finishing.value || snapshot.submission !== props.submission) return
 	const key = values => values.sort().join(',')
@@ -859,6 +797,17 @@ const autoRows = computed(() =>
 const openRows = computed(() =>
 	resultRows.value.filter((row) => row.question_type == 'Open Ended')
 )
+
+const reportSections = computed(() => [
+	{
+		key: 'auto', rows: autoRows.value, written: false,
+		title: hasOpenQuestions.value ? __('Part 1 · Auto-checked questions') : '',
+	},
+	{
+		key: 'written', rows: openRows.value, written: true,
+		title: autoRows.value.length ? __('Part 2 · Written-solution tasks') : 'Задания с письменным решением',
+	},
+].filter(part => part.rows.length))
 
 // The finish-review dialog's counts: what the teacher changed, what keeps its
 // preliminary verdict, and what still waits for a verdict.

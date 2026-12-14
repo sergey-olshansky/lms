@@ -1,0 +1,100 @@
+{
+ "doctype": "DocType",
+ "name": "LMS Grading Run",
+ "autoname": "hash",
+ "module": "LMS",
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "batch",
+   "fieldtype": "Data",
+   "label": "Batch",
+   "search_index": 1
+  },
+  {
+   "fieldname": "submission",
+   "fieldtype": "Data",
+   "label": "Submission",
+   "search_index": 1
+  },
+  {
+   "fieldname": "assignment",
+   "fieldtype": "Data",
+   "label": "Assignment",
+   "search_index": 1
+  },
+  {
+   "fieldname": "state",
+   "fieldtype": "Data",
+   "label": "State",
+   "search_index": 1
+  },
+  {
+   "fieldname": "started",
+   "fieldtype": "Datetime",
+   "label": "Started",
+   "search_index": 0
+  },
+  {
+   "fieldname": "deadline",
+   "fieldtype": "Datetime",
+   "label": "Deadline",
+   "search_index": 0
+  },
+  {
+   "fieldname": "targets",
+   "fieldtype": "Long Text",
+   "label": "Targets",
+   "search_index": 0
+  },
+  {
+   "fieldname": "fingerprint",
+   "fieldtype": "Data",
+   "label": "Fingerprint",
+   "search_index": 0
+  },
+  {
+   "fieldname": "report",
+   "fieldtype": "Long Text",
+   "label": "Report",
+   "search_index": 0
+  },
+  {
+   "fieldname": "spent",
+   "fieldtype": "Int",
+   "label": "Seconds spent preparing"
+  },
+  {
+   "fieldname": "learner_scope",
+   "fieldtype": "Data",
+   "label": "Learner check scope",
+   "search_index": 1
+  },
+  {
+   "fieldname": "solution_hashes",
+   "fieldtype": "Long Text",
+   "label": "Submitted solution hashes"
+  }
+ ],
+ "field_order": [
+  "batch",
+  "submission",
+  "assignment",
+  "state",
+  "started",
+  "deadline",
+  "targets",
+  "fingerprint",
+  "report",
+  "spent",
+  "learner_scope",
+  "solution_hashes"
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "modified": "2026-12-13 20:05:00.000000"
+}

@@ -1,0 +1,62 @@
+{
+ "doctype": "DocType",
+ "name": "LMS Homework Key",
+ "module": "LMS",
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "homework",
+   "fieldtype": "Data",
+   "label": "Homework",
+   "search_index": 1
+  },
+  {
+   "fieldname": "assignment",
+   "fieldtype": "Data",
+   "label": "Homework Assignment",
+   "search_index": 1
+  },
+  {
+   "fieldname": "source_key",
+   "fieldtype": "Data",
+   "label": "Original Key",
+   "search_index": 1
+  },
+  {
+   "fieldname": "file_name",
+   "fieldtype": "Data",
+   "label": "File Name",
+   "reqd": 1
+  },
+  {
+   "fieldname": "file_size",
+   "fieldtype": "Int",
+   "label": "File Size",
+   "reqd": 1
+  },
+  {
+   "fieldname": "digest",
+   "fieldtype": "Data",
+   "label": "SHA-256",
+   "reqd": 1
+  },
+  {
+   "fieldname": "content",
+   "fieldtype": "Long Text",
+   "label": "Private Content",
+   "hidden": 1
+  }
+ ],
+ "field_order": [
+  "homework",
+  "assignment",
+  "source_key",
+  "file_name",
+  "file_size",
+  "digest",
+  "content"
+ ],
+ "permissions": [],
+ "index_web_pages_for_search": 0,
+ "modified": "2026-12-13 18:50:00.000000"
+}
