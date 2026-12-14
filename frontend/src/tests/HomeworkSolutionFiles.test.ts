@@ -1,3 +1,6 @@
+import { reactive } from 'vue'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { routes } from '@/routes'
 import { mount, flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -36,6 +39,22 @@ vi.mock('frappe-ui', () => {
 	}
 	return {
 		FileUploadHandler: FakeHandler,
+		usePageMeta: vi.fn(),
+		Dropdown: true,
+		FormControl: true,
+		createResource: ({ makeParams }) => reactive({
+			data: null,
+			async reload() {
+				this.data = {
+					name: makeParams().name,
+					viewer_is_student: true,
+					status: 'In Progress',
+					requirements: [],
+					history: [],
+				}
+				return this.data
+			},
+		}),
 		Dialog: { template: '<div><slot /></div>' },
 		Button: { template: '<button type="button"><slot /></button>' },
 		toast: { success: vi.fn(), error: vi.fn() },
@@ -399,4 +418,57 @@ describe('HomeworkSolutionFiles (teacher gallery + archive, card #45)', () => {
 		expect(wrapper.find('[data-testid="solution-archive-download"]').exists()).toBe(false)
 		wrapper.unmount()
 	})
+})
+
+vi.mock('@/components/Layouts/pages/PageHeader.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/components/HomeworkQuizReviews.vue', () => ({ default: {} }))
+vi.mock('@/components/HomeworkAttempts.vue', () => ({ default: {} }))
+
+const renderHomeworkRoute = async () => {
+	const router = createRouter({
+		history: createMemoryHistory(),
+		routes: routes.filter(route => route.name === 'HomeworkDetail'),
+	})
+	await router.push('/homework/assignment/hw-1')
+	const wrapper = mount(RouterView, {
+		global: {
+			plugins: [router],
+			mocks: { __: (s: string) => s },
+			provide: { $user: { data: { name: 'Student' } }, $dayjs: vi.fn() },
+			stubs: { Dialog: true },
+		},
+	})
+	await flushPromises()
+	return { wrapper, router }
+}
+
+it('targets the current homework after direct navigation and Back', async () => {
+	const { wrapper, router } = await renderHomeworkRoute()
+	await router.push('/homework/assignment/hw-2')
+	await flushPromises()
+	await pick(wrapper, [['second.png', 1]])
+	router.back()
+	await flushPromises()
+	await pick(wrapper, [['first.png', 1]])
+	expect(state.upload.mock.calls.map(([, options]) => options.docname)).toEqual(['hw-2', 'hw-1'])
+	wrapper.unmount()
+})
+
+it('keeps pending files on the original card and sends new picks to the next homework', async () => {
+	const { wrapper, router } = await renderHomeworkRoute()
+	let finish!: () => void
+	state.upload.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+	await pick(wrapper, [['a.png', 1], ['b.png', 1]])
+	await router.push('/homework/assignment/hw-2')
+	await flushPromises()
+	expect(queueStatus(wrapper)).toEqual([])
+	await pick(wrapper, [['c.png', 1]])
+	finish()
+	await flushPromises()
+	expect(state.upload.mock.calls.map(([file, options]) => [file.name, options.docname])).toEqual([
+		['a.png', 'hw-1'],
+		['c.png', 'hw-2'],
+		['b.png', 'hw-1'],
+	])
+	wrapper.unmount()
 })
