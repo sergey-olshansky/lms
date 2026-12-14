@@ -442,7 +442,12 @@ export const routes = [
 		path: '/homework/assignment/:assignmentID',
 		name: 'HomeworkDetail',
 		component: () => import('@/pages/HomeworkAssignmentDetail.vue'),
-		props: true,
+		// The card loads on mount. Keep its data, actions and upload queue
+		// scoped to one assignment even on direct card-to-card navigation.
+		props: ({ params }) => ({
+			assignmentID: params.assignmentID,
+			key: params.assignmentID,
+		}),
 	},
 	{
 		path: '/programming-exercises',
