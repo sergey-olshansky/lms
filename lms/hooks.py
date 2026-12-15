@@ -1,3 +1,6 @@
+import hashlib
+from pathlib import Path
+
 import frappe
 
 from . import __version__ as app_version
@@ -36,7 +39,10 @@ web_include_js = [
 	"/assets/lms/js/mytutor-login-return.js",
 ]
 # The login grid uses the native Frappe form and auth handlers.
-web_include_css = "/assets/lms/css/mytutor-login.css"
+# Frappe does not fingerprint standalone CSS. Refresh cached copies only when the file changes.
+_login_css = Path(__file__).parent / "public/css/mytutor-login.css"
+_login_css_version = hashlib.sha256(_login_css.read_bytes()).hexdigest()[:12]
+web_include_css = f"/assets/lms/css/mytutor-login.css?v={_login_css_version}"
 
 # include custom scss in every website theme (without file extension ".scss")
 # website_theme_scss = "lms/public/scss/website"
