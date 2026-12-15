@@ -12,7 +12,7 @@
 <script setup>
 import { FrappeUIProvider } from 'frappe-ui'
 import { Dialogs } from '@/utils/dialogs'
-import { computed } from 'vue'
+import { computed, provide, ref } from 'vue'
 import { useScreenSize } from './utils/composables'
 import { useSettings } from '@/stores/settings'
 import { useRoute, useRouter } from 'vue-router'
@@ -89,7 +89,12 @@ const noSidebar = computed(
 		layoutRoute.value.path === '/persona'
 )
 
-const Layout = computed(() => {
+// Switching layouts unmounts the page. A modal with an unsaved file can
+// defer this switch until it closes, including during device rotation.
+const holdPageLayout = ref(false)
+provide('holdPageLayout', holdPageLayout)
+const Layout = computed((previous) => {
+	if (holdPageLayout.value && previous) return previous
 	if (noSidebar.value) {
 		return NoSidebarLayout
 	}

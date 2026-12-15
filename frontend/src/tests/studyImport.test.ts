@@ -1,3 +1,4 @@
+import { ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import StudyImport from '@/components/Study/StudyImport.vue'
@@ -25,7 +26,7 @@ const work = () => ({
 		{ n: 1, marks: 1, maximum: 1 },
 		{ n: 3, marks: 0, maximum: 2 },
 	],
-	score: 1,
+	score: 1 as number | null,
 	maximum: 3,
 	warning: 'Проверьте задание № 3',
 })
@@ -38,8 +39,11 @@ function ready(works = [work()]) {
 		groups: [{ name: 'g', title: 'Практика' }],
 	}
 }
-function open() {
-	return mount(StudyImport, { props: { member: 'first', initialGroup: 'g' } })
+function open(holdPageLayout = ref(false)) {
+	return mount(StudyImport, {
+		props: { member: 'first', initialGroup: 'g' },
+		global: { provide: { holdPageLayout } },
+	})
 }
 async function choose(w: ReturnType<typeof open>, name = 'оценки.xlsx') {
 	const input = w.get('input[type=file]')
@@ -91,7 +95,7 @@ describe('Teacher review of imported results', () => {
 		)
 		expect((rows[1].get('select').element as HTMLSelectElement).value).toBe('')
 		expect(submit(w).attributes('disabled')).toBeDefined()
-		await rows[1].get('input[type=checkbox]').setValue(false)
+		await rows[1].get('[aria-label="Исключить работу 2"]').trigger('click')
 		expect(rows[0].text()).toContain('Проверьте задание')
 		const marks = rows[0].findAll('input[aria-label="Баллы"]')[1]
 		expect((marks.element as HTMLInputElement).value).toBe('0')
@@ -127,9 +131,7 @@ describe('Teacher review of imported results', () => {
 	it('handles a total without inventing question numbers, and keeps edits on rejection', async () => {
 		state.call
 			.mockResolvedValueOnce(
-				ready([
-					{ ...work(), student: '', cells: [], date: '', score: null } as any,
-				])
+				ready([{ ...work(), student: '', cells: [], date: '', score: null }])
 			)
 			.mockRejectedValueOnce({ messages: ['Повтор'] })
 		const w = open()
@@ -156,7 +158,9 @@ describe('Teacher review of imported results', () => {
 	it('rejects unsupported files locally and stops polling after cancellation', async () => {
 		vi.useFakeTimers()
 		state.call.mockResolvedValue({ status: 'pending' })
-		const w = open()
+		const hold = ref(false)
+		const w = open(hold)
+		expect(hold.value).toBe(true)
 		await choose(w, 'other.exe')
 		expect(w.get('[role=alert]').text()).toContain('формат')
 		expect(state.upload).not.toHaveBeenCalled()
@@ -164,6 +168,7 @@ describe('Teacher review of imported results', () => {
 		await w.get('footer button').trigger('click')
 		expect(w.emitted('close')).toHaveLength(1)
 		w.unmount()
+		expect(hold.value).toBe(false)
 		await vi.advanceTimersByTimeAsync(6000)
 		expect(state.call).toHaveBeenCalledTimes(1)
 	})

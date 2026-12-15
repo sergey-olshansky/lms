@@ -49,8 +49,8 @@
 				</button>
 			</div>
 			<small
-				>Найдено работ · {{ works.length }}. Проверьте учеников и баллы. Снимите
-				отметку с лишних работ.</small
+				>Найдено работ · {{ works.length }}. Проверьте учеников и баллы.
+				Исключите работы, которые не нужно импортировать.</small
 			>
 			<p v-if="preview.warning" class="warn muted mt-2">
 				{{ preview.warning }}
@@ -72,21 +72,27 @@
 					class="panel stack"
 				>
 					<div class="between">
-						<label class="inline-row">
-							<input
-								type="checkbox"
-								v-model="w.include"
-								:aria-label="'Импортировать работу ' + (index + 1)"
-							/>
-							<b>Работа {{ index + 1 }}</b>
-						</label>
+						<b>Работа {{ index + 1 }}</b>
 						<b v-if="w.include" class="accent"
 							>{{ totals[index].score ?? '—' }} /
 							{{ totals[index].maximum ?? '—' }}</b
 						>
-						<small v-else>Пропустить</small>
+						<button
+							type="button"
+							class="link"
+							:aria-label="
+								(w.include ? 'Исключить работу ' : 'Вернуть работу ') +
+								(index + 1)
+							"
+							@click="w.include = !w.include"
+						>
+							{{ w.include ? 'Исключить' : 'Вернуть' }}
+						</button>
 					</div>
-					<small v-if="w.student">В документе · {{ w.student }}</small>
+					<small v-if="!w.include"
+						>Пропускаем · {{ w.student || w.member }} · {{ w.title }}</small
+					>
+					<small v-else-if="w.student">В документе · {{ w.student }}</small>
 					<template v-if="w.include">
 						<label
 							>Ученик
@@ -252,7 +258,7 @@
 </template>
 
 <script setup>
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, inject, onMounted, onUnmounted, ref } from 'vue'
 import { Button, call, FileUploadHandler } from 'frappe-ui'
 import { resourceErrorMessage } from '@/utils/resource'
 import StudyDialog from './StudyDialog.vue'
@@ -300,7 +306,12 @@ function reset() {
 function close() {
 	if (!saving.value) emit('close')
 }
+const holdLayout = inject('holdPageLayout', null)
+onMounted(() => {
+	if (holdLayout) holdLayout.value = true
+})
 onUnmounted(() => {
+	if (holdLayout) holdLayout.value = false
 	disposed = true
 	clearTimeout(timer)
 })
