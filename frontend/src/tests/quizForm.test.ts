@@ -679,6 +679,70 @@ describe('QuizForm: autosave', () => {
 		await flushPromises()
 	}
 
+	it.each(['sample', 'manual'])(
+		'opens the standard editor for a saved laboratory %s and autosaves the same quiz',
+		async (origin) => {
+			const { wrapper } = await mountForm([CHOICE_ROW, OPEN_ENDED_ROW], {
+				laboratory_origin: origin,
+				passing_percentage: 100,
+				max_attempts: 0,
+				duration: '210',
+			})
+			expect(wrapper.find('[data-testid="student-quiz"]').exists()).toBe(false)
+			expect(toolbarLabels(wrapper)).toEqual(['New question', 'Question bank'])
+			expect(draggable(wrapper).props('disabled')).toBe(false)
+			expectNothingWritten()
+			await labelledField(wrapper, 'Passing Percentage')
+				.get('input')
+				.setValue('75')
+			await labelledField(wrapper, 'Maximum Attempts')
+				.get('input')
+				.setValue('3')
+			await labelledField(wrapper, 'Duration').get('input').setValue('90')
+			await emitFromRow(wrapper, 'qq1', 'edit')
+			expect(cardFor(wrapper, 'qq1').attributes('data-editing')).toBe('true')
+			await idle()
+			expect(setValueSubmit).not.toHaveBeenCalled()
+			const changes = { question_detail: '<p>3+3?</p>', marks: 5 }
+			await emitFromRow(wrapper, 'qq1', 'changed', changes)
+			await emitFromRow(wrapper, 'qq1', 'done')
+			await idle()
+			expect(setValueSubmit).toHaveBeenCalledTimes(1)
+			expect(server.doc.name).toBe('QZ-0001')
+			expect(Number(server.doc.passing_percentage)).toBe(75)
+			expect(Number(server.doc.max_attempts)).toBe(3)
+			expect(Number(server.doc.duration)).toBe(90)
+			expect(server.doc.questions).toEqual([
+				{ ...CHOICE_ROW, ...changes },
+				OPEN_ENDED_ROW,
+			])
+			expect(server.doc.total_marks).toBe(8)
+			expect(badge(wrapper).text()).toBe('Saved')
+			await headerButton(wrapper, 'Preview').trigger('click')
+			await flushPromises()
+			expect(
+				wrapper.get('[data-testid="student-quiz"]').attributes('data-quiz')
+			).toBe('QZ-0001')
+			await headerButton(wrapper, 'Close preview').trigger('click')
+			expect(cards(wrapper)).toHaveLength(2)
+		}
+	)
+
+	it('keeps sample preview read-only in site-wide read-only mode', async () => {
+		vi.stubGlobal('read_only_mode', true)
+		try {
+			const { wrapper } = await mountForm([CHOICE_ROW], {
+				laboratory_origin: 'sample',
+			})
+			expect(wrapper.find('[data-testid="student-quiz"]').exists()).toBe(true)
+			expect(wrapper.find('#quiz-details-panel').exists()).toBe(false)
+			await idle()
+			expectNothingWritten()
+		} finally {
+			vi.stubGlobal('read_only_mode', false)
+		}
+	})
+
 	it('does not retry a failed autosave in a loop', async () => {
 		setValueSubmit.mockImplementation((params: any, options: any) =>
 			failedSetValue(params, options, { messages: ['nope'] })

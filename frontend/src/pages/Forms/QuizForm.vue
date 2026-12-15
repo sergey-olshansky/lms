@@ -1,7 +1,7 @@
 <template>
 	<PageHeader :breadcrumbs="breadcrumbs" :loading="quizDetails.loading">
 		<template #actions>
-			<template v-if="!readOnlyMode && !isSample">
+			<template v-if="!readOnlyMode">
 				<Badge v-if="doc?.name" :theme="hasUnsavedWork ? 'amber' : 'green'">
 					{{ hasUnsavedWork ? __('Not saved') : __('Saved') }}
 				</Badge>
@@ -37,8 +37,10 @@
 	>
 		<LoadingIndicator class="size-5 text-ink-gray-5" />
 	</div>
-	<div v-else-if="isSample" class="flex-1 overflow-y-auto p-5">
-		<p class="mb-4 text-ink-gray-6">Эталонный образец · Только просмотр</p>
+	<div
+		v-else-if="readOnlyMode && doc?.laboratory_origin === 'sample'"
+		class="flex-1 overflow-y-auto p-5"
+	>
 		<Quiz :quizName="doc.name" preview />
 	</div>
 	<div
@@ -113,14 +115,10 @@
 				>
 					<template #description>
 						<p class="text-ink-gray-7">
+							{{ __('Students attach files with their written solutions.') }}
 							{{
 								__(
-									'Students answer in a rich-text editor (image embeds allowed).'
-								)
-							}}
-							{{
-								__(
-									"An open-ended question can't be mixed with other types, and live answer-reveal is turned off for this quiz."
+									'You can include automatically graded questions. Live answer reveal is disabled for this quiz.'
 								)
 							}}
 						</p>
@@ -520,8 +518,6 @@ const isNew = computed(() => !props.quizID)
 const newQuiz = reactive({ title: '', passing_percentage: 100 })
 const doc = computed(() => (isNew.value ? newQuiz : quizDetails.value.doc))
 
-const isSample = computed(() => doc.value?.laboratory_origin === 'sample')
-
 const questions = computed(() => {
 	return quizDetails.value.doc?.questions || []
 })
@@ -539,7 +535,6 @@ const savedQuestions = () =>
 const canSave = computed(
 	() =>
 		!readOnlyMode &&
-		!isSample.value &&
 		quizDetails.value.isDirty &&
 		!draft.value &&
 		editingNames.size === 0
