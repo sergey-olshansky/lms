@@ -231,12 +231,9 @@ doc_events = {
 	},
 	"LMS Question": {
 		"validate": CHILD_ROW_MOVE_GATE,
-		"before_save": "lms.lms.laboratory.protection.guard_question",
+		"on_update": "lms.lms.laboratory.protection.clear_stale_key",
 	},
-	"LMS Quiz Question": {
-		"validate": CHILD_ROW_MOVE_GATE,
-		"before_save": "lms.lms.laboratory.protection.guard_question",
-	},
+	"LMS Quiz Question": {"validate": CHILD_ROW_MOVE_GATE},
 	"LMS Test Case": {"validate": CHILD_ROW_MOVE_GATE},
 	"LMS Content Author": {"validate": CHILD_ROW_MOVE_GATE},
 	# LMS Program carries `authors` too -- composed into its own has_permission hook

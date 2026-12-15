@@ -66,5 +66,7 @@ Previous quizzes keep their own questions and private File attachments.
 The server resolves IDs, validates a complete template or a single sample,
 and creates a normal LMS Quiz. The existing catalogue places it in
 «Варианты ЕГЭ». The teacher assigns it from there. Short questions use the PDF trainer fields and server-side key replay.
-Written solutions use the file bundle. Samples are immutable. Changes to ordinary
-assemblies are handled by the standard quiz editor.
+Written solutions use the file bundle. Both samples and custom assemblies create
+independent quizzes with their own questions. The standard quiz editor can change
+the saved quiz, including its answer keys and scoring, without writing back to
+the source catalogue. The laboratory origin stays server-managed.

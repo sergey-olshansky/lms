@@ -1375,8 +1375,8 @@ msgid "An email can carry at most {0} images. Please send the rest separately."
 msgstr "Письмо может содержать не более {0} изображений. Остальные отправьте отдельно."
 
 #: frontend/src/pages/Forms/QuizForm.vue:122
-msgid "An open-ended question can't be mixed with other types, and live answer-reveal is turned off for this quiz."
-msgstr "Открытый вопрос нельзя смешивать с другими типами; для этого теста показ ответов по ходу отключён."
+msgid "You can include automatically graded questions. Live answer reveal is disabled for this quiz."
+msgstr "Можно добавить задания с автоматической проверкой. Показ правильных ответов во время прохождения теста отключён."
 
 #: frontend/src/pages/Forms/AnnouncementForm.vue:126
 msgid "Announcement"
@@ -10184,8 +10184,8 @@ msgid "Students"
 msgstr "Ученики"
 
 #: frontend/src/pages/Forms/QuizForm.vue:117
-msgid "Students answer in a rich-text editor (image embeds allowed)."
-msgstr "Ученики отвечают в текстовом редакторе (можно вставлять изображения)."
+msgid "Students attach files with their written solutions."
+msgstr "Ученики прикрепляют файлы с решениями."
 
 #. Description of the 'Enforce Lesson Completion' (Check) field in DocType 'LMS
 #. Course'
@@ -11081,7 +11081,7 @@ msgstr "Итого"
 #: frontend/src/pages/Forms/QuizForm.vue:260 frontend/src/pages/Quizzes.vue:180
 #: lms/lms/doctype/lms_quiz/lms_quiz.json
 msgid "Total Marks"
-msgstr "Всего задач"
+msgstr "Всего баллов"
 
 #: frontend/src/pages/Forms/QuizForm.vue:254
 msgid "Total Questions"
