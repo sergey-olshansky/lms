@@ -13344,3 +13344,63 @@ msgstr "Готовим изображения заданий"
 #: frontend/src/components/Modals/ImportChemedgePdfTrainerModal.vue
 msgid "Saving imported trainer"
 msgstr "Сохраняем тренажёр"
+
+msgid "Teacher comment"
+msgstr "Комментарий преподавателя"
+
+msgid "Comment for the student"
+msgstr "Комментарий ученику"
+
+msgid "What should the student pay attention to?"
+msgstr "На что обратить внимание?"
+
+msgid "Add task"
+msgstr "Добавить задание"
+
+msgid "Submit a solution file"
+msgstr "Сдать решение файлом"
+
+msgid "Remove file task"
+msgstr "Убрать задание с файлом"
+
+msgid "Add a task to assign this homework."
+msgstr "Чтобы назначить работу, добавьте задание."
+
+msgid "Student preview"
+msgstr "Как увидит ученик"
+
+msgid "Save draft"
+msgstr "Сохранить черновик"
+
+msgid "Proceed to assignment"
+msgstr "К назначению"
+
+msgid "What to correct"
+msgstr "Что исправить"
+
+msgid "Review comment"
+msgstr "Комментарий к проверке"
+
+msgid "Student reply"
+msgstr "Ответ ученика"
+
+msgid "Original teacher comment"
+msgstr "Исходный комментарий преподавателя"
+
+msgid "Reply to the teacher (optional)"
+msgstr "Ответ преподавателю (необязательно)"
+
+msgid "What did you correct?"
+msgstr "Что вы исправили?"
+
+msgid "Review comment (optional)"
+msgstr "Комментарий ученику (необязательно)"
+
+msgid "Open homework"
+msgstr "Открыть работу"
+
+msgid "Return to submit homework"
+msgstr "Вернуться к сдаче работы"
+
+msgid "Waiting for student submission"
+msgstr "Ученик ещё не отправил работу"

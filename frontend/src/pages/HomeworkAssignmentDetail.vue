@@ -22,7 +22,7 @@
 						v-if="detail.data?.status === 'Review'"
 						variant="solid"
 						data-testid="accept-button"
-						@click="accept()"
+						@click="commentDialog = 'accept'"
 					>
 						{{ __('Accept') }}
 					</Button>
@@ -90,7 +90,27 @@
 						</Button>
 					</div>
 					<h2 v-if="detail.data.viewer_can_teach" class="text-base font-medium text-ink-gray-8">{{ detail.data.title }}</h2>
-					<p v-else class="text-sm text-ink-gray-7">
+					<div v-if="detail.data.needs_revision" data-testid="revision-banner">
+						<HomeworkComment :title="__('What to correct')" :text="detail.data.last_revision_comment" />
+					</div>
+					<HomeworkComment
+						v-if="detail.data.status === 'Done'"
+						:title="__('Review comment')"
+						:text="latestComment('accepted')"
+					/>
+					<HomeworkComment
+						v-if="detail.data.status === 'Review'"
+						:title="__('Student reply')"
+						:text="latestComment('resubmitted')"
+					/>
+					<details v-if="detail.data.needs_revision && detail.data.details">
+						<summary class="mb-2 cursor-pointer text-sm font-medium text-ink-gray-7">
+							{{ __('Original teacher comment') }}
+						</summary>
+						<HomeworkComment :text="detail.data.details" formatted />
+					</details>
+					<HomeworkComment v-else :text="detail.data.details" formatted />
+					<p v-if="!detail.data.viewer_can_teach" class="text-sm text-ink-gray-7">
 						{{ __('Assigned by {0} on {1}').format(detail.data.teacher_name, siteWallClock(detail.data.assigned_at_iso)) }}
 					</p>
 					<div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-ink-gray-7" data-testid="homework-next-step">
@@ -116,77 +136,59 @@
 							<template #prefix><span class="lucide-download size-4" /></template>{{ __('Download PDF') }}
 						</Button>
 					</div>
-					<p v-if="detail.data.viewer_is_student && !detail.data.cancelled" class="text-sm leading-5 text-ink-gray-7">{{ nextStepHint }}</p>
+					<p v-if="detail.data.viewer_is_student && !detail.data.cancelled && nextStepHint" class="text-sm leading-5 text-ink-gray-7">{{ nextStepHint }}</p>
 				</header>
 
-				<component v-if="detail.data.details || materialRows.length" :is="reviewAssignment ? 'details' : 'div'" class="space-y-3">
-					<summary v-if="reviewAssignment" class="cursor-pointer text-sm font-medium text-ink-gray-8">Условие и материалы</summary>
-					<!-- E05: rich details render as the sanitized HTML they are;
-					     a legacy plain-text description keeps its line breaks. -->
+				<!-- E05: the teacher's materials frozen into THIS assignment
+				     (or the template's current set, before any issue). -->
+				<div
+					v-if="materialRows.length"
+					class="rounded-4 border border-outline-gray-2"
+					data-testid="homework-teacher-materials-view"
+				>
 					<div
-						v-if="detail.data.details && isRichDetails"
-						class="hw-details-rich text-base text-ink-gray-8"
-						v-safe-html:rich="detail.data.details"
-						data-testid="homework-details-rich"
-					></div>
-					<p
-						v-else-if="detail.data.details"
-						class="whitespace-pre-line text-base text-ink-gray-8"
+						class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-gray-2 px-4 py-2 text-base font-semibold text-ink-teal-7"
 					>
-						{{ detail.data.details }}
-					</p>
-
-					<!-- E05: the teacher's materials frozen into THIS assignment
-					     (or the template's current set, before any issue). -->
-					<div
-						v-if="materialRows.length"
-						class="rounded-4 border border-outline-gray-2"
-						data-testid="homework-teacher-materials-view"
-					>
-						<div
-							class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-gray-2 px-4 py-2 text-sm text-ink-gray-8"
+						{{ __('Teacher materials') }}
+						<a
+							v-if="!detail.data.cancelled"
+							:href="safeUrl('/api/method/lms.lms.homework_attachments.download_material_archive?assignment=' + encodeURIComponent(detail.data.name))"
+							class="file-download"
+							data-testid="material-archive-download"
+							download
 						>
-							{{ __('Teacher materials') }}
-							<a
-								v-if="!detail.data.cancelled"
-								:href="safeUrl('/api/method/lms.lms.homework_attachments.download_material_archive?assignment=' + encodeURIComponent(detail.data.name))"
-								class="file-download"
-								data-testid="material-archive-download"
-								download
+							{{ __('Download all (ZIP)') }}
+						</a>
+					</div>
+					<HomeworkPhotos :rows="materialRows" scope="material" />
+					<div class="divide-y divide-outline-gray-1">
+						<div
+							v-for="row in materialRows"
+							:key="row.name"
+							class="flex items-center gap-2 px-4 py-2"
+						>
+							<span
+								class="lucide-file size-4 shrink-0 text-ink-gray-5"
+								aria-hidden="true"
+							/>
+							<span
+								class="min-w-0 flex-1 truncate text-sm text-ink-gray-8"
+								:title="row.file_name"
 							>
-								{{ __('Download all (ZIP)') }}
+								{{ row.file_name }}
+							</span>
+							<a
+								v-if="row.file_url"
+								:href="safeUrl(row.file_url)"
+								:download="row.file_name || undefined"
+								class="file-download"
+								:data-testid="`assignment-material-download-${row.name}`"
+							>
+								{{ __('Download') }}
 							</a>
 						</div>
-						<HomeworkPhotos :rows="materialRows" scope="material" />
-						<div class="divide-y divide-outline-gray-1">
-							<div
-								v-for="row in materialRows"
-								:key="row.name"
-								class="flex items-center gap-2 px-4 py-2"
-							>
-								<span
-									class="lucide-file size-4 shrink-0 text-ink-gray-5"
-									aria-hidden="true"
-								/>
-								<span
-									class="min-w-0 flex-1 truncate text-sm text-ink-gray-8"
-									:title="row.file_name"
-								>
-									{{ row.file_name }}
-								</span>
-								<a
-									v-if="row.file_url"
-									:href="safeUrl(row.file_url)"
-									:download="row.file_name || undefined"
-									class="file-download"
-									:data-testid="`assignment-material-download-${row.name}`"
-								>
-									{{ __('Download') }}
-								</a>
-							</div>
-						</div>
 					</div>
-				</component>
+				</div>
 
 				<div
 					v-if="detail.data.cancelled"
@@ -214,39 +216,6 @@
 					<h3 class="text-lg font-semibold">{{ __('Solution files') }}</h3>
 					<HomeworkPhotos compact include-documents :rows="looseFiles" scope="solution" :reviews="fileReviews" @saved="refreshGrading" />
 				</section>
-				<div
-					v-if="detail.data.needs_revision"
-					class="rounded-6 border border-outline-gray-2 bg-surface-orange-1 p-3 text-sm text-ink-gray-9"
-					data-testid="revision-banner"
-				>
-					<p class="font-medium">{{ __('Needs rework') }}</p>
-					<p class="mt-1 whitespace-pre-line">
-						{{ detail.data.last_revision_comment }}
-					</p>
-					<Button
-						v-if="detail.data.viewer_is_student && !detail.data.cancelled"
-						variant="outline"
-						size="sm"
-						class="mt-2"
-						data-testid="resubmit-button"
-						:disabled="
-							!allConfirmed ||
-							solutionUploading ||
-							(detail.data.require_solution && !hasSolutionFile)
-						"
-						@click="resubmit"
-					>
-						{{ __('Send for review again') }}
-					</Button>
-					<p v-if="!allConfirmed" class="mt-1 text-xs">
-						{{
-							__(
-								'Finish the remaining requirements to send it for review again.'
-							)
-						}}
-					</p>
-				</div>
-
 				<!-- Checklist grouped by course and chapter (spec 5.3) -->
 				<section
 					v-for="(chapters, courseName) in groupedRequirements"
@@ -504,41 +473,34 @@
 					@updated="detail.reload()"
 				/>
 
-				<!-- E06: a work that must be solved by file never auto-submits.
-				     When its materials are done the card sits In Progress,
-				     "ready to submit", until the student attaches a solution
-				     and presses Send -- the button is disabled (with the
-				     reason) until both hold. -->
 				<div
-					v-if="
-						detail.data.viewer_is_student &&
-						detail.data.require_solution &&
-						detail.data.status === 'In Progress' &&
-						!detail.data.needs_revision &&
-						!detail.data.cancelled
-					"
-					class="rounded-6 border border-outline-gray-2 bg-surface-gray-1 p-3 text-sm"
+					v-if="canSubmit"
+					class="space-y-3 rounded-6 border border-outline-gray-2 bg-surface-gray-1 p-3 text-sm"
 					data-testid="solution-submit-panel"
 				>
-					<p class="font-medium text-ink-gray-9">
-						{{
-							allConfirmed
-								? hasSolutionFile
-									? __('Ready to submit')
-									: __('Attach your solution to continue')
-								: __('Finish the work first')
-						}}
-					</p>
-					<Button
-						variant="solid"
-						size="sm"
-						class="mt-2"
-						data-testid="solution-submit-button"
-						:disabled="!allConfirmed || !hasSolutionFile || solutionUploading"
-						@click="submitSolution"
-					>
-						{{ __('Send for review') }}
-					</Button>
+					<FormControl
+						v-if="detail.data.needs_revision"
+						v-model="reply"
+						type="textarea"
+						rows="2"
+						:label="__('Reply to the teacher (optional)')"
+						:placeholder="__('What did you correct?')"
+					/>
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<p class="font-medium text-ink-gray-9" aria-live="polite">
+							{{ !allConfirmed ? __('Finish the work first') : missingFile ? __('Attach your solution to continue') : __('Ready to submit') }}
+						</p>
+						<Button
+							variant="solid"
+							:data-testid="detail.data.needs_revision ? 'resubmit-button' : 'solution-submit-button'"
+							:disabled="!allConfirmed || missingFile || solutionUploading || acting"
+							:loading="acting"
+							@click="detail.data.needs_revision ? resubmit() : submitSolution()"
+						>
+							<template #prefix><span class="lucide-send size-4" aria-hidden="true" /></template>
+							{{ detail.data.needs_revision ? __('Send for review again') : __('Send for review') }}
+						</Button>
+					</div>
 				</div>
 
 				<details v-if="detail.data.history?.length" class="space-y-2 border-t border-outline-gray-2 pt-4">
@@ -596,7 +558,7 @@
 			v-if="commentDialog"
 			:open="true"
 			:title="
-				commentDialog === 'return'
+				commentDialog === 'accept' ? __('Accept') : commentDialog === 'return'
 					? __('Return for rework')
 					: commentDialog === 'reopen'
 						? __('Reopen homework')
@@ -612,8 +574,8 @@
 						type="textarea"
 						v-model="actionComment"
 						rows="4"
-						:label="__('Comment')"
-						:required="true"
+						:label="commentDialog === 'accept' ? __('Review comment (optional)') : __('Comment')"
+						:required="commentDialog !== 'accept'"
 					/>
 					<FormControl
 						v-if="commentDialog === 'deadline'"
@@ -687,6 +649,7 @@ import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
 import { usePageMeta } from 'frappe-ui'
 import HomeworkAttempts from '@/components/HomeworkAttempts.vue'
 import HomeworkPhotos from '@/components/HomeworkPhotos.vue'
+import HomeworkComment from '@/components/HomeworkComment.vue'
 import HomeworkSolutionFiles from '@/components/HomeworkSolutionFiles.vue'
 import { lessonRouteParams } from '@/utils/homeworkSelection'
 import { resourceErrorMessage } from '@/utils/resource'
@@ -777,11 +740,11 @@ const nextStepHint = computed(() => {
 	if (!data) return ''
 	if (data.status === 'Done') return __('Accepted by the teacher.')
 	if (data.status === 'Review') return __('Your work has been sent to the teacher. Wait for their review.')
-	if (data.needs_revision) return __('Read the teacher comment, fix the work and send it for review again.')
-	return data.require_solution
-		? 'Выполните задания, прикрепите решение и отправьте работу на проверку.'
-		: 'Когда вы выполните все задания, работа автоматически уйдёт учителю.'
+	if (data.needs_revision || data.manual_submission || data.require_solution) return ''
+	return 'Когда вы выполните все задания, работа автоматически уйдёт учителю.'
 })
+const latestComment = (event) =>
+	detail.data?.history?.find((row) => row.event === event)?.comment || ''
 
 const EVENT_LABELS = {
 	assigned: 'Assigned',
@@ -895,11 +858,6 @@ const courseTitle = (name) => courseTitles.value[name] || name
 
 const isDone = (row) =>
 	row.status === 'Completed' || row.status === 'Completed Earlier'
-// E05: rich details render sanitized; plain text keeps its line breaks.
-const isRichDetails = computed(() =>
-	/<[a-z][\s\S]*>/i.test(detail.data?.details || '')
-)
-
 // E05: the frozen teacher materials of this assignment -- every row carries
 // its private download URL.
 const materialRows = computed(() => {
@@ -909,21 +867,25 @@ const materialRows = computed(() => {
 	)
 })
 
-// E06: the student's current solution files -- the explicit Send waits for
-// both the requirements and a file to exist.
+const reply = ref('')
+const canSubmit = computed(() => {
+	const data = detail.data
+	return data?.viewer_is_student && data.status === 'In Progress' && !data.cancelled &&
+		(data.manual_submission || data.require_solution || data.needs_revision)
+})
 const solutionRows = ref([])
 const solutionUploading = ref(false)
-const hasSolutionFile = computed(() => solutionRows.value.length > 0)
+const missingFile = computed(() => detail.data?.require_solution && !solutionRows.value.length)
 const onSolutionState = (payload) => {
 	solutionRows.value = payload?.rows || []
 }
 
 const allConfirmed = computed(() => {
 	const data = detail.data
-	return Boolean(
-		data &&
-		data.total_requirements > 0 &&
-		data.completed_requirements >= data.total_requirements
+	if (!data) return false
+	if (!data.requirements?.length) return Boolean(data.require_solution)
+	return data.requirements.every((row) =>
+		row.requirement_type === 'Reference' || isDone(row) || (row.folder_empty && row.status !== 'Unavailable')
 	)
 })
 const stateClass = (row) => {
@@ -1201,14 +1163,22 @@ const runAction = async (promise, successMessage) => {
 }
 
 const confirmAcceptance = ref(false)
-watch(() => props.assignmentID, () => { confirmAcceptance.value = false })
+watch(() => props.assignmentID, () => {
+	confirmAcceptance.value = false
+	reply.value = ''
+	actionComment.value = ''
+	commentDialog.value = ''
+})
+watch(commentDialog, () => { actionComment.value = '' })
+watch(() => detail.data?.needs_revision, (value) => { if (!value) reply.value = '' })
 
-const accept = (anyway = false) => {
+const accept = (anyway = false, comment = '') => {
 	if (acting.value) return
 	confirmAcceptance.value = false
 	return runAction(
 		callAction('lms.lms.homework_api.accept_homework', {
 			accept_anyway: anyway ? 1 : 0,
+			comment,
 			assignment: props.assignmentID,
 		}),
 		'Accepted'
@@ -1227,12 +1197,17 @@ const resubmit = () =>
 	runAction(
 		callAction('lms.lms.homework_api.resubmit_homework', {
 			assignment: props.assignmentID,
+			comment: reply.value.trim(),
 		}),
 		'Sent for review'
 	)
 
 const runCommentAction = () => {
 	const comment = actionComment.value.trim()
+	if (commentDialog.value === 'accept') {
+		commentDialog.value = ''
+		return accept(false, comment)
+	}
 	if (commentDialog.value === 'deadline') {
 		const days = Number(actionDays.value)
 		if (!Number.isInteger(days) || days < 1) {

@@ -12,7 +12,7 @@
 			class="flex items-center gap-2 text-ink-gray-7 transition-colors hover:text-ink-gray-9"
 		>
 			<span class="lucide-clipboard-list size-4" aria-hidden="true" />
-			{{ __('Back to homework') }}
+			{{ readyToSend ? __('Return to submit homework') : __('Back to homework') }}
 		</router-link>
 		<span class="ml-auto flex items-center gap-2 text-xs text-ink-gray-5">
 			<span class="h-1 w-16 overflow-hidden rounded-full bg-surface-gray-3">
@@ -121,6 +121,13 @@ onUnmounted(() => {
 })
 
 defineExpose({ refresh })
+
+const readyToSend = computed(() => {
+	const data = summary.value
+	return data?.viewer_is_student && data.status === 'In Progress' && !data.cancelled &&
+		(data.manual_submission || data.require_solution || data.needs_revision) &&
+		data.completed_requirements >= data.total_requirements
+})
 
 const progressPercent = computed(() =>
 	summary.value && summary.value.total_requirements

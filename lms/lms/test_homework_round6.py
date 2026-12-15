@@ -364,6 +364,53 @@ class TestRound6E06(Round6Base):
 			frappe.db.get_value("LMS Homework Assignment", assignment, "solution_submitted_at")
 		)
 
+	def test_optional_solution_stays_editable_after_last_lesson(self):
+		for with_file in (False, True):
+			frappe.set_user(self.teacher.name)
+			name = homework_api.assign_homework(
+				homework=self.template, student=self.student.name,
+				manual_submission=True, force=True, idempotency_key=frappe.generate_hash(24),
+			)["name"]
+			frappe.set_user(self.student.name)
+			homework_api.open_homework(name)
+			if not with_file:
+				with self.assertRaises(frappe.ValidationError):
+					homework_api.submit_homework_solution(name)
+				homework_service.record_lesson_opened(self.lesson.name)
+			card = homework_api.get_homework_assignment(name)
+			self.assertEqual(card["status"], "In Progress")
+			self.assertTrue(card["manual_submission"])
+			self.assertTrue(homework_attachments.list_attachments(name)["can_upload"])
+			if with_file:
+				homework_attachments.attach_file(name, _file(self.student.name).name)
+			self.assertEqual(homework_api.submit_homework_solution(name)["status"], "Review")
+			self.assertFalse(homework_attachments.list_attachments(name)["can_upload"])
+
+	def test_file_only_and_revision(self):
+		template = homework_api.save_homework(
+			title="File task", details="Show your work", items=[], require_solution=True,
+		)["name"]
+		self.assertFalse(homework_api.precheck_assignment(template, self.student.name)["reasons"])
+		name = homework_api.assign_homework(
+			homework=template, student=self.student.name, manual_submission=True,
+		)["name"]
+		frappe.set_user(self.student.name)
+		homework_api.open_homework(name)
+		with self.assertRaises(frappe.ValidationError):
+			homework_api.submit_homework_solution(name)
+		homework_attachments.attach_file(name, _file(self.student.name).name)
+		self.assertEqual(homework_api.submit_homework_solution(name)["status"], "Review")
+		frappe.set_user(self.teacher.name)
+		homework_api.return_homework(name, "Check units")
+		frappe.set_user(self.student.name)
+		card = homework_api.get_homework_assignment(name)
+		self.assertEqual(card["last_revision_comment"], "Check units")
+		self.assertEqual(card["details"], "Show your work")
+		homework_api.resubmit_homework(name, "Corrected")
+		frappe.set_user(self.teacher.name)
+		self.assertEqual(homework_api.get_homework_assignment(name)["history"][0]["comment"], "Corrected")
+		self.assertEqual(homework_api.accept_homework(name, "Good")["status"], "Done")
+
 	def test_default_flow_still_auto_reviews(self):
 		assignment = self._done_assignment(require_solution=False)
 		self.assertEqual(

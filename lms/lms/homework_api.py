@@ -138,7 +138,7 @@ def get_homework_library(
 	rows = frappe.get_all(
 		"LMS Homework",
 		filters=filters,
-		fields=["name", "title", "days", "group", "archived", "modified", "owner"],
+		fields=["name", "title", "days", "group", "archived", "modified", "owner", "require_solution"],
 		order_by="modified desc",
 		limit_page_length=limit,
 		limit_start=offset,
@@ -250,7 +250,7 @@ def _compose_library_counts(rows: list) -> None:
 		row["quizzes_count"] = len(quizzes | embedded)
 		row["assignments_count"] = len(assignments)
 		row["folders_count"] = len(folders)
-		row["has_materials"] = bool(lessons or quizzes or assignments or folders)
+		row["has_materials"] = bool(lessons or quizzes or assignments or folders or row.require_solution)
 		row["has_assignments"] = row.name in issued_templates
 
 
@@ -637,7 +637,7 @@ def precheck_assignment(homework: str, student: str, days: int | None = None) ->
 	check_days = homework_service.validate_days_raw(days if days is not None else doc.days)
 	reasons = (
 		homework_sources.validate_sources_for_student(doc.items, student)
-		if doc.items
+		if doc.items or doc.require_solution
 		else [_("This homework has no materials.")]
 	)
 	# E04: which courses the student reaches ONLY through this issue's narrow
@@ -675,6 +675,7 @@ def assign_homework(
 	days: int | None = None,
 	idempotency_key: str | None = None,
 	force: bool = False,
+	manual_submission: bool = False,
 ) -> dict:
 	"""Idempotent issuing (A11). ``force`` is the confirmed deliberate re-issue and
 	must come with a fresh key."""
@@ -684,6 +685,7 @@ def assign_homework(
 		days=days,
 		idempotency_key=idempotency_key,
 		force=force,
+		manual_submission=manual_submission,
 	)
 
 
@@ -785,6 +787,9 @@ def get_homework_board(
 				"due_at",
 				"assigned_at",
 				"needs_revision",
+				"last_revision_comment",
+				"require_solution",
+				"manual_submission",
 				"submitted_for_review_at",
 				"reviewed_at",
 				"total_requirements",
@@ -1080,6 +1085,7 @@ def get_homework_assignment(name: str) -> dict:
 		# reader -- the stored HTML keeps its storage URLs.
 		"details": homework_materials.rewrite_detail_urls(doc.details or ""),
 		"require_solution": bool(doc.require_solution),
+		"manual_submission": bool(doc.manual_submission),
 		"solution_submitted_at": doc.solution_submitted_at,
 		"history": [
 			{
@@ -1453,13 +1459,13 @@ def reopen_homework(assignment: str, comment: str) -> dict:
 
 
 @frappe.whitelist()
-def resubmit_homework(assignment: str) -> dict:
-	return homework_service.resubmit(assignment)
+def resubmit_homework(assignment: str, comment: str | None = None) -> dict:
+	return homework_service.resubmit(assignment, comment)
 
 
 @frappe.whitelist()
 def submit_homework_solution(assignment: str) -> dict:
-	"""E06: the student's explicit 'Send for review' of a solution-file work."""
+	"""Send the student's completed work for review."""
 	return homework_service.submit_solution(assignment)
 
 
@@ -1592,6 +1598,7 @@ def get_homework_overview(
 			"cancelled",
 			"first_opened_at",
 			"require_solution",
+			"manual_submission",
 			"solution_submitted_at",
 			"last_revision_comment",
 		],
@@ -1647,6 +1654,8 @@ def get_homework_overview(
 				row["blocking_reason"] = _("Solution file not submitted for review")
 			elif row.status == STATUS_TO_DO and not row.first_opened_at:
 				row["blocking_reason"] = _("Not opened yet")
+			elif row.manual_submission and row.status == STATUS_IN_PROGRESS:
+				row["blocking_reason"] = _("Waiting for student submission")
 			elif row.status == STATUS_REVIEW:
 				row["blocking_reason"] = _("Waiting for teacher review")
 			else:

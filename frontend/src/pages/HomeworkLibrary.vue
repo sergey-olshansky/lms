@@ -334,6 +334,7 @@ const compositionLabel = (row) => {
 		parts.push(__('{0} quizzes').format(String(row.quizzes_count)))
 	if (row.folders_count)
 		parts.push(__('{0} folders').format(String(row.folders_count)))
+	if (row.require_solution) parts.push(__('Submit a solution file'))
 	return parts.join(' · ') || '—'
 }
 

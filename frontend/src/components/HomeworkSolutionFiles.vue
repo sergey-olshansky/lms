@@ -10,7 +10,9 @@
 		data-testid="homework-solution-files"
 	>
 		<div class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-gray-2 px-4 py-2">
-			<span class="text-ink-gray-8">{{ __('Solution files') }}</span>
+			<span class="font-semibold text-ink-gray-8">
+				{{ detail.data.viewer_is_student && detail.data.require_solution ? __('Submit a solution file') : __('Solution files') }}
+			</span>
 			<span class="flex flex-wrap items-center gap-3">
 				<span v-if="!state.loading" class="text-xs text-ink-gray-5" data-testid="solution-quota">
 					{{ __('{0} of {1} MB used').format(mbUsed, mbQuota) }}
@@ -120,7 +122,7 @@
 					<template #default="{ uploading, progress, openFileSelector }">
 						<div class="flex flex-wrap items-center gap-3">
 							<Button
-								variant="solid"
+								:variant="detail.data.require_solution && !rows.length ? 'solid' : 'outline'"
 								class="w-full"
 								size="lg"
 								:disabled="uploading || busy"

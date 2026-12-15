@@ -18,7 +18,7 @@
 					<p class="font-medium text-ink-gray-9">
 						{{ homeworkDoc.data.title }}
 					</p>
-					<p class="mt-1 text-ink-gray-6" data-testid="assign-composition">
+					<p v-if="homeworkDoc.data.items?.length" class="mt-1 text-ink-gray-6" data-testid="assign-composition">
 						{{
 							__('{0} lessons · {1} quizzes').format(
 								String(composition.lessons),
@@ -29,6 +29,9 @@
 						<span v-if="composition.folders">
 							· {{ __('{0} folders').format(String(composition.folders)) }}</span
 						>
+					</p>
+					<p v-if="homeworkDoc.data.require_solution" class="mt-1 font-medium">
+						{{ __('Submit a solution file') }}
 					</p>
 					<!-- F01: the count includes the chosen lessons' mandatory
 					     embedded quizzes -- say so when no quiz was picked
@@ -224,6 +227,7 @@ watch(
 		student.value = props.presetStudent || ''
 		days.value = props.presetDays || 7
 		confirmExtra.value = false
+		homeworkDoc.data = null
 		precheck.data = null
 		// B05: ONE key per logical operation, minted when the dialog opens and
 		// pinned until the dialog closes -- for the base issue AND for the
@@ -241,7 +245,7 @@ const mintKey = () =>
 
 const operationKey = ref('')
 
-watch([student, days], () => {
+watch([student, days, () => props.open], () => {
 	if (props.open && student.value) precheck.reload()
 })
 
@@ -283,6 +287,7 @@ const assignCall = (force, key) =>
 				student: student.value,
 				days: Number(days.value),
 				idempotency_key: key,
+				manual_submission: true,
 				force,
 			},
 			auto: true,

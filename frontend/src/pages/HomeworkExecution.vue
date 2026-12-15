@@ -24,7 +24,7 @@
 			:student="student"
 		/>
 		<div class="flex flex-wrap items-center gap-3 px-4 py-3 md:px-6">
-			<div class="flex flex-wrap items-center justify-between gap-2">
+			<div class="flex w-full flex-wrap items-center justify-between gap-2">
 				<h1 class="text-xl font-semibold text-ink-gray-9">
 					{{
 						overviewOpen
@@ -43,9 +43,20 @@
 					<Button v-if="overviewOpen" @click="byStudent = !byStudent">{{
 						byStudent ? __('All assignments') : __('Students')
 					}}</Button>
-					<Button v-else @click="listMode = !listMode">{{
-						listMode ? __('Board') : __('List')
-					}}</Button>
+					<div v-else class="flex rounded-5 bg-surface-gray-2 p-1" role="group" :aria-label="__('Homework')">
+						<button
+							v-for="mode in [false, true]"
+							:key="String(mode)"
+							type="button"
+							:aria-pressed="listMode === mode"
+							class="inline-flex items-center gap-1.5 rounded-4 px-3 py-1.5 text-sm"
+							:class="listMode === mode ? 'bg-surface-base font-medium text-ink-gray-9 shadow-sm' : 'text-ink-gray-6'"
+							@click="listMode = mode"
+						>
+							<span class="size-4" :class="mode ? 'lucide-list' : 'lucide-columns-3'" aria-hidden="true" />
+							{{ mode ? __('List') : __('Board') }}
+						</button>
+					</div>
 				</div>
 			</div>
 			<HomeworkStudentPicker
@@ -189,7 +200,10 @@
 								>
 									{{ row.title }}
 								</router-link>
-								<p class="mt-1 text-xs text-ink-gray-5">
+								<p v-if="row.require_solution && !row.total_requirements" class="mt-1 text-xs text-ink-gray-6">
+									{{ __('Submit a solution file') }}
+								</p>
+								<p v-else class="mt-1 text-xs text-ink-gray-5">
 									{{
 										__('{0} of {1} items completed').format(
 											String(row.completed_requirements),
@@ -414,7 +428,7 @@
 								</span>
 							</div>
 
-							<div class="mt-2">
+							<div v-if="card.total_requirements" class="mt-2">
 								<div
 									class="h-1.5 w-full overflow-hidden rounded-full bg-surface-gray-3"
 								>
@@ -431,22 +445,29 @@
 								</p>
 							</div>
 
+							<div v-if="card.require_solution" class="mt-2 flex items-center gap-1 text-xs text-ink-gray-7">
+								<span class="lucide-file-up size-4 shrink-0" aria-hidden="true" />
+								{{ __('Submit a solution file') }}
+							</div>
+							<div v-if="card.needs_revision && card.last_revision_comment"
+								class="mt-2 line-clamp-3 break-words rounded-4 bg-surface-orange-1 p-2 text-sm text-ink-orange-7">
+								{{ card.last_revision_comment }}
+							</div>
 							<Button
 								v-if="
-									!canPickStudent &&
-									card.continue_target &&
+									!canPickStudent && !cancelledOnly &&
+									(card.continue_target || card.manual_submission || card.require_solution || card.needs_revision) &&
 									['To Do', 'In Progress'].includes(column.status)
 								"
 								variant="outline"
 								size="sm"
 								class="mt-2 w-full"
-								:aria-label="__('Continue')"
 								@click.stop="continueCard(card)"
 							>
 								{{
 									column.status === 'To Do'
 										? __('Start homework')
-										: __('Continue homework')
+										: card.continue_target && !card.needs_revision ? __('Continue homework') : __('Open homework')
 								}}
 							</Button>
 							<Button
@@ -807,7 +828,7 @@ const openCard = (card) => {
 
 const continueCard = async (card) => {
 	const target = card.continue_target
-	if (!target) return openCard(card)
+	if (!target || card.status === 'To Do' || card.needs_revision) return openCard(card)
 	// R10: continuing straight from the card IS the student starting the work
 	// -- the card's first open is recorded before the jump, and a teacher's
 	// preview open is simply refused by the server.
@@ -941,9 +962,12 @@ usePageMeta(() => ({ title: __('Homework workspace') }))
 }
 .list-mode article {
 	display: grid;
-	grid-template-columns: 2fr 1fr 1fr auto;
+	grid-template-columns: minmax(0, 2fr) 1fr 1fr auto;
 	align-items: center;
 	gap: 12px;
+}
+.list-mode article .line-clamp-3 {
+	grid-column: 1 / -1;
 }
 .list-mode article p,
 .list-mode article div,

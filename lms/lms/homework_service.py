@@ -105,6 +105,7 @@ def create_assignment(
 	days: int | None = None,
 	idempotency_key: str | None = None,
 	force: bool = False,
+	manual_submission: bool = False,
 ) -> dict:
 	"""Issue one compilation to one student, transactionally, with a frozen snapshot.
 
@@ -125,7 +126,7 @@ def create_assignment(
 		existing = frappe.db.get_value(
 			"LMS Homework Assignment",
 			{"assignment_key": idempotency_key},
-			["name", "homework", "student", "days"],
+			["name", "homework", "student", "days", "manual_submission"],
 			as_dict=True,
 		)
 		if existing:
@@ -133,7 +134,7 @@ def create_assignment(
 			# different parameters (student or term changed after an uncertain
 			# result) is a stale replay, not a retry: it must fail loudly instead
 			# of silently handing back the card issued under the old parameters.
-			if not _idempotency_params_match(existing, homework_name, student, days, homework.days):
+			if not _idempotency_params_match(existing, homework_name, student, days, homework.days, manual_submission):
 				frappe.throw(
 					_(
 						"This request conflicts with an assignment already created from the same dialog. Check the board before issuing again."
@@ -153,7 +154,7 @@ def create_assignment(
 
 	days = validate_days_raw(days if days is not None else homework.days)
 
-	if not homework.items:
+	if not homework.items and not homework.require_solution:
 		frappe.throw(_("This homework has no materials. Add materials before assigning."))
 
 	reasons = validate_sources_for_student(homework.items, student)
@@ -161,7 +162,7 @@ def create_assignment(
 		frappe.throw("<br>".join(reasons), frappe.ValidationError, title=_("Cannot assign this homework"))
 
 	requirements = expand_requirements(homework.items)
-	if not [row for row in requirements if row["requirement_type"] in CHECKABLE_TYPES]:
+	if homework.items and not any(row["requirement_type"] in CHECKABLE_TYPES for row in requirements):
 		frappe.throw(_("A homework must contain at least one lesson or quiz."))
 
 	requirements = _apply_prior_credit(requirements, student)
@@ -177,6 +178,7 @@ def create_assignment(
 			"details": homework.details,
 			"days": days,
 			"require_solution": homework.require_solution,
+			"manual_submission": int(manual_submission),
 			"assigned_at": assigned_at,
 			"due_at": compute_due_at(assigned_at, days),
 			"status": STATUS_TO_DO,
@@ -204,10 +206,10 @@ def create_assignment(
 		existing = frappe.db.get_value(
 			"LMS Homework Assignment",
 			{"assignment_key": idempotency_key},
-			["name", "homework", "student", "days"],
+			["name", "homework", "student", "days", "manual_submission"],
 			as_dict=True,
 		)
-		if existing and _idempotency_params_match(existing, homework_name, student, days, homework.days):
+		if existing and _idempotency_params_match(existing, homework_name, student, days, homework.days, manual_submission):
 			frappe.clear_last_message()
 			return {"created": False, "name": existing.name, "idempotent": True}
 		raise
@@ -228,12 +230,15 @@ def create_assignment(
 	return {"created": True, "name": assignment.name}
 
 
-def _idempotency_params_match(existing, homework_name: str, student: str, days, template_days) -> bool:
+def _idempotency_params_match(
+	existing, homework_name: str, student: str, days, template_days, manual_submission=False
+) -> bool:
 	"""Whether an assignment stored under an idempotency key really is THIS
 	operation: same compilation, same student, same term (B05)."""
 	return (
 		existing.homework == homework_name
 		and existing.student == student
+		and bool(existing.manual_submission) == bool(manual_submission)
 		and cint(existing.days) == cint(days if days is not None else template_days)
 	)
 
@@ -1066,7 +1071,7 @@ def _apply_material_opening(assignment_doc, lesson: str | None = None, assignmen
 	return True
 
 
-def resubmit(assignment_name: str) -> dict:
+def resubmit(assignment_name: str, comment: str | None = None) -> dict:
 	"""After a teacher's return: the student sends the finished work for review
 	again. Unfinished work is refused with the reason (A27)."""
 	assignment = _get_owned_assignment(assignment_name)
@@ -1084,7 +1089,7 @@ def resubmit(assignment_name: str) -> dict:
 	assignment.needs_revision = 0
 	assignment.status = STATUS_REVIEW
 	assignment.submitted_for_review_at = now_datetime()
-	_add_history(assignment, "resubmitted", STATUS_IN_PROGRESS, STATUS_REVIEW)
+	_add_history(assignment, "resubmitted", STATUS_IN_PROGRESS, STATUS_REVIEW, (comment or "").strip())
 	assignment.flags.homework_service = True
 	assignment.save(ignore_permissions=True)
 	return {"status": STATUS_REVIEW}
@@ -1430,7 +1435,8 @@ def _refresh_quiz_requirement(assignment, row, member: str, quiz: str) -> bool:
 def _all_requirements_confirmed(assignment) -> bool:
 	rows = [row for row in assignment.requirements if row.requirement_type in CHECKABLE_TYPES]
 	if not rows:
-		return False
+		# A file-only task is checked against the current attachments at submission.
+		return bool(assignment.require_solution and not assignment.requirements)
 	# A live but currently empty folder is neutral (task #41): it neither
 	# blocks the gate nor auto-closes -- every other row must be confirmed.
 	return all(row.status in COMPLETED_STATUSES or _folder_row_is_empty(row) for row in rows)
@@ -1575,11 +1581,8 @@ def recompute_assignment(
 
 
 def _eligible_for_auto_review(assignment) -> bool:
-	if assignment.require_solution:
-		# E06: a work that must be solved by file NEVER auto-submits -- the
-		# student's explicit "Send for review" is the only door to Review, and
-		# it carries the solution files with it. The card sits in In Progress,
-		# "ready to submit", until that action.
+	if assignment.require_solution or assignment.manual_submission:
+		# New interactive assignments stay editable after the last lesson/test.
 		return False
 	return (
 		assignment.status == STATUS_IN_PROGRESS
@@ -1592,21 +1595,18 @@ def _eligible_for_auto_review(assignment) -> bool:
 
 
 def submit_solution(assignment_name: str) -> dict:
-	"""E06: the student's explicit submission of a solution-file work. All
-	learning requirements must be confirmed and at least one solution file
-	registered; the state is re-read fresh, and the move to Review carries
-	``solution_submitted_at`` and its audit row."""
+	"""Send a finished assignment, requiring a file only for a file task."""
 	assignment = _get_owned_assignment(assignment_name)
 	_refuse_cancelled(assignment)
 	if assignment.status != STATUS_IN_PROGRESS or assignment.needs_revision:
 		frappe.throw(_("This homework is not waiting for your submission."))
-	if not assignment.require_solution:
+	if not (assignment.require_solution or assignment.manual_submission):
 		frappe.throw(_("This homework is submitted automatically when its materials are done."))
 	if _any_requirement_unavailable(assignment):
 		frappe.throw(_("Some materials are no longer available. Ask the teacher to fix the homework."))
 	if not _all_requirements_confirmed(assignment):
 		frappe.throw(_("Some requirements are still incomplete. Finish them before submitting."))
-	if not _solution_files_present(assignment.name):
+	if assignment.require_solution and not _solution_files_present(assignment.name):
 		frappe.throw(_("Attach at least one solution file before submitting."))
 
 	assignment.status = STATUS_REVIEW

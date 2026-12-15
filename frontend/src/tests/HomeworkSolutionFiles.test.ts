@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
 	listPayload: null,
 	viewerCanTeach: false,
 	cancelled: false,
+	card: {} as Record<string, unknown>,
 }))
 
 vi.mock('@/utils/clipboard', () => ({ copyText: vi.fn() }))
@@ -58,6 +59,7 @@ vi.mock('frappe-ui', () => {
 					status: 'In Progress',
 					requirements: [],
 					history: [],
+					...state.card,
 				}
 				return this.data
 			},
@@ -152,6 +154,7 @@ beforeEach(() => {
 	}))
 	state.calls.methods.length = 0
 	state.viewerCanTeach = false
+	state.card = {}
 	state.cancelled = false
 	state.listPayload = studentPayload()
 })
@@ -508,5 +511,40 @@ it('keeps pending files on the original card and sends new picks to the next hom
 		['c.png', 'hw-2'],
 		['b.png', 'hw-1'],
 	])
+	wrapper.unmount()
+})
+
+it('shows teacher instructions before progress and allows manual submission without a file', async () => {
+	state.card = {
+		details: 'Check the units',
+		manual_submission: true,
+		total_requirements: 1, completed_requirements: 1,
+		requirements: [{ requirement_type: 'Open Lesson', label: 'Lesson', status: 'Completed' }],
+	}
+	state.listPayload = { ...studentPayload(), rows: [] }
+	const { wrapper } = await renderHomeworkRoute()
+	const header = wrapper.get('[data-testid="homework-detail"] header')
+	expect(header.get('[data-testid="homework-comment"]').text()).toContain('Check the units')
+	expect(header.html().indexOf('homework-comment')).toBeLessThan(header.html().indexOf('homework-next-step'))
+	expect(wrapper.get('[data-testid="solution-submit-button"]').attributes('disabled')).toBeUndefined()
+	expect(wrapper.find('[data-testid="solution-upload-button"]').exists()).toBe(true)
+	wrapper.unmount()
+})
+
+it('requires an attachment for a file-only task and suppresses empty notes', async () => {
+	state.card = { details: '<p><br></p>', manual_submission: true, require_solution: true }
+	state.listPayload = { ...studentPayload(), rows: [] }
+	const { wrapper } = await renderHomeworkRoute()
+	expect(wrapper.find('[data-testid="homework-comment"]').exists()).toBe(false)
+	expect(wrapper.get('[data-testid="solution-submit-button"]').attributes('disabled')).toBeDefined()
+	wrapper.unmount()
+})
+
+it('keeps the original instructions under the new revision comment', async () => {
+	state.card = { needs_revision: 1, details: 'First note', last_revision_comment: 'Correct the units' }
+	const { wrapper } = await renderHomeworkRoute()
+	expect(wrapper.get('[data-testid="revision-banner"]').text()).toContain('Correct the units')
+	expect(wrapper.get('header details').text()).toContain('First note')
+	expect(wrapper.find('[data-testid="resubmit-button"]').exists()).toBe(true)
 	wrapper.unmount()
 })

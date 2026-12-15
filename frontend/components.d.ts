@@ -79,6 +79,7 @@ declare module 'vue' {
     HeaderButton: typeof import('./src/components/HeaderButton.vue')['default']
     HomeworkAssignDialog: typeof import('./src/components/Modals/HomeworkAssignDialog.vue')['default']
     HomeworkAttempts: typeof import('./src/components/HomeworkAttempts.vue')['default']
+    HomeworkComment: typeof import('./src/components/HomeworkComment.vue')['default']
     HomeworkContextBanner: typeof import('./src/components/HomeworkContextBanner.vue')['default']
     HomeworkGroupsDialog: typeof import('./src/components/Modals/HomeworkGroupsDialog.vue')['default']
     HomeworkKeys: typeof import('./src/components/HomeworkKeys.vue')['default']
