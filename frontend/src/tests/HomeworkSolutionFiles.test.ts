@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { routes } from '@/routes'
+import { copyText } from '@/utils/clipboard'
 import { mount, flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -17,7 +18,11 @@ const state = vi.hoisted(() => ({
 	upload: vi.fn(),
 	calls: { methods: [] as string[] },
 	listPayload: null,
+	viewerCanTeach: false,
+	cancelled: false,
 }))
+
+vi.mock('@/utils/clipboard', () => ({ copyText: vi.fn() }))
 
 // The frappe-ui transport (FileUploadHandler is exported from the package
 // root): mocked at the module name -- no absolute paths, so the suite runs
@@ -47,7 +52,9 @@ vi.mock('frappe-ui', () => {
 			async reload() {
 				this.data = {
 					name: makeParams().name,
-					viewer_is_student: true,
+					viewer_is_student: !state.viewerCanTeach,
+					viewer_can_teach: state.viewerCanTeach,
+					cancelled: state.cancelled,
 					status: 'In Progress',
 					requirements: [],
 					history: [],
@@ -144,6 +151,8 @@ beforeEach(() => {
 		state: { used: 20, quota: 100 * 1024 * 1024, remaining: 100 * 1024 * 1024 - 20 },
 	}))
 	state.calls.methods.length = 0
+	state.viewerCanTeach = false
+	state.cancelled = false
 	state.listPayload = studentPayload()
 })
 
@@ -435,12 +444,41 @@ const renderHomeworkRoute = async () => {
 			plugins: [router],
 			mocks: { __: (s: string) => s },
 			provide: { $user: { data: { name: 'Student' } }, $dayjs: vi.fn() },
-			stubs: { Dialog: true },
+			stubs: { Dialog: true, HomeworkKeys: true, GraderPanel: true },
 		},
 	})
 	await flushPromises()
 	return { wrapper, router }
 }
+
+it('lets the teacher copy the current assignment URL directly from the card header', async () => {
+	state.viewerCanTeach = true
+	const { wrapper, router } = await renderHomeworkRoute()
+	const button = () => wrapper.get('article header [data-testid="copy-student-link"]')
+	expect(button().text()).toBe('Copy link for student')
+	await button().trigger('click')
+	await flushPromises()
+	expect(copyText).toHaveBeenLastCalledWith(`${location.origin}/lms/homework/assignment/hw-1`)
+	expect(button().text()).toBe('Link copied')
+
+	await router.push('/homework/assignment/hw-2')
+	await flushPromises()
+	expect(button().text()).toBe('Copy link for student')
+	await button().trigger('click')
+	expect(copyText).toHaveBeenLastCalledWith(`${location.origin}/lms/homework/assignment/hw-2`)
+	wrapper.unmount()
+})
+
+it.each([
+	{ scenario: 'students', viewerCanTeach: false, cancelled: false },
+	{ scenario: 'recalled homework', viewerCanTeach: true, cancelled: true },
+])('hides the copy button for $scenario', async ({ viewerCanTeach, cancelled }) => {
+	state.viewerCanTeach = viewerCanTeach
+	state.cancelled = cancelled
+	const { wrapper } = await renderHomeworkRoute()
+	expect(wrapper.get('article header').find('[data-testid="copy-student-link"]').exists()).toBe(false)
+	wrapper.unmount()
+})
 
 it('targets the current homework after direct navigation and Back', async () => {
 	const { wrapper, router } = await renderHomeworkRoute()
