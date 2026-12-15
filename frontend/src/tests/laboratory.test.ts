@@ -287,3 +287,29 @@ it('keeps prompts with differing element orders, images or no separate question'
 	expect(sharedInstruction([image + '<p>A</p>', image + '<p>B</p>'])).toBe('')
 	expect(sharedInstruction([intro, intro])).toBe('')
 })
+
+it('zooms a complete diagram in the picker without changing selection', async () => {
+	const page = mountPage()
+	await flushPromises()
+	mocks.call.mockResolvedValueOnce({
+		rows: [
+			{
+				id: 'scheme',
+				slot: 1,
+				source: 'ФИПИ',
+				items: [{ label: '32', html: '<img src="data:image/png;base64,AAAA"/>' }],
+			},
+		],
+		more: false,
+	})
+	await page.get('.synthesis select').setValue('')
+	await flushPromises()
+	const zoom = page.get('article button.zoom')
+	expect(page.find('article img').exists()).toBe(true)
+	await zoom.trigger('click')
+	expect(zoom.attributes('aria-pressed')).toBe('true')
+	expect(page.find('.question.expanded').exists()).toBe(true)
+	await zoom.trigger('click')
+	expect(page.find('.question.expanded').exists()).toBe(false)
+	expect(page.get('.meter').text()).toContain('0 из 34')
+})

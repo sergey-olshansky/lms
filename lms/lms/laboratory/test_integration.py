@@ -121,3 +121,40 @@ class TestLaboratory(IntegrationTestCase):
 					for call in solve.call_args_list
 				)
 			)
+
+	def test_picture_preview_and_saved_question_use_the_same_private_png(self):
+		import hashlib
+		import io
+
+		from PIL import Image
+
+		image = io.BytesIO()
+		Image.new("RGB", (20, 10), (128, 128, 128)).save(image, format="PNG")
+		content = image.getvalue()
+		picture = hashlib.sha256(content).hexdigest()
+		item = dict(label="32", html="<p>Original</p>", marks=5, picture=picture)
+		entry = dict(id="sample", items=[item])
+		with (
+			patch.object(api.bank, "grading", return_value={}),
+			patch.object(api, "_image", return_value=content) as load,
+		):
+			preview = api._preview(None, [dict(entry, items=[item.copy()])], interactive=True)
+			prompt = preview[0]["items"][0]
+			self.assertNotIn("picture", prompt)
+			self.assertTrue(prompt["html"].startswith('<img src="data:image/png;base64,'))
+			self.assertEqual(prompt["controls"]["type"], "Open Ended")
+			result = api._insert(None, [entry], "Diagram " + frappe.generate_hash(length=12), "sample")
+			self.assertEqual(load.call_count, 2)
+			load.assert_called_with(None, picture)
+		quiz = frappe.get_doc("LMS Quiz", result["name"])
+		file = frappe.get_doc("File", {"attached_to_doctype": "LMS Quiz", "attached_to_name": quiz.name})
+		self.assertTrue(file.is_private)
+		# The quiz sheet reads the full prompt, not the stripped child row.
+		from lms.lms.utils import get_quiz_with_questions
+
+		sheet = get_quiz_with_questions(quiz.name)
+		saved = sheet["questions_by_name"][quiz.questions[0].question]
+		self.assertIn(file.file_url, saved["question"])
+		self.assertNotIn("Original", saved["question"])
+		self.assertEqual(file.get_content(), content)
+		self.assertEqual(quiz.total_marks, 5)

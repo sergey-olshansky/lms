@@ -49,6 +49,7 @@ def _trainer_fields(task, html):
 
 def _preview(db, rows, *, interactive=False):
 	for entry in rows:
+		prompts = bank.statements(entry["items"])
 		for i, item in enumerate(entry["items"]):
 			key = bank.grading(db, entry["id"], i, item)
 			item["mode"] = (
@@ -62,9 +63,9 @@ def _preview(db, rows, *, interactive=False):
 					for name, value in fields.items()
 					if name in ("type", "multiple") or re.fullmatch(r"option_\d+", name)
 				}
-			item["html"] = bank.numbered(item["html"])
+			item.pop("picture", None)
 			item["html"] = ASSET.sub(
-				lambda m: "data:image/png;base64," + base64.b64encode(_image(db, m[1])).decode(), item["html"]
+				lambda m: "data:image/png;base64," + base64.b64encode(_image(db, m[1])).decode(), prompts[i]
 			)
 	return rows
 
@@ -225,12 +226,13 @@ def _insert(db, entries, title, origin):
 		return urls[key]
 
 	for entry in entries:
+		prompts = bank.statements(entry["items"])
 		for i, item in enumerate(entry["items"]):
 			key = bank.grading(db, entry["id"], i, item)
 			if key is None:
 				frappe.throw(f"Задание №{item['label']} ещё не прошло проверку ключа.")
 			task = bank.trainer_task(key, len(quiz.questions) + 1)
-			html = sanitize_html(ASSET.sub(attach, bank.numbered(item["html"])))
+			html = sanitize_html(ASSET.sub(attach, prompts[i]))
 			if not html.strip() or len(html.encode()) > 65535:
 				frappe.throw("Не удалось сохранить условие задания целиком.")
 			fields = _trainer_fields(task, html)
