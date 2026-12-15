@@ -136,7 +136,7 @@
 					<p v-if="reviewedWithoutFiles" class="hw-muted">{{ __('No files were attached to this submission.') }}</p>
 					<HomeworkPhotos v-else compact include-documents :rows="looseFiles" scope="solution" :reviews="fileReviews" @saved="refreshGrading" />
 				</section>
-				<section v-if="taskRows.length || detail.data.require_solution" class="hw-tasks" data-testid="homework-next-step">
+				<section v-if="taskRows.length || fileOnly(detail.data)" class="hw-tasks" data-testid="homework-next-step">
 					<div class="hw-split min-h-8">
 						<h3>{{ __('Tasks') }}</h3>
 						<span v-if="progress.total" class="hw-row font-medium">
@@ -353,7 +353,7 @@ import HomeworkQuizReviews from '@/components/HomeworkQuizReviews.vue'
 import { useRouter } from 'vue-router'
 import HomeworkAcceptDialog from '@/components/HomeworkAcceptDialog.vue'
 import HomeworkStatus from '@/components/HomeworkStatus.vue'
-import { homeworkStatus as statusLabel, mayAccept, requirementDone as isDone, pendingRequirement, workProgress } from '@/utils/homeworkUI'
+import { homeworkStatus as statusLabel, mayAccept, requirementDone as isDone, pendingRequirement, fileOnly, workProgress } from '@/utils/homeworkUI'
 import { usePageMeta } from 'frappe-ui'
 import HomeworkAttempts from '@/components/HomeworkAttempts.vue'
 import HomeworkPhotos from '@/components/HomeworkPhotos.vue'
@@ -572,11 +572,11 @@ const reply = ref('')
 const canSubmit = computed(() => {
 	const data = detail.data
 	return data?.viewer_is_student && data.status === 'In Progress' && !data.cancelled &&
-		(data.manual_submission || data.require_solution || data.needs_revision)
+		(fileOnly(data) || data.needs_revision)
 })
 const solutionRows = ref([])
 const solutionUploading = ref(false)
-const missingFile = computed(() => detail.data?.require_solution && !solutionRows.value.length)
+const missingFile = computed(() => fileOnly(detail.data) && !solutionRows.value.length)
 const onSolutionState = (payload) => {
 	solutionRows.value = payload?.rows || []
 }
@@ -584,7 +584,7 @@ const onSolutionState = (payload) => {
 const allConfirmed = computed(() => {
 	const data = detail.data
 	if (!data) return false
-	if (!data.requirements?.length) return Boolean(data.require_solution)
+	if (!data.requirements?.length) return fileOnly(data)
 	return !data.requirements.some(pendingRequirement)
 })
 const rowKey = (row) =>

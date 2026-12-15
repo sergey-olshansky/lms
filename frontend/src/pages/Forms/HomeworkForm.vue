@@ -114,11 +114,12 @@
 							</button>
 						</div>
 					</div>
-					<div class="hw-row flex-wrap">
+					<p v-if="form.items.length" class="hw-muted">{{ __('Homework goes to review automatically after the last task. Files are optional.') }}</p>
+					<div v-if="!form.require_solution" class="hw-row flex-wrap">
 						<button type="button" class="hw-outline" @click="openPicker">
 							<span class="lucide-plus size-4" />{{ __('From courses') }}
 						</button>
-						<button v-if="!form.require_solution" type="button" class="hw-outline" @click="form.require_solution = true">
+						<button v-if="!hasTasks" type="button" class="hw-outline" @click="form.require_solution = true">
 							<span class="lucide-plus size-4" />{{ __('Solution as a file') }}
 						</button>
 					</div>
@@ -249,7 +250,7 @@ const existing = createResource({
 		form.days = data.days
 		form.details = data.details || ''
 		form.group = data.group || ''
-		form.require_solution = Boolean(data.require_solution)
+		form.require_solution = Boolean(data.require_solution && !data.items.length)
 		richDetails.value = /<[a-z][\s\S]*>/i.test(form.details)
 		form.items = data.items.map((item) => ({
 			source_type: item.source_type,

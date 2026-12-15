@@ -329,7 +329,7 @@ class TestRound6E05(Round6Base):
 
 
 class TestRound6E06(Round6Base):
-	"""E06: the required file solution with the explicit submit."""
+	"""Course credit submits automatically. Standalone file tasks are explicit."""
 
 	def _done_assignment(self, require_solution):
 		frappe.set_user(self.teacher.name)
@@ -347,49 +347,71 @@ class TestRound6E06(Round6Base):
 		homework_service.record_lesson_opened(self.lesson.name)
 		return assignment
 
-	def test_no_auto_review_with_required_solution(self):
-		assignment = self._done_assignment(require_solution=True)
-		status = frappe.db.get_value("LMS Homework Assignment", assignment, "status")
-		self.assertEqual(status, "In Progress")
+	def test_mixed_template_submits_on_last_credit(self):
+		name = self._done_assignment(require_solution=True)
+		doc = homework_api.get_homework_assignment(name)
+		self.assertEqual(doc["status"], "Review")
+		self.assertFalse(doc["require_solution"])
+		self.assertEqual((doc["completed_requirements"], doc["total_requirements"]), (1, 1))
 
-	def test_submit_requires_file_then_moves_to_review(self):
-		assignment = self._done_assignment(require_solution=True)
-		self.assertFalse(homework_api.get_homework_assignment(assignment)["has_solution"])
+	def test_legacy_flags_do_not_block_auto_review_or_rework(self):
+		name = self.assignment
+		frappe.db.set_value("LMS Homework Assignment", name, {"require_solution": 1, "manual_submission": 1})
+		frappe.set_user(self.student.name)
+		homework_api.open_homework(name)
+		self.assertTrue(homework_attachments.list_attachments(name)["can_upload"])
 		with self.assertRaises(frappe.ValidationError):
-			homework_service.submit_solution(assignment)
-		solution = _file(self.student.name)
-		homework_attachments.attach_file(assignment, solution.name)
-		self.assertTrue(homework_api.get_homework_assignment(assignment)["has_solution"])
+			homework_api.submit_homework_solution(name)
+		homework_service.record_lesson_opened(self.lesson.name)
+		doc = homework_api.get_homework_assignment(name)
+		self.assertEqual(doc["status"], "Review")
+		self.assertFalse(doc["require_solution"] or doc["manual_submission"])
+		self.assertFalse(homework_attachments.list_attachments(name)["can_upload"])
 		board = homework_api.get_homework_board(student=self.student.name)
 		cards = {card["name"]: card for column in board["columns"] for card in column["cards"]}
-		self.assertTrue(cards[assignment]["has_solution"])
-		result = homework_service.submit_solution(assignment)
-		self.assertEqual(result["status"], "Review")
-		self.assertTrue(
-			frappe.db.get_value("LMS Homework Assignment", assignment, "solution_submitted_at")
-		)
+		self.assertFalse(cards[name]["require_solution"])
+		frappe.set_user(self.teacher.name)
+		homework_api.return_homework(name, "Check units")
+		frappe.set_user(self.student.name)
+		homework_service.record_lesson_opened(self.lesson.name)
+		self.assertEqual(homework_api.get_homework_assignment(name)["status"], "In Progress")
+		self.assertEqual(homework_api.resubmit_homework(name, "Fixed")["status"], "Review")
 
-	def test_optional_solution_stays_editable_after_last_lesson(self):
-		for with_file in (False, True):
-			frappe.set_user(self.teacher.name)
-			name = homework_api.assign_homework(
-				homework=self.template, student=self.student.name,
-				manual_submission=True, force=True, idempotency_key=frappe.generate_hash(24),
-			)["name"]
-			frappe.set_user(self.student.name)
-			homework_api.open_homework(name)
-			if not with_file:
-				with self.assertRaises(frappe.ValidationError):
-					homework_api.submit_homework_solution(name)
-				homework_service.record_lesson_opened(self.lesson.name)
-			card = homework_api.get_homework_assignment(name)
-			self.assertEqual(card["status"], "In Progress")
-			self.assertTrue(card["manual_submission"])
-			self.assertTrue(homework_attachments.list_attachments(name)["can_upload"])
-			if with_file:
-				homework_attachments.attach_file(name, _file(self.student.name).name)
-			self.assertEqual(homework_api.submit_homework_solution(name)["status"], "Review")
-			self.assertFalse(homework_attachments.list_attachments(name)["can_upload"])
+	def test_optional_upload_before_last_lesson_is_preserved(self):
+		name = self.assignment
+		frappe.set_user(self.student.name)
+		homework_api.open_homework(name)
+		homework_attachments.attach_file(name, _file(self.student.name).name)
+		homework_service.record_lesson_opened(self.lesson.name)
+		self.assertEqual(homework_api.get_homework_assignment(name)["status"], "Review")
+		self.assertEqual(len(homework_attachments.list_attachments(name)["rows"]), 1)
+
+	def test_backfill_is_idempotent_and_skips_rework_and_unfinished(self):
+		from lms.patches.v2_0 import submit_completed_course_homework
+
+		name = self.assignment
+		frappe.set_user(self.student.name)
+		homework_api.open_homework(name)
+		frappe.set_user("Administrator")
+		submit_completed_course_homework.execute()
+		self.assertEqual(homework_api.get_homework_assignment(name)["status"], "In Progress")
+		frappe.set_user(self.student.name)
+		homework_service.record_lesson_opened(self.lesson.name)
+		frappe.set_user("Administrator")
+		# Simulate a pre-migration snapshot with a complete course and no file.
+		frappe.db.set_value("LMS Homework Assignment", name, {
+			"require_solution": 1, "status": "In Progress", "submitted_for_review_at": None,
+		})
+		before = len(homework_api.get_homework_assignment(name)["history"])
+		submit_completed_course_homework.execute()
+		submit_completed_course_homework.execute()
+		doc = homework_api.get_homework_assignment(name)
+		self.assertEqual(doc["status"], "Review")
+		self.assertEqual(len(doc["history"]), before + 1)
+		self.assertEqual(doc["history"][0]["event"], "submitted_for_review")
+		homework_api.return_homework(name, "Correct this")
+		submit_completed_course_homework.execute()
+		self.assertEqual(homework_api.get_homework_assignment(name)["status"], "In Progress")
 
 	def test_file_only_and_revision(self):
 		template = homework_api.save_homework(
@@ -404,7 +426,12 @@ class TestRound6E06(Round6Base):
 		with self.assertRaises(frappe.ValidationError):
 			homework_api.submit_homework_solution(name)
 		homework_attachments.attach_file(name, _file(self.student.name).name)
+		self.assertTrue(homework_api.get_homework_assignment(name)["has_solution"])
+		board = homework_api.get_homework_board(student=self.student.name)
+		cards = {card["name"]: card for column in board["columns"] for card in column["cards"]}
+		self.assertTrue(cards[name]["has_solution"])
 		self.assertEqual(homework_api.submit_homework_solution(name)["status"], "Review")
+		self.assertTrue(frappe.db.get_value("LMS Homework Assignment", name, "solution_submitted_at"))
 		frappe.set_user(self.teacher.name)
 		homework_api.return_homework(name, "Check units")
 		frappe.set_user(self.student.name)
@@ -422,7 +449,7 @@ class TestRound6E06(Round6Base):
 			frappe.db.get_value("LMS Homework Assignment", assignment, "status"), "Review"
 		)
 
-	def test_fully_precredited_stays_in_progress_until_file(self):
+	def test_fully_precredited_submits_on_open_even_with_legacy_flag(self):
 		# The prior work completes under the ordinary flow; only the RE-issue
 		# carries the required-solution flag.
 		frappe.set_user(self.teacher.name)
@@ -439,8 +466,7 @@ class TestRound6E06(Round6Base):
 		homework_service.record_lesson_opened(self.lesson.name)
 		frappe.set_user(self.teacher.name)
 		homework_service.accept(first)
-		# Flip the template to the file-solution mode; the RE-issued card
-		# inherits the prior credit AND the flag.
+		# An old client still sends the flag alongside a selected lesson.
 		homework_api.save_homework(
 			name=template,
 			title="R6 precredited",
@@ -454,9 +480,8 @@ class TestRound6E06(Round6Base):
 		)["name"]
 		frappe.set_user(self.student.name)
 		homework_service.mark_started(second)
-		# E06.7: everything pre-credited, but the file work stays In Progress.
 		status = frappe.db.get_value("LMS Homework Assignment", second, "status")
-		self.assertEqual(status, "In Progress")
+		self.assertEqual(status, "Review")
 
 
 class TestRound6E08(Round6Base):

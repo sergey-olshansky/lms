@@ -376,7 +376,7 @@
 							<span v-else-if="card.due_at_iso" class="hw-small" :title="formatDueAt(card.due_at_iso)">
 								{{ card.overdue ? __('Deadline passed') : __('Due by') }} {{ siteWallClock(card.due_at_iso).slice(0,10) }}
 							</span>
-							<span v-if="card.require_solution && !card.has_solution && card.status !== 'Done'" class="hw-small">{{ __('Submit a solution file') }}</span>
+							<span v-if="fileOnly(card) && !card.has_solution && card.status !== 'Done'" class="hw-small">{{ __('Submit a solution file') }}</span>
 						</button>
 						<div v-if="card.status !== 'Done' && !cancelledOnly" class="hw-row tile-footer">
 							<div v-if="workProgress(card).total" class="flex flex-1 items-center gap-2 min-w-0">
@@ -427,7 +427,7 @@ import Select from '@/components/Controls/Select.vue'
 import BooleanSwitch from '@/components/Controls/BooleanSwitch.vue'
 import '@/styles/homework.css'
 import HomeworkAcceptDialog from '@/components/HomeworkAcceptDialog.vue'
-import { homeworkStatus as statusLabel, workProgress, mayAccept } from '@/utils/homeworkUI'
+import { homeworkStatus as statusLabel, fileOnly, workProgress, mayAccept } from '@/utils/homeworkUI'
 import { resourceErrorMessage } from '@/utils/resource'
 import { siteWallClockShort, siteWallClock, formatDueAt } from '@/utils/dueDate'
 

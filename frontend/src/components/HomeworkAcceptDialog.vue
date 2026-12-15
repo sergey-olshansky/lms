@@ -30,7 +30,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { Dialog, FormControl, call, toast } from 'frappe-ui'
-import { mayAccept, pendingRequirement, workProgress } from '@/utils/homeworkUI'
+import { mayAccept, pendingRequirement, fileOnly, workProgress } from '@/utils/homeworkUI'
 import { resourceErrorMessage } from '@/utils/resource'
 
 const props = defineProps({ work: { type: Object, required: true } })
@@ -40,7 +40,7 @@ const saving = ref(false)
 const progress = computed(() => workProgress(props.work))
 const missing = computed(() => {
 	const labels = props.work.requirements.filter(pendingRequirement).map(row => row.label)
-	if (props.work.require_solution && !props.work.has_solution) labels.push(__('Required solution file is missing'))
+	if (fileOnly(props.work) && !props.work.has_solution) labels.push(__('Required solution file is missing'))
 	return labels
 })
 const override = computed(() => props.work.status !== 'Review' || missing.value.length > 0)

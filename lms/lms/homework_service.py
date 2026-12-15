@@ -177,7 +177,7 @@ def create_assignment(
 			"title": homework.title,
 			"details": homework.details,
 			"days": days,
-			"require_solution": homework.require_solution,
+			"require_solution": int(bool(homework.require_solution and not requirements)),
 			"manual_submission": int(manual_submission),
 			"assigned_at": assigned_at,
 			"due_at": compute_due_at(assigned_at, days),
@@ -1082,7 +1082,7 @@ def resubmit(assignment_name: str, comment: str | None = None) -> dict:
 		frappe.throw(_("Some materials are no longer available. Ask the teacher to fix the homework."))
 	if not _all_requirements_confirmed(assignment):
 		frappe.throw(_("Some requirements are still incomplete. Finish them before resubmitting."))
-	if assignment.require_solution and not _solution_files_present(assignment.name):
+	if file_only(assignment) and not _solution_files_present(assignment.name):
 		# E06.5: a returned file-work is resubmitted with its solution aboard.
 		frappe.throw(_("Attach at least one solution file before resubmitting."))
 
@@ -1432,11 +1432,15 @@ def _refresh_quiz_requirement(assignment, row, member: str, quiz: str) -> bool:
 # --- Aggregation and the automatic review (spec 6.4) ----------------------------
 
 
+def file_only(assignment) -> bool:
+	"""Legacy templates can carry a file flag alongside course requirements."""
+	return bool(assignment.require_solution and not assignment.requirements)
+
+
 def _all_requirements_confirmed(assignment) -> bool:
 	rows = [row for row in assignment.requirements if row.requirement_type in CHECKABLE_TYPES]
 	if not rows:
-		# A file-only task is checked against the current attachments at submission.
-		return bool(assignment.require_solution and not assignment.requirements)
+		return file_only(assignment)
 	# A live but currently empty folder is neutral (task #41): it neither
 	# blocks the gate nor auto-closes -- every other row must be confirmed.
 	return all(row.status in COMPLETED_STATUSES or _folder_row_is_empty(row) for row in rows)
@@ -1460,13 +1464,8 @@ def _maybe_auto_review(assignment) -> None:
 	if availability_changed:
 		_refresh_counts(assignment)
 
-	eligible = _eligible_for_auto_review(assignment)
-	if not (eligible or availability_changed):
+	if not _apply_auto_review(assignment) and not availability_changed:
 		return
-	if eligible:
-		assignment.status = STATUS_REVIEW
-		assignment.submitted_for_review_at = now_datetime()
-		_add_history(assignment, "submitted_for_review", STATUS_IN_PROGRESS, STATUS_REVIEW)
 	assignment.flags.homework_service = True
 	try:
 		assignment.save(ignore_permissions=True)
@@ -1581,11 +1580,11 @@ def recompute_assignment(
 
 
 def _eligible_for_auto_review(assignment) -> bool:
-	if assignment.require_solution or assignment.manual_submission:
-		# New interactive assignments stay editable after the last lesson/test.
-		return False
+	# Course work is submitted by its last credit, including on legacy cards.
+	# An attachment alone has no completion event and needs an explicit submit.
 	return (
 		assignment.status == STATUS_IN_PROGRESS
+		and bool(assignment.requirements)
 		and not assignment.cancelled
 		and not assignment.needs_revision
 		and bool(assignment.first_opened_at)
@@ -1595,18 +1594,18 @@ def _eligible_for_auto_review(assignment) -> bool:
 
 
 def submit_solution(assignment_name: str) -> dict:
-	"""Send a finished assignment, requiring a file only for a file task."""
+	"""Explicitly submit a standalone file task."""
 	assignment = _get_owned_assignment(assignment_name)
 	_refuse_cancelled(assignment)
 	if assignment.status != STATUS_IN_PROGRESS or assignment.needs_revision:
 		frappe.throw(_("This homework is not waiting for your submission."))
-	if not (assignment.require_solution or assignment.manual_submission):
+	if not file_only(assignment):
 		frappe.throw(_("This homework is submitted automatically when its materials are done."))
 	if _any_requirement_unavailable(assignment):
 		frappe.throw(_("Some materials are no longer available. Ask the teacher to fix the homework."))
 	if not _all_requirements_confirmed(assignment):
 		frappe.throw(_("Some requirements are still incomplete. Finish them before submitting."))
-	if assignment.require_solution and not _solution_files_present(assignment.name):
+	if file_only(assignment) and not _solution_files_present(assignment.name):
 		frappe.throw(_("Attach at least one solution file before submitting."))
 
 	assignment.status = STATUS_REVIEW

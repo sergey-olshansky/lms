@@ -144,3 +144,4 @@ lms.patches.v2_0.set_default_language_ru #09-10-2026
 lms.patches.v2_0.group_quizzes
 lms.patches.v2_0.quiz_sheet_checks
 lms.patches.v2_0.quiz_result_positions
+lms.patches.v2_0.submit_completed_course_homework

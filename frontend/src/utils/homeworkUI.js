@@ -1,9 +1,14 @@
-// The server counts course requirements. The optional written task is a
-// separate requirement and contributes exactly one item to the UI.
+// Legacy responses may still carry both flags alongside the course tasks.
+export function fileOnly(work) {
+	return Boolean(work.require_solution && !Number(work.total_requirements) && !work.requirements?.length)
+}
+
 export function workProgress(work, attached = work.has_solution) {
-	const total = Number(work.total_requirements || 0) + Number(Boolean(work.require_solution))
-	const completed = Number(work.completed_requirements || 0) + Number(Boolean(work.require_solution && attached))
-	return { completed, total }
+	if (fileOnly(work)) return { completed: Number(Boolean(attached)), total: 1 }
+	return {
+		completed: Number(work.completed_requirements || 0),
+		total: Number(work.total_requirements || 0),
+	}
 }
 
 export function requirementDone(row) {

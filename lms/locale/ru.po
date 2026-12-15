@@ -13503,3 +13503,6 @@ msgstr "На доработку"
 
 msgid "Resubmission"
 msgstr "Повторная сдача"
+
+msgid "Homework goes to review automatically after the last task. Files are optional."
+msgstr "После последнего задания работа автоматически уйдёт на проверку. Файлы по желанию."

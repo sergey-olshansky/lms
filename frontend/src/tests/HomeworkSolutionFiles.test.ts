@@ -514,7 +514,7 @@ it('keeps pending files on the original card and sends new picks to the next hom
 	wrapper.unmount()
 })
 
-it('shows teacher instructions before progress and allows manual submission without a file', async () => {
+it('shows instructions and optional upload without a separate submit action on course work', async () => {
 	state.card = {
 		details: 'Check the units',
 		manual_submission: true,
@@ -526,8 +526,25 @@ it('shows teacher instructions before progress and allows manual submission with
 	const header = wrapper.get('[data-testid="homework-detail"] header')
 	expect(header.get('[data-testid="homework-comment"]').text()).toContain('Check the units')
 	expect(header.html().indexOf('homework-comment')).toBeLessThan(wrapper.get('article').html().indexOf('homework-next-step'))
-	expect(wrapper.get('[data-testid="solution-submit-button"]').attributes('disabled')).toBeUndefined()
+	expect(wrapper.find('[data-testid="solution-submit-button"]').exists()).toBe(false)
 	expect(wrapper.find('[data-testid="solution-upload-button"]').exists()).toBe(true)
+	wrapper.unmount()
+})
+
+it.each([false, true])('counts six credits without a seventh file requirement (attached=%s)', async attached => {
+	state.viewerCanTeach = true
+	state.card = {
+		require_solution: true, manual_submission: true, has_solution: attached,
+		total_requirements: 6, completed_requirements: 6,
+		requirements: Array.from({ length: 6 }, (_, id) => ({
+			id: String(id + 1), requirement_type: id < 4 ? 'Open Lesson' : 'Pass Quiz',
+			label: 'Task ' + id, status: 'Completed',
+		})),
+	}
+	const { wrapper } = await renderHomeworkRoute()
+	const progress = wrapper.get('article progress')
+	expect(progress.attributes('max')).toBe('6')
+	expect(progress.attributes('value')).toBe('6')
 	wrapper.unmount()
 })
 

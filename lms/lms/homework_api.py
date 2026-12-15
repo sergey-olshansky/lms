@@ -250,7 +250,9 @@ def _compose_library_counts(rows: list) -> None:
 		row["quizzes_count"] = len(quizzes | embedded)
 		row["assignments_count"] = len(assignments)
 		row["folders_count"] = len(folders)
-		row["has_materials"] = bool(lessons or quizzes or assignments or folders or row.require_solution)
+		has_items = bool(lessons or quizzes or assignments or folders)
+		row["require_solution"] = bool(row.require_solution and not has_items)
+		row["has_materials"] = has_items or row.require_solution
 		row["has_assignments"] = row.name in issued_templates
 
 
@@ -310,7 +312,7 @@ def get_homework(name: str) -> dict:
 		"max_days": homework_service.MAX_HOMEWORK_DAYS,
 		"group": doc.group if _homework_group_table_exists() else None,
 		"archived": doc.archived,
-		"require_solution": bool(doc.require_solution),
+		"require_solution": bool(doc.require_solution and not items),
 		"items": items,
 		"counts": _canonical_counts(doc.items),
 		"materials": homework_materials.material_rows_public(doc.materials or []),
@@ -374,8 +376,7 @@ def save_homework(
 	are never trusted, and unknown or unreachable sources are refused.
 
 	E05: ``details`` carries rich text, stored SANITIZED; its embedded images
-	are bound as managed Detail Image rows. E06: ``require_solution`` freezes
-	the explicit-submit mode onto the template."""
+	are bound as managed Detail Image rows. Standalone file tasks use explicit submission."""
 	from lms.lms import homework_materials
 
 	days = homework_service.validate_days_raw(days)
@@ -385,6 +386,7 @@ def save_homework(
 		group = None
 
 	normalized = homework_sources.canonicalize_selection(items or [])
+	require_solution = require_solution and not normalized
 	sanitized_details = homework_materials.sanitize_details(details)
 
 	if name:
@@ -849,7 +851,7 @@ def _attach_continue_targets(rows: list) -> None:
 	)
 	placements = _lesson_route_lookup({row.lesson for row in reqs if row.lesson})
 
-	_mark_solution_files(rows)
+	_mark_solution_files(rows, reqs)
 	course_names = {row.course for row in reqs if row.course}
 	titles = _homework_course_titles(course_names)
 	courses = {}
@@ -897,9 +899,12 @@ def _attach_continue_targets(rows: list) -> None:
 		row["course_titles"] = list(courses.get(row.name, {}).values())
 
 
-def _mark_solution_files(rows: list) -> None:
-	# Use the same scoped set as the board. A file task counts once, independent
-	# of the number of attached files. Don't expose names or URLs in this query.
+def _mark_solution_files(rows: list, requirements: list) -> None:
+	# Use actual child rows, since an empty folder can also have a zero total.
+	with_tasks = {r.parent for r in requirements}
+	for row in rows:
+		row["require_solution"] = bool(row.require_solution and row.name not in with_tasks)
+		row["manual_submission"] = row["require_solution"]
 	needs_files = [row.name for row in rows if row.get("require_solution")]
 	with_files = (
 		set(
@@ -1125,9 +1130,9 @@ def get_homework_assignment(name: str) -> dict:
 		# E05.10: embedded detail images ride the authorized endpoint for the
 		# reader -- the stored HTML keeps its storage URLs.
 		"details": homework_materials.rewrite_detail_urls(doc.details or ""),
-		"require_solution": bool(doc.require_solution),
-		"manual_submission": bool(doc.manual_submission),
-		"has_solution": bool(doc.require_solution and homework_service._solution_files_present(doc.name)),
+		"require_solution": homework_service.file_only(doc),
+		"manual_submission": homework_service.file_only(doc),
+		"has_solution": homework_service.file_only(doc) and homework_service._solution_files_present(doc.name),
 		"solution_submitted_at": doc.solution_submitted_at,
 		"history": [
 			{
@@ -1639,7 +1644,6 @@ def get_homework_overview(
 		limit_page_length=limit,
 		limit_start=offset,
 	)
-	_mark_solution_files(rows)
 	now = now_datetime()
 	for row in rows:
 		row["due_at_iso"] = datetime_to_iso(row.due_at)
@@ -1664,6 +1668,7 @@ def get_homework_overview(
 			],
 			order_by="parent asc, idx asc",
 		)
+		_mark_solution_files(rows, requirements)
 		by_assignment: dict[str, list[str]] = {row.name: [] for row in rows}
 		cancelled_by_name = {row.name: bool(row.cancelled) for row in rows}
 		waiting = {r.parent for r in requirements if r.status == "Awaiting Grading" and r.quiz}
@@ -1688,7 +1693,7 @@ def get_homework_overview(
 				row["blocking_reason"] = _("Solution file not submitted for review")
 			elif row.status == STATUS_TO_DO and not row.first_opened_at:
 				row["blocking_reason"] = _("Not opened yet")
-			elif row.manual_submission and row.status == STATUS_IN_PROGRESS:
+			elif row.needs_revision and row.status == STATUS_IN_PROGRESS:
 				row["blocking_reason"] = _("Waiting for student submission")
 			elif row.status == STATUS_REVIEW:
 				row["blocking_reason"] = _("Waiting for teacher review")

@@ -34,6 +34,9 @@
 					<p v-if="homeworkDoc.data.require_solution" class="mt-1 font-medium">
 						{{ __('Submit a solution file') }}
 					</p>
+					<p v-else-if="homeworkDoc.data.items?.length" class="mt-2 hw-muted">
+						{{ __('Homework goes to review automatically after the last task. Files are optional.') }}
+					</p>
 					<!-- F01: the count includes the chosen lessons' mandatory
 					     embedded quizzes -- say so when no quiz was picked
 					     standalone, so the number is never a surprise. -->
@@ -320,7 +323,7 @@ const assignCall = (force, key) =>
 				student: student.value,
 				days: Number(days.value),
 				idempotency_key: key,
-				manual_submission: true,
+				manual_submission: Boolean(homeworkDoc.data?.require_solution),
 				force,
 			},
 			auto: true,

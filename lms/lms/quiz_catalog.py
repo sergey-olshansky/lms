@@ -335,7 +335,8 @@ def assign(quiz: str, student: str, due: str, request_id: str, note: str = "", r
 			"title": title,
 			"days": days,
 			"details": escape(note.strip()),
-			"require_solution": int(bool(require_solution)),
+			# Keep the old API parameter for cached clients. A quiz submits on pass.
+			"require_solution": 0,
 		}
 	)
 	hw.append("items", items[0])
