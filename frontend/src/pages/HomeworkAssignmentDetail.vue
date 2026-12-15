@@ -76,6 +76,18 @@
 						<span class="rounded-4 bg-surface-gray-2 px-2 py-1 text-sm text-ink-gray-7">
 							{{ statusLabel(detail.data.status) }}
 						</span>
+						<Button
+							v-if="detail.data.viewer_can_teach && !detail.data.cancelled"
+							variant="subtle"
+							class="sm:ms-auto"
+							data-testid="copy-student-link"
+							@click="copyStudentLink"
+						>
+							<template #prefix>
+								<span class="size-4" :class="copied ? 'lucide-check' : 'lucide-link'" aria-hidden="true" />
+							</template>
+							<span aria-live="polite">{{ copied ? __('Link copied') : __('Copy link for student') }}</span>
+						</Button>
 					</div>
 					<h2 v-if="detail.data.viewer_can_teach" class="text-base font-medium text-ink-gray-8">{{ detail.data.title }}</h2>
 					<p v-else class="text-sm text-ink-gray-7">
@@ -1103,15 +1115,6 @@ const teacherMenu = computed(() => [
 	...(['Review', 'To Do', 'In Progress'].includes(detail.data?.status)
 		? [{ label: __('Accept anyway'), icon: 'lucide-check-check', onClick: () => { confirmAcceptance.value = true } }]
 		: []),
-	{
-		// E01: the card's own permanent address, ready to paste into any
-		// channel. The link grants nothing by itself -- the server re-checks
-		// the viewer on open -- and a guest landing on it comes straight back
-		// after login through the redirect the router attaches.
-		label: copied.value ? __('Link copied') : __('Copy link for student'),
-		icon: copied.value ? 'lucide-check' : 'lucide-link',
-		onClick: copyStudentLink,
-	},
 	{
 		// E02: the frozen snapshot PDF -- student, term, materials with links.
 		label: 'Скачать задание (PDF)',
