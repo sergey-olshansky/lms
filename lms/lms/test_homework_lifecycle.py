@@ -940,6 +940,7 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 		frappe.set_user(self.student.email)
 		board = homework_api.get_homework_board(student=self.student.email)
 		self.assertEqual(board["columns"][0]["count"], 1)
+		self.assertEqual(board["columns"][0]["cards"][0]["course_titles"], [self.course.title])
 		board_filtered = homework_api.get_homework_board(student=self.student.email, course=self.course.name)
 		self.assertEqual(board_filtered["columns"][0]["count"], 1)
 		board_other = homework_api.get_homework_board(student=self.student.email, course="no-such-course")

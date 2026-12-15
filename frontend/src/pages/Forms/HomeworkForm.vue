@@ -1,24 +1,26 @@
 <template>
-	<FormShell :title="formTitle" size="lg" @close="close">
+	<HomeworkStep open v-show="!previewOpen && !assignDialogOpen" :title="formTitle" @update:open="close">
+		<template #header-action>
+			<button v-if="canManage" class="hw-link" type="button" data-testid="homework-save"
+				:disabled="keysBusy || saving" @click="saveHomework(false)">
+				{{ isNew && !savedName ? __('Save draft') : __('Save') }}
+			</button>
+		</template>
 		<template #default>
 			<div v-if="!canManage" class="p-4 text-base text-ink-gray-6">
 				{{ __('You are not permitted to manage homework.') }}
 			</div>
-			<div v-else data-testid="homework-fields" class="space-y-4 text-base">
-				<div class="grid items-end gap-3 sm:grid-cols-2">
+			<div v-else data-testid="homework-fields" class="hw-ui hw-form">
+				<div>
 					<FormControl
 						v-model="form.title"
 						:label="__('Title')"
 						:required="true"
 						maxlength="140"
 					/>
-					<HomeworkTopicPicker v-model="form.group" />
 				</div>
-				<section class="space-y-2 rounded-5 bg-surface-orange-1 p-3">
-					<h3 class="flex items-center gap-2 text-base font-semibold text-ink-orange-7">
-						<span class="lucide-message-square-text size-4" aria-hidden="true" />
-						{{ __('Comment for the student') }}
-					</h3>
+				<section class="space-y-2">
+					<h3>{{ __('Comment for the student') }}</h3>
 					<RichTextEditor
 						v-if="richDetails"
 						:content="form.details"
@@ -51,27 +53,9 @@
 					</div>
 					<HomeworkTeacherMaterials v-if="savedName" ref="materials" :homework="savedName" class="bg-surface-base" />
 				</section>
-				<div class="rounded-4 border border-outline-gray-2">
-					<div
-						class="flex items-center justify-between gap-2 border-b border-outline-gray-2 px-4 py-2"
-					>
-						<h3 class="font-semibold text-ink-gray-9">{{ __('Tasks') }}</h3>
-						<Button variant="subtle" size="sm" :aria-expanded="addingTask" @click="addingTask = !addingTask">
-							<template #prefix><span class="lucide-plus size-4" /></template>
-							{{ __('Add task') }}
-						</Button>
-					</div>
-					<div v-if="addingTask" class="flex flex-wrap gap-2 border-b border-outline-gray-2 bg-surface-gray-1 p-3">
-						<Button variant="outline" @click="addingTask = false; openPicker()">
-							<template #prefix><span class="lucide-book-open size-4" /></template>
-							{{ __('Add from courses') }}
-						</Button>
-						<Button v-if="!form.require_solution" variant="outline" @click="form.require_solution = true; addingTask = false">
-							<template #prefix><span class="lucide-file-up size-4" /></template>
-							{{ __('Submit a solution file') }}
-						</Button>
-					</div>
-					<div class="divide-y divide-outline-gray-1">
+				<section class="space-y-2">
+					<h3>{{ __('Tasks') }}</h3>
+					<div class="space-y-2">
 						<p
 							v-if="!hasTasks"
 							class="px-4 py-4 text-sm text-ink-gray-6"
@@ -79,7 +63,7 @@
 						>
 							{{ __('Add a task to assign this homework.') }}
 						</p>
-						<div v-if="form.require_solution" class="flex items-center gap-3 px-4 py-2">
+						<div v-if="form.require_solution" class="hw-row rounded-4 bg-surface-gray-1 px-2 py-2">
 							<span class="lucide-file-up size-4 text-ink-gray-6" aria-hidden="true" />
 							<span class="flex-1 text-sm text-ink-gray-9">{{ __('Submit a solution file') }}</span>
 							<button
@@ -94,9 +78,9 @@
 						<div
 							v-for="(item, index) in form.items"
 							:key="`${item.source_type}:${item.name}`"
-							class="flex items-start gap-3 px-4 py-2"
+							class="hw-row rounded-4 bg-surface-gray-1 px-2 py-2"
 						>
-							<span class="mt-0.5 shrink-0 text-ink-gray-5">
+							<span class="shrink-0 text-ink-gray-5">
 								<span
 									class="block size-4"
 									:class="typeIcon(item.source_type)"
@@ -109,12 +93,6 @@
 									:title="item.path"
 								>
 									{{ item.title }}
-								</span>
-								<span
-									class="block truncate text-xs text-ink-gray-5"
-									:title="item.path"
-								>
-									{{ item.path }}
 								</span>
 							</span>
 							<router-link
@@ -136,9 +114,17 @@
 							</button>
 						</div>
 					</div>
-				</div>
+					<div class="hw-row flex-wrap">
+						<button type="button" class="hw-outline" @click="openPicker">
+							<span class="lucide-plus size-4" />{{ __('From courses') }}
+						</button>
+						<button v-if="!form.require_solution" type="button" class="hw-outline" @click="form.require_solution = true">
+							<span class="lucide-plus size-4" />{{ __('Solution as a file') }}
+						</button>
+					</div>
+				</section>
+				<HomeworkTopicPicker v-model="form.group" />
 				<HomeworkKeys
-					class="rounded-5 border border-outline-gray-2 p-3"
 					doctype="LMS Homework"
 					:docname="savedName"
 					@busy="keysBusy = $event"
@@ -147,29 +133,15 @@
 						Сохранить черновик и прикрепить ответы
 					</Button>
 				</HomeworkKeys>
-				<Button variant="ghost" @click="previewOpen = true">
-					<template #prefix><span class="lucide-eye size-4" /></template>
-					{{ __('Student preview') }}
-				</Button>
-				<Dialog v-model:open="previewOpen" :title="__('Student preview')" size="lg">
-					<template #default>
-						<div class="space-y-4">
-							<h2 class="break-words text-xl font-semibold">{{ form.title || __('Homework') }}</h2>
-							<HomeworkComment :text="form.details" formatted />
-							<div v-if="materials?.rows?.length">
-								<h3 class="mb-1 font-semibold">{{ __('Teacher materials') }}</h3>
-								<p v-for="file in materials.rows" :key="file.name" class="break-words text-sm">{{ file.file_name }}</p>
-							</div>
-							<h3 class="font-semibold">{{ __('Tasks') }}</h3>
-							<ul class="divide-y divide-outline-gray-2 rounded-5 border border-outline-gray-2 text-sm">
-								<li v-for="item in form.items" :key="item.source_type + item.name" class="px-3 py-2">{{ item.title }}</li>
-								<li v-if="form.require_solution" class="px-3 py-2">{{ __('Submit a solution file') }}</li>
-								<li v-if="!hasTasks" class="px-3 py-2">{{ __('No materials') }}</li>
-							</ul>
-						</div>
-					</template>
-					<template #actions><Button @click="previewOpen = false">{{ __('Back') }}</Button></template>
-				</Dialog>
+				<div class="hw-actions">
+					<button class="hw-outline" @click="previewOpen = true">
+						<span class="lucide-eye size-4" />{{ __('Student preview') }}
+					</button>
+					<button data-testid="homework-save-assign" class="hw-primary"
+						:disabled="keysBusy || !hasTasks || saving || !form.title.trim()" @click="saveHomework(true)">
+						{{ __('Proceed to assignment') }}<span class="lucide-arrow-right size-4" />
+					</button>
+				</div>
 			</div>
 			<HomeworkMaterialPicker
 				:open="pickerOpen"
@@ -180,48 +152,48 @@
 				@cancel="pickerOpen = false"
 			/>
 
-			<HomeworkAssignDialog
-				:open="assignDialogOpen"
-				:homework="savedName"
-				:preset-days="Number(form.days)"
-				:preset-student="String(route.query.student || '')"
-				@done="onAssigned"
-				@cancel="assignDialogOpen = false"
-			/>
 		</template>
-		<template #actions>
-			<div v-if="canManage" class="flex items-center justify-end gap-2">
-				<HeaderButton icon="lucide-x" :label="__('Cancel')" @click="close" />
-				<HeaderButton
-					data-testid="homework-save"
-					icon="lucide-save"
-					:disabled="keysBusy"
-					:label="isNew && !savedName ? __('Save draft') : __('Save')"
-					variant="subtle"
-					:loading="saving"
-					@click="saveHomework(false)"
-				/>
-				<HeaderButton
-					data-testid="homework-save-assign"
-					:label="__('Proceed to assignment')"
-					variant="solid"
-					:disabled="keysBusy || !hasTasks"
-					:loading="saving"
-					@click="saveHomework(true)"
-				/>
+	</HomeworkStep>
+	<HomeworkStep v-model:open="previewOpen" :title="__('Student preview')">
+		<div class="hw-ui hw-form">
+			<div class="hw-row flex-wrap">
+				<h1>{{ form.title || __('Homework') }}</h1>
+				<HomeworkStatus :work="{ status: 'To Do' }" />
 			</div>
-		</template>
-	</FormShell>
+			<HomeworkComment :text="form.details" formatted />
+			<div v-if="materials?.rows?.length">
+				<h3 class="mb-1 font-semibold">{{ __('Teacher materials') }}</h3>
+				<p v-for="file in materials.rows" :key="file.name" class="break-words text-sm">{{ file.file_name }}</p>
+			</div>
+			<h3 class="font-semibold">{{ __('Tasks') }}</h3>
+			<ul class="space-y-2">
+				<li v-for="(item,i) in form.items" :key="item.source_type + item.name" class="hw-row" :class="i ? 'min-h-10' : 'hw-surface'">
+					<span class="size-4 shrink-0" :class="typeIcon(item.source_type)" />{{ item.title }}
+				</li>
+				<li v-if="form.require_solution" class="px-3 py-2">{{ __('Submit a solution file') }}</li>
+				<li v-if="!hasTasks" class="px-3 py-2">{{ __('No materials') }}</li>
+			</ul>
+		</div>
+	</HomeworkStep>
+	<HomeworkAssignDialog
+		inline
+		:open="assignDialogOpen"
+		:homework="savedName"
+		:preset-days="Number(form.days)"
+		:preset-student="String(route.query.student || '')"
+		@done="onAssigned"
+		@cancel="assignDialogOpen = false"
+	/>
 </template>
 
 <script setup>
 import HomeworkTopicPicker from '@/components/HomeworkTopicPicker.vue'
+import HomeworkStatus from '@/components/HomeworkStatus.vue'
 import HomeworkComment from '@/components/HomeworkComment.vue'
-import { Button, Dialog, FormControl, createResource, toast } from 'frappe-ui'
+import { Button, FormControl, createResource, toast } from 'frappe-ui'
 import { computed, inject, nextTick, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
-import FormShell from '@/components/FormShell.vue'
-import HeaderButton from '@/components/HeaderButton.vue'
+import HomeworkStep from '@/components/HomeworkStep.vue'
 import HomeworkMaterialPicker from '@/components/Modals/HomeworkMaterialPicker.vue'
 import HomeworkKeys from '@/components/HomeworkKeys.vue'
 import HomeworkTeacherMaterials from '@/components/HomeworkTeacherMaterials.vue'
@@ -259,7 +231,6 @@ const form = reactive({
 // E05: an existing rich-text description opens in the editor; a plain-text
 // draft keeps the textarea until the teacher opts into formatting.
 const richDetails = ref(false)
-const addingTask = ref(false)
 const previewOpen = ref(false)
 const materials = ref(null)
 const hasTasks = computed(() => form.items.length > 0 || form.require_solution)

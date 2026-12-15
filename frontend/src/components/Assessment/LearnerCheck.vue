@@ -1,7 +1,8 @@
 <template>
 	<div
 		v-if="state !== 'hidden'"
-		class="my-3 flex flex-wrap items-center gap-2 text-sm"
+		class="flex flex-wrap items-center gap-2"
+		:class="assignment ? 'hw-small' : 'my-3 text-sm'"
 		aria-live="polite"
 	>
 		<span
@@ -21,15 +22,17 @@
 			</button>
 		</template>
 		<template v-else>
+			<button v-if="assignment && state !== 'unchanged'" type="button" class="hw-link"
+				:disabled="disabled || state !== 'ready'" @click="load(true)">Автопроверка</button>
 			<AutomaticCheckButton
-				v-if="state !== 'unchanged'"
+				v-if="!assignment && state !== 'unchanged'"
 				:disabled="disabled || state !== 'ready'"
 				@click="load(true)"
 			/>
 			<span v-if="message" class="font-medium text-ink-gray-8">{{
 				message
 			}}</span>
-			<span class="text-ink-gray-6">
+			<span v-if="!assignment || state !== 'unchanged' || !message" class="text-ink-gray-6">
 				{{
 					state === 'unchanged' && !message ? 'Проверка уже запрошена. ' : ''
 				}}Повторно — после добавления нового решения, не чаще раза в 15 минут.

@@ -439,7 +439,7 @@ vi.mock('@/components/HomeworkAttempts.vue', () => ({ default: {} }))
 const renderHomeworkRoute = async () => {
 	const router = createRouter({
 		history: createMemoryHistory(),
-		routes: routes.filter(route => route.name === 'HomeworkDetail'),
+		routes: routes.filter(route => ['HomeworkDetail', 'QuizPage', 'Lesson'].includes(String(route.name))),
 	})
 	await router.push('/homework/assignment/hw-1')
 	const wrapper = mount(RouterView, {
@@ -525,7 +525,7 @@ it('shows teacher instructions before progress and allows manual submission with
 	const { wrapper } = await renderHomeworkRoute()
 	const header = wrapper.get('[data-testid="homework-detail"] header')
 	expect(header.get('[data-testid="homework-comment"]').text()).toContain('Check the units')
-	expect(header.html().indexOf('homework-comment')).toBeLessThan(header.html().indexOf('homework-next-step'))
+	expect(header.html().indexOf('homework-comment')).toBeLessThan(wrapper.get('article').html().indexOf('homework-next-step'))
 	expect(wrapper.get('[data-testid="solution-submit-button"]').attributes('disabled')).toBeUndefined()
 	expect(wrapper.find('[data-testid="solution-upload-button"]').exists()).toBe(true)
 	wrapper.unmount()
@@ -544,7 +544,37 @@ it('keeps the original instructions under the new revision comment', async () =>
 	state.card = { needs_revision: 1, details: 'First note', last_revision_comment: 'Correct the units' }
 	const { wrapper } = await renderHomeworkRoute()
 	expect(wrapper.get('[data-testid="revision-banner"]').text()).toContain('Correct the units')
-	expect(wrapper.get('header details').text()).toContain('First note')
+	expect(wrapper.get('article header').text()).toContain('First note')
 	expect(wrapper.find('[data-testid="resubmit-button"]').exists()).toBe(true)
+	wrapper.unmount()
+})
+
+it('opens the embedded quiz directly when the lesson is already completed', async () => {
+	const lesson = { lesson: 'L1', label: 'Part 1', route: { type: 'lesson', course: 'chem', number: '1-1' } }
+	state.card = {
+		total_requirements: 4, completed_requirements: 3,
+		requirements: [
+			{ ...lesson, requirement_type: 'Open Lesson', status: 'Completed' },
+			{ ...lesson, requirement_type: 'Pass Quiz', quiz: 'Q1', status: 'Pending' },
+			{ requirement_type: 'Open Lesson', lesson: 'L2', label: 'Webinar', status: 'Completed' },
+			{ requirement_type: 'Open Lesson', lesson: 'L3', label: 'Practice', status: 'Completed' },
+		],
+	}
+	const { wrapper, router } = await renderHomeworkRoute()
+	const link = wrapper.get('[data-testid="homework-next-task"] [data-testid="attempt-Q1"]')
+	const target = router.resolve(link.attributes('href')!)
+	expect(target.name).toBe('QuizPage')
+	expect(target.params.quizID).toBe('Q1')
+	expect(target.query.hw).toBe('hw-1')
+	expect(wrapper.get('article').text().match(/Part 1/g)).toHaveLength(1)
+	expect(wrapper.find('[data-testid="accept-button"]').exists()).toBe(false)
+	wrapper.unmount()
+})
+
+it.each(['To Do', 'In Progress', 'Review', 'Done'])('shows teacher acceptance only for open work (%s)', async status => {
+	state.viewerCanTeach = true
+	state.card = { status }
+	const { wrapper } = await renderHomeworkRoute()
+	expect(wrapper.find('[data-testid="accept-button"]').exists()).toBe(status !== 'Done')
 	wrapper.unmount()
 })

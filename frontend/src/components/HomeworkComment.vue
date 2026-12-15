@@ -1,7 +1,6 @@
 <template>
 	<section v-if="visible" class="homework-note" data-testid="homework-comment">
-		<h2 class="flex items-center gap-2">
-			<span class="lucide-message-square-text size-4 shrink-0" aria-hidden="true" />
+		<h2>
 			{{ title || __('Teacher comment') }}
 		</h2>
 		<div
@@ -15,6 +14,7 @@
 </template>
 
 <script setup>
+import '@/styles/homework.css'
 import { computed } from 'vue'
 
 const props = defineProps({
@@ -31,27 +31,11 @@ const visible = computed(() => {
 </script>
 
 <style scoped>
-.homework-note {
-	padding: 13px 16px;
-	border-radius: 10px;
-	border-inline-start: 4px solid #e6a530;
-	background: #fff7e4;
-	color: #412f19;
-	font-size: 15px;
-	line-height: 1.5;
-	overflow-wrap: anywhere;
-}
-.homework-note h2 {
-	color: #875000;
-	font-size: 16px;
-	font-weight: 700;
-	margin-bottom: 5px;
-}
 .homework-note :deep(img) { max-width: 100%; height: auto; }
-.homework-note :deep(a) { color: #075f65; text-decoration: underline; }
+.homework-note :deep(a) { color: var(--hw-active); text-decoration: underline; }
 .homework-note :deep(ol) { list-style: decimal; }
 .homework-note :deep(ul) { list-style: disc; }
-.homework-note :deep(:is(ul, ol)) { padding-inline-start: 1.4em; }
-.homework-note :deep(p + p) { margin-top: .5em; }
+.homework-note :deep(:is(ul, ol)) { padding-inline-start: 24px; }
+.homework-note :deep(p + p) { margin-top: 8px; }
 .hw-details-rich { overflow-x: auto; }
 </style>

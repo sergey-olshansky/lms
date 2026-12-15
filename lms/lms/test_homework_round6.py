@@ -354,10 +354,15 @@ class TestRound6E06(Round6Base):
 
 	def test_submit_requires_file_then_moves_to_review(self):
 		assignment = self._done_assignment(require_solution=True)
+		self.assertFalse(homework_api.get_homework_assignment(assignment)["has_solution"])
 		with self.assertRaises(frappe.ValidationError):
 			homework_service.submit_solution(assignment)
 		solution = _file(self.student.name)
 		homework_attachments.attach_file(assignment, solution.name)
+		self.assertTrue(homework_api.get_homework_assignment(assignment)["has_solution"])
+		board = homework_api.get_homework_board(student=self.student.name)
+		cards = {card["name"]: card for column in board["columns"] for card in column["cards"]}
+		self.assertTrue(cards[assignment]["has_solution"])
 		result = homework_service.submit_solution(assignment)
 		self.assertEqual(result["status"], "Review")
 		self.assertTrue(

@@ -306,6 +306,8 @@ def get_homework(name: str) -> dict:
 		"name": doc.name,
 		"title": doc.title,
 		"days": doc.days,
+		"site_today": now_datetime().date().isoformat(),
+		"max_days": homework_service.MAX_HOMEWORK_DAYS,
 		"group": doc.group if _homework_group_table_exists() else None,
 		"archived": doc.archived,
 		"require_solution": bool(doc.require_solution),
@@ -798,7 +800,9 @@ def get_homework_board(
 				"quizzes_total",
 				"quizzes_completed",
 			],
-			order_by="due_at asc, assigned_at asc" if column_status != STATUS_DONE else "reviewed_at desc",
+			order_by=(
+				"reviewed_at desc, name desc" if column_status == STATUS_DONE else "due_at asc, assigned_at asc"
+			),
 			limit_page_length=depth if depth > BOARD_PAGE_SIZE else BOARD_PAGE_SIZE,
 			limit_start=0,
 		)
@@ -845,6 +849,14 @@ def _attach_continue_targets(rows: list) -> None:
 	)
 	placements = _lesson_route_lookup({row.lesson for row in reqs if row.lesson})
 
+	_mark_solution_files(rows)
+	course_names = {row.course for row in reqs if row.course}
+	titles = _homework_course_titles(course_names)
+	courses = {}
+	for req in reqs:
+		if req.course:
+			courses.setdefault(req.parent, {}).setdefault(req.course, titles.get(req.course, req.course))
+
 	targets: dict[str, dict] = {}
 	for row in reqs:
 		if row.status in {"Completed", "Completed Earlier", "Unavailable"}:
@@ -882,6 +894,35 @@ def _attach_continue_targets(rows: list) -> None:
 			}
 	for row in rows:
 		row["continue_target"] = targets.get(row.name)
+		row["course_titles"] = list(courses.get(row.name, {}).values())
+
+
+def _mark_solution_files(rows: list) -> None:
+	# Use the same scoped set as the board. A file task counts once, independent
+	# of the number of attached files. Don't expose names or URLs in this query.
+	needs_files = [row.name for row in rows if row.get("require_solution")]
+	with_files = (
+		set(
+			frappe.get_all(
+				"LMS Homework Attachment", filters={"assignment": ("in", needs_files)}, pluck="assignment"
+			)
+		)
+		if needs_files
+		else set()
+	)
+	for row in rows:
+		row["has_solution"] = row.name in with_files
+
+
+def _homework_course_titles(course_names: set) -> dict:
+	if not course_names:
+		return {}
+	return {
+		row.name: row.title
+		for row in frappe.get_all(
+			"LMS Course", filters={"name": ("in", list(course_names))}, fields=["name", "title"]
+		)
+	}
 
 
 def _lesson_numbers_by_course(courses: set) -> dict[str, dict[str, str]]:
@@ -1086,6 +1127,7 @@ def get_homework_assignment(name: str) -> dict:
 		"details": homework_materials.rewrite_detail_urls(doc.details or ""),
 		"require_solution": bool(doc.require_solution),
 		"manual_submission": bool(doc.manual_submission),
+		"has_solution": bool(doc.require_solution and homework_service._solution_files_present(doc.name)),
 		"solution_submitted_at": doc.solution_submitted_at,
 		"history": [
 			{
@@ -1113,16 +1155,7 @@ def get_homework_assignment(name: str) -> dict:
 	# the number. Course titles ship with the assignment itself (R18).
 	course_names = {row.course for row in doc.requirements if row.course}
 	lesson_routes = _lesson_route_lookup({row.lesson for row in doc.requirements if row.lesson})
-	payload["course_titles"] = (
-		{
-			row.name: row.title
-			for row in frappe.get_all(
-				"LMS Course", filters={"name": ("in", list(course_names))}, fields=["name", "title"]
-			)
-		}
-		if course_names
-		else {}
-	)
+	payload["course_titles"] = _homework_course_titles(course_names)
 	for formatted, row in zip(payload["requirements"], doc.requirements, strict=True):
 		placement = lesson_routes.get(row.lesson) if row.lesson else None
 		if placement:
@@ -1606,6 +1639,7 @@ def get_homework_overview(
 		limit_page_length=limit,
 		limit_start=offset,
 	)
+	_mark_solution_files(rows)
 	now = now_datetime()
 	for row in rows:
 		row["due_at_iso"] = datetime_to_iso(row.due_at)

@@ -1,56 +1,59 @@
 <template>
-	<div class="flex h-full min-w-0 flex-col overflow-y-auto">
+	<div class="hw-ui hw-desk flex h-full min-w-0 flex-col overflow-y-auto">
 		<PageHeader :breadcrumbs="breadcrumbs">
 			<template #actions>
 				<router-link :to="{ name: 'StudySchedule', query: student ? { student } : {} }" aria-label="Расписание занятий" title="Расписание занятий" class="inline-flex items-center gap-1 p-2 text-sm text-ink-gray-7">
 					<span class="lucide-calendar-days size-4"/><span class="hidden md:inline">Расписание</span>
 				</router-link>
-				<Button
+				<button
 					v-if="canCreateHomework"
-					variant="solid"
+					class="hw-primary"
 					@click="
 						router.push({
 							name: 'HomeworkNew',
 							query: { student: student || undefined },
 						})
 					"
-					>{{ __('Create homework') }}</Button
+					><span class="lucide-plus size-4" aria-hidden="true" />{{ __('New homework task') }}</button
 				>
 			</template>
 		</PageHeader>
 		<HomeworkWorkspaceTabs
 			v-if="canCreateHomework"
 			active="HomeworkExecution"
+			:review="isReviewQueue"
+			@queue="openQueue"
+			@assigned="openAssignments"
 			:student="student"
 		/>
 		<div class="flex flex-wrap items-center gap-3 px-4 py-3 md:px-6">
 			<div class="flex w-full flex-wrap items-center justify-between gap-2">
 				<h1 class="text-xl font-semibold text-ink-gray-9">
 					{{
-						overviewOpen
-							? __('Students')
+						isReviewQueue ? statusLabel('Review') : overviewOpen
+							? byStudent ? __('Students') : __('All assignments')
 							: canPickStudent
 								? __('Student board')
 								: __('My homework')
 					}}
 				</h1>
-				<div class="flex gap-1">
+				<div class="flex flex-wrap gap-1">
 					<Button
 						v-if="canPickStudent && student"
 						@click="openStudentBoard('')"
 						>{{ __('All students') }}</Button
 					>
-					<Button v-if="overviewOpen" @click="byStudent = !byStudent">{{
+					<Button v-if="overviewOpen && !isReviewQueue" @click="byStudent = !byStudent">{{
 						byStudent ? __('All assignments') : __('Students')
 					}}</Button>
-					<div v-else class="flex rounded-5 bg-surface-gray-2 p-1" role="group" :aria-label="__('Homework')">
+					<div v-else-if="!overviewOpen" class="flex rounded-5 bg-surface-gray-2 p-1" role="group" :aria-label="__('Homework')">
 						<button
 							v-for="mode in [false, true]"
 							:key="String(mode)"
 							type="button"
 							:aria-pressed="listMode === mode"
-							class="inline-flex items-center gap-1.5 rounded-4 px-3 py-1.5 text-sm"
-							:class="listMode === mode ? 'bg-surface-base font-medium text-ink-gray-9 shadow-sm' : 'text-ink-gray-6'"
+							class="inline-flex items-center gap-2 rounded-4 px-3 py-2 text-sm"
+							:class="listMode === mode ? 'bg-surface-base font-medium text-ink-gray-9' : 'text-ink-gray-6'"
 							@click="listMode = mode"
 						>
 							<span class="size-4" :class="mode ? 'lucide-list' : 'lucide-columns-3'" aria-hidden="true" />
@@ -67,12 +70,6 @@
 				data-testid="board-student-select"
 			/>
 		</div>
-		<HomeworkWeek
-			v-if="!canPickStudent && !cancelledOnly && week"
-			:week="week"
-			v-model:offset="weekOffset"
-			@open="openCard"
-		/>
 		<div class="flex flex-wrap items-center gap-2 px-4 pb-2 md:px-6">
 			<FormControl
 				type="text"
@@ -98,7 +95,7 @@
 					{{ __('Homework filters') }}
 				</summary>
 				<div
-					class="absolute start-0 top-full z-20 w-64 space-y-3 rounded-5 border border-outline-gray-2 bg-surface-base p-3 shadow-md"
+					class="hw-filters absolute top-full z-20 w-64 space-y-3 bg-surface-base p-4"
 				>
 					<Select
 						v-if="canPickStudent"
@@ -134,7 +131,7 @@
 					{{ statusLabel(label) }}: {{ count }}
 				</span>
 			</div>
-			<div v-if="byStudent" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+			<div v-if="byStudent" class="grid gap-2">
 				<button
 					v-for="person in overviewRows"
 					:key="person.student"
@@ -149,15 +146,15 @@
 						}}</strong>
 						<span class="lucide-chevron-right size-4" />
 					</span>
-					<span class="mt-4 flex flex-wrap gap-2 text-sm">
+					<span class="flex flex-wrap gap-4 text-sm">
 						<span>{{ __('Homework') }} · {{ person.total }}</span>
-						<span class="text-ink-blue-6"
-							>{{ __('In progress') }} · {{ person.active }}</span
+						<span class="hw-muted"
+							>{{ statusLabel('In Progress') }} · {{ person.active }}</span
 						>
-						<b v-if="person.review" class="text-ink-orange-6"
+						<b v-if="person.review" class="hw-muted"
 							>{{ statusLabel('Review') }} · {{ person.review }}</b
 						>
-						<span v-if="person.overdue" class="text-ink-red-5"
+						<span v-if="person.overdue" class="hw-muted"
 							>{{ __('Overdue') }} · {{ person.overdue }}</span
 						>
 					</span>
@@ -168,10 +165,10 @@
 			</div>
 			<div
 				v-else
-				class="overflow-x-auto rounded-6 border border-outline-gray-2"
+				class="hw-overview"
 			>
 				<table
-					class="w-full min-w-[580px] text-sm"
+					class="w-full text-sm"
 					data-testid="homework-overview"
 				>
 					<thead class="bg-surface-gray-1 text-left text-xs text-ink-gray-5">
@@ -200,40 +197,24 @@
 								>
 									{{ row.title }}
 								</router-link>
-								<p v-if="row.require_solution && !row.total_requirements" class="mt-1 text-xs text-ink-gray-6">
-									{{ __('Submit a solution file') }}
-								</p>
-								<p v-else class="mt-1 text-xs text-ink-gray-5">
-									{{
-										__('{0} of {1} items completed').format(
-											String(row.completed_requirements),
-											String(row.total_requirements)
-										)
-									}}
-									·
-									{{
-										__('Tests: {0}/{1}').format(
-											String(row.quizzes_completed),
-											String(row.quizzes_total)
-										)
-									}}
+								<p v-if="workProgress(row).total" class="mt-1 hw-small">
+									{{ __('{0} of {1} items completed').format(
+										String(workProgress(row).completed), String(workProgress(row).total)
+									) }}
+									<span v-if="row.quizzes_total">
+										· {{ __('Tests: {0}/{1}').format(String(row.quizzes_completed), String(row.quizzes_total)) }}
+									</span>
 								</p>
 							</td>
 							<td class="px-3 py-2">
-								{{ statusLabel(row.status) }}
+								{{ statusLabel(row.status, row.needs_revision) }}
 								<router-link
 									v-if="row.awaiting_quiz_review"
 									:to="{ name: 'HomeworkDetail', params: { assignmentID: row.name } }"
-									class="mt-1 block text-sm font-medium text-ink-blue-6 underline"
+									class="mt-1 block text-sm font-medium hw-muted underline"
 								>
 									{{ __('Review quiz answers') }}
 								</router-link>
-								<span
-									v-if="row.needs_revision"
-									class="ml-1 rounded-4 bg-surface-orange-1 px-1.5 py-0.5 text-xs text-ink-orange-5"
-								>
-									{{ __('Needs rework') }}
-								</span>
 								<p
 									v-if="row.blocking_reason"
 									class="mt-1 max-w-56 text-xs text-ink-gray-5"
@@ -242,11 +223,13 @@
 								</p>
 							</td>
 							<td class="px-3 py-2">
-								<span :class="row.overdue ? 'text-ink-red-5' : ''">
+								<span :class="row.overdue ? 'hw-muted' : ''">
 									{{ siteWallClockShort(row.due_at_iso) }}
 								</span>
 							</td>
 							<td class="px-3 py-2">
+								<button v-if="mayAccept(row)" type="button" class="quick-accept" :disabled="!!opening"
+									:data-testid="'overview-accept-' + row.name" @click="openAcceptance(row)">{{ __('Accept this work') }}</button>
 								<Button
 									variant="ghost"
 									size="sm"
@@ -345,157 +328,55 @@
 					v-for="column in columns"
 					:key="column.status"
 					v-show="!statusFilter || column.status === statusFilter"
-					class="board-column min-w-0 rounded-7"
+					class="board-column min-w-0"
 					:data-status="column.status"
 					:aria-label="statusLabel(column.status)"
 					:data-testid="`board-column-${column.status}`"
 				>
-					<header class="flex items-center justify-between px-3 pt-3">
-						<span class="text-sm font-medium text-ink-gray-7">
-							{{ statusLabel(column.status) }}
-						</span>
-						<span
-							class="rounded-4 bg-surface-gray-4 px-1.5 py-0.5 text-xs text-ink-gray-6"
-							:data-testid="`board-count-${column.status}`"
-						>
-							{{ column.count }}
-						</span>
+					<header class="hw-split">
+						<strong>{{ statusLabel(column.status) }}</strong>
+						<span class="hw-muted" :data-testid="'board-count-' + column.status">{{ column.count }}</span>
 					</header>
-					<p class="px-3 pt-1 text-xs text-ink-gray-5">
-						{{ columnHint(column.status) }}
-					</p>
-
-					<div class="flex flex-col gap-3 p-2">
-						<p
-							v-if="!column.cards.length"
-							class="px-1 py-3 text-center text-xs text-ink-gray-5"
-						>
-							{{ __('Nothing here') }}
-						</p>
-
-						<article
-							v-for="card in column.cards"
-							:key="card.name"
-							class="cursor-pointer rounded-6 border border-outline-gray-2 bg-surface-base p-3 shadow-sm transition-shadow hover:shadow-md"
-							:data-testid="`board-card-${card.name}`"
-							tabindex="0"
-							role="button"
-							:aria-label="card.title"
-							@click="openCard(card)"
-							@keydown.enter.self="openCard(card)"
-							@keydown.space.self.prevent="openCard(card)"
-						>
-							<h4
-								class="break-words text-base font-semibold leading-5 text-ink-gray-9"
-								:title="card.title"
-							>
-								{{ card.title }}
-							</h4>
-							<p v-if="!canPickStudent" class="mt-1 text-xs text-ink-gray-5">
-								{{ card.teacher_name }}
-							</p>
-
-							<div class="mt-2 flex flex-wrap items-center gap-1">
-								<span
-									class="rounded-4 px-1.5 py-0.5 text-xs"
-									:class="
-										card.overdue
-											? 'bg-surface-red-2 text-ink-red-5'
-											: 'bg-surface-gray-3 text-ink-gray-7'
-									"
-								>
-									<span
-										:class="
-											card.overdue ? 'lucide-alarm-clock' : 'lucide-calendar'
-										"
-										class="mr-1 inline-block size-3 align-[-2px]"
-										aria-hidden="true"
-									/>
-									{{ dueLabel(card) }}
-									{{ card.overdue ? ' · ' + __('Overdue') : '' }}
-								</span>
-								<span
-									v-if="card.submitted_late"
-									class="rounded-4 bg-surface-orange-1 px-1.5 py-0.5 text-xs text-ink-orange-5"
-								>
-									{{ __('Submitted after the deadline') }}
-								</span>
-								<span
-									v-if="card.needs_revision"
-									class="rounded-4 bg-surface-orange-1 px-1.5 py-0.5 text-xs text-ink-orange-6"
-								>
-									{{ __('Needs rework') }}
-								</span>
+					<p v-if="!column.cards.length" class="p-2 hw-small">{{ __('Nothing here') }}</p>
+					<article v-for="card in visibleCards(column)" :key="card.name"
+						class="hw-tile" :data-testid="'board-card-' + card.name">
+						<button class="tile-details" type="button" @click="openCard(card)">
+							<span v-if="card.course_titles?.length || !canPickStudent" class="hw-small" :title="card.course_titles?.join(' · ')">
+								{{ card.course_titles?.[0] || card.teacher_name }}
+								<template v-if="card.course_titles?.length > 1"> +{{ card.course_titles.length - 1 }}</template>
+							</span>
+							<strong>{{ card.title }}</strong>
+							<span v-if="listMode || card.needs_revision" class="hw-state">{{ statusLabel(card.status, card.needs_revision) }}</span>
+							<span v-if="card.needs_revision && card.last_revision_comment" class="line-clamp-2 hw-small">{{ card.last_revision_comment }}</span>
+							<span v-if="card.status === 'Done' && card.reviewed_at" class="hw-small">{{ __('Accepted homework') }} {{ acceptedDate(card.reviewed_at) }}</span>
+							<span v-else-if="card.status === 'Review'" class="hw-small">{{ card.submitted_late ? __('Submitted after the deadline') : __('Awaiting teacher review') }}</span>
+							<span v-else-if="card.due_at_iso" class="hw-small" :title="formatDueAt(card.due_at_iso)">
+								{{ card.overdue ? __('Deadline passed') : __('Due by') }} {{ siteWallClock(card.due_at_iso).slice(0,10) }}
+							</span>
+							<span v-if="card.require_solution && !card.has_solution && card.status !== 'Done'" class="hw-small">{{ __('Submit a solution file') }}</span>
+						</button>
+						<div v-if="card.status !== 'Done' && !cancelledOnly" class="hw-row tile-footer">
+							<div v-if="workProgress(card).total" class="flex flex-1 items-center gap-2 min-w-0">
+								<progress :value="workProgress(card).completed" :max="workProgress(card).total" :aria-label="__('Tasks')" />
+								<span class="hw-small whitespace-nowrap">{{ __('{0} of {1}').format(String(workProgress(card).completed), String(workProgress(card).total)) }}</span>
 							</div>
+							<button v-if="canPickStudent && mayAccept(card)" class="quick-accept" :disabled="!!opening"
+								:data-testid="'board-accept-' + card.name" @click="openAcceptance(card)">{{ __('Accept this work') }}</button>
+						</div>
+					</article>
+					<button v-if="limited(column)" class="hw-link" :aria-expanded="expanded" :disabled="expanding"
+						data-testid="show-all-accepted" @click="toggleAccepted(column)">
+						{{ expanding ? __('Loading…') : expanded ? __('Collapse') : __('Show all') }}
+						<span :class="expanded ? 'lucide-chevron-up' : 'lucide-chevron-down'" class="size-4" aria-hidden="true" />
+					</button>
+					<button v-if="column.has_more && (!limited(column) || expanded)" class="hw-link" @click="loadMore(column.status)">{{ __('Load more') }}</button>
 
-							<div v-if="card.total_requirements" class="mt-2">
-								<div
-									class="h-1.5 w-full overflow-hidden rounded-full bg-surface-gray-3"
-								>
-									<div
-										class="card-progress h-full rounded-full"
-										:style="{ width: progressPercent(card) + '%' }"
-									/>
-								</div>
-								<p class="mt-1 text-xs text-ink-gray-6">
-									{{ progressLine(card) }}
-									<template v-if="card.quizzes_total">
-										· {{ __('quizzes') }}
-									</template>
-								</p>
-							</div>
-
-							<div v-if="card.require_solution" class="mt-2 flex items-center gap-1 text-xs text-ink-gray-7">
-								<span class="lucide-file-up size-4 shrink-0" aria-hidden="true" />
-								{{ __('Submit a solution file') }}
-							</div>
-							<div v-if="card.needs_revision && card.last_revision_comment"
-								class="mt-2 line-clamp-3 break-words rounded-4 bg-surface-orange-1 p-2 text-sm text-ink-orange-7">
-								{{ card.last_revision_comment }}
-							</div>
-							<Button
-								v-if="
-									!canPickStudent && !cancelledOnly &&
-									(card.continue_target || card.manual_submission || card.require_solution || card.needs_revision) &&
-									['To Do', 'In Progress'].includes(column.status)
-								"
-								variant="outline"
-								size="sm"
-								class="mt-2 w-full"
-								@click.stop="continueCard(card)"
-							>
-								{{
-									column.status === 'To Do'
-										? __('Start homework')
-										: card.continue_target && !card.needs_revision ? __('Continue homework') : __('Open homework')
-								}}
-							</Button>
-							<Button
-								v-if="canPickStudent"
-								class="mt-3 w-full"
-								:variant="column.status === 'Review' ? 'solid' : 'outline'"
-								@click.stop="openCard(card)"
-								>{{
-									column.status === 'Review'
-										? __('Review homework')
-										: __('Progress and tests')
-								}}</Button
-							>
-						</article>
-
-						<Button
-							v-if="column.has_more"
-							variant="subtle"
-							size="sm"
-							class="w-full"
-							@click="loadMore(column.status)"
-						>
-							{{ __('Load more') }}
-						</Button>
-					</div>
 				</section>
 			</div>
 		</div>
+		<HomeworkWeek v-if="!canPickStudent && !cancelledOnly && week" :week="week"
+			v-model:offset="weekOffset" @open="openCard" class="mt-6" />
+		<HomeworkAcceptDialog v-if="accepting" :work="accepting" @close="accepting = null" @accepted="afterAccept" />
 	</div>
 </template>
 
@@ -521,39 +402,17 @@ import HomeworkStudentPicker from '@/components/HomeworkStudentPicker.vue'
 import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
 import Select from '@/components/Controls/Select.vue'
 import BooleanSwitch from '@/components/Controls/BooleanSwitch.vue'
-import { lessonRouteParams, progressLine } from '@/utils/homeworkSelection'
+import '@/styles/homework.css'
+import HomeworkAcceptDialog from '@/components/HomeworkAcceptDialog.vue'
+import { homeworkStatus as statusLabel, workProgress, mayAccept } from '@/utils/homeworkUI'
 import { resourceErrorMessage } from '@/utils/resource'
-import { siteWallClockShort } from '@/utils/dueDate'
+import { siteWallClockShort, siteWallClock, formatDueAt } from '@/utils/dueDate'
 
 const route = useRoute()
 const router = useRouter()
 const user = inject('$user')
 
 const BOARD_STATUSES = ['To Do', 'In Progress', 'Review', 'Done']
-const STATUS_LABELS = {
-	'To Do': 'To Do',
-	'In Progress': 'In Progress',
-	Review: 'Awaiting teacher review',
-	Done: 'Homework accepted',
-}
-const statusLabel = (status) => __(STATUS_LABELS[status] || status)
-const columnHint = (status) => {
-	const hints = canPickStudent.value
-		? {
-				'To Do': 'The student has not started yet.',
-				'In Progress': 'The student is completing the homework.',
-				Review: 'Open the work to accept it or return it with a comment.',
-				Done: 'Accepted by the teacher.',
-			}
-		: {
-				'To Do': 'Open the card to start.',
-				'In Progress': 'Finish the checklist and required tests.',
-				Review: 'Waiting for the teacher to check.',
-				Done: 'Accepted by the teacher.',
-			}
-	return __(hints[status] || '')
-}
-
 const canPickStudent = computed(() =>
 	Boolean(
 		user.data?.is_moderator ||
@@ -587,6 +446,33 @@ const weekOffset = ref(0)
 const week = ref(null)
 const boardLoaded = ref(false)
 const offsets = ref({})
+const expanded = ref(false)
+const expanding = ref(false)
+const acceptedLimit = 3
+const limited = column => column.status === 'Done' && !listMode.value && !cancelledOnly.value && column.count > acceptedLimit
+const visibleCards = column => limited(column) && !expanded.value ? column.cards.slice(0, acceptedLimit) : column.cards
+const acceptedDate = value => String(value).slice(0,10).split('-').reverse().join('.')
+async function toggleAccepted(column) {
+	if (expanded.value) {
+		expanded.value = false
+		return
+	}
+	if (!column.has_more) {
+		expanded.value = true
+		return
+	}
+	expanding.value = true
+	const generation = boardGeneration + 1
+	try {
+		await fetchBoard({ offsets: { ...offsets.value, Done: column.count } })
+		if (generation === boardGeneration) expanded.value = true
+	} catch {
+		// fetchBoard already reports the failure and restores the loaded depth.
+	} finally {
+		expanding.value = false
+	}
+}
+
 
 // R11: every fetch carries a generation number; a late answer of an earlier
 // generation is dropped, so fast student switches can never paint the previous
@@ -653,6 +539,8 @@ const applyBoard = (data, { merge }) => {
 }
 
 const reloadBoard = () => {
+	expanded.value = false
+	expanding.value = false
 	// A different board target means no card of the previous one may linger on
 	// screen while the fetch is in flight (spec 5.1: the client cache is
 	// re-isolated on student change), and paging resets with it.
@@ -685,7 +573,10 @@ watch(
 				recalled: cancelledOnly.value ? 1 : undefined,
 			},
 		})
-		if (!(canPickStudent.value && !student.value)) reloadBoard()
+		if (canPickStudent.value && !student.value) {
+			++boardGeneration
+			expanded.value = false
+		} else reloadBoard()
 	}
 )
 
@@ -720,7 +611,7 @@ const statusOptions = computed(() => [
 // zone and disagree with the dialog and the detail page.
 // E08: the teacher's cross-student overview -- one table of every issued
 // assignment with full server-side counts and paging.
-const byStudent = ref(true)
+const byStudent = ref(route.query.status !== 'Review')
 const listMode = ref(false)
 const overviewOpen = ref(false)
 const overviewOffset = ref(0)
@@ -813,61 +704,50 @@ watch(student, () => {
 const openStudentBoard = (studentName) => {
 	search.value = ''
 	cancelledOnly.value = false
+	if (isReviewQueue.value && studentName) statusFilter.value = ''
 	student.value = studentName
 }
-const dueLabel = (card) => siteWallClockShort(card.due_at_iso || '')
+const isReviewQueue = computed(() => overviewOpen.value && !byStudent.value && statusFilter.value === 'Review')
+function openQueue() {
+	openStudentBoard('')
+	byStudent.value = false
+	overdueOnly.value = false
+	statusFilter.value = 'Review'
+}
+function openAssignments() {
+	openStudentBoard('')
+	byStudent.value = true
+	statusFilter.value = ''
+}
 
-const progressPercent = (card) =>
-	card.total_requirements
-		? Math.round((card.completed_requirements / card.total_requirements) * 100)
-		: 0
+const opening = ref('')
+const accepting = ref(null)
+watch([student, search, statusFilter, courseFilter, overdueOnly, cancelledOnly, byStudent], () => {
+	accepting.value = null
+	opening.value = ''
+})
+async function openAcceptance(card) {
+	if (opening.value || !canPickStudent.value || cancelledOnly.value || !mayAccept(card)) return
+	opening.value = card.name
+	try {
+		const work = await call('lms.lms.homework_api.get_homework_assignment', { name: card.name })
+		if (opening.value !== card.name) return
+		if (!work.viewer_can_teach || !mayAccept(work)) return afterAccept()
+		accepting.value = work
+	} catch (error) {
+		toast.error(resourceErrorMessage(error, __('Error')))
+	} finally {
+		if (opening.value === card.name) opening.value = ''
+	}
+}
+function afterAccept() {
+	accepting.value = null
+	if (overviewOpen.value) loadOverview()
+	else fetchBoard().catch(() => {})
+}
 
 const openCard = (card) => {
 	router.push({ name: 'HomeworkDetail', params: { assignmentID: card.name } })
-}
-
-const continueCard = async (card) => {
-	const target = card.continue_target
-	if (!target || card.status === 'To Do' || card.needs_revision) return openCard(card)
-	// R10: continuing straight from the card IS the student starting the work
-	// -- the card's first open is recorded before the jump, and a teacher's
-	// preview open is simply refused by the server.
-	try {
-		await call('lms.lms.homework_api.open_homework', { assignment: card.name })
-	} catch {
-		// Teacher preview or already started: either way, the jump proceeds.
-	}
-	if (target.type === 'assignment' && target.assignment) {
-		router.push({
-			name: 'AssignmentSubmission',
-			params: { assignmentID: target.assignment, submissionName: 'new' },
-			query: { hw: card.name },
-		})
-	} else if (target.type === 'lesson' && target.course && target.number) {
-		router.push({
-			name: 'Lesson',
-			params: {
-				courseName: target.course,
-				...lessonRouteParams(target.number),
-			},
-			query: { hw: card.name },
-		})
-	} else if (target.type === 'quiz' && target.quiz) {
-		router.push({
-			name: 'QuizPage',
-			params: { quizID: target.quiz },
-			query: { hw: card.name },
-		})
-	} else if (target.type === 'folder' && target.folder) {
-		// Task #41: continue straight into the folder's real gallery.
-		router.push({
-			name: 'CourseFolder',
-			params: { courseName: target.course, folderName: target.folder },
-			query: { hw: card.name },
-		})
-	} else {
-		openCard(card)
-	}
 }
 
 const loadMore = (status) => {
@@ -890,7 +770,7 @@ const loadMore = (status) => {
 // loaded card and updates its content in place), so switching tabs can never
 // trade the board for one stale-offset page of itself.
 const refetchIfIdle = () => {
-	if (document.visibilityState !== 'visible') return
+	if (document.visibilityState !== 'visible' || accepting.value || expanding.value) return
 	if (overviewOpen.value) loadOverview()
 	else fetchBoard({ merge: true })
 }
@@ -910,86 +790,53 @@ usePageMeta(() => ({ title: __('Homework workspace') }))
 </script>
 
 <style scoped>
-.student-card {
-	padding: 18px;
-	border: 1px solid var(--outline-gray-2);
-	border-radius: 14px;
-	text-align: start;
-	color: var(--ink-gray-8);
-	transition:
-		border-color 0.15s,
-		box-shadow 0.15s;
+.hw-desk { gap: 8px }
+.hw-filters, .hw-overview { border: var(--hw-line); border-radius: var(--hw-card) }
+.hw-filters { inset-inline-end: 0 }
+.hw-overview { overflow: hidden }
+.hw-overview td:last-child { text-align: end }
+@media (max-width: 880px) {
+	.hw-overview, .hw-overview :is(table,tbody) { display: block; border: 0 }
+	.hw-overview thead { position: absolute; clip-path: inset(50%); height: 1px; overflow: hidden }
+	.hw-overview tr { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-block: 16px }
+	.hw-overview td { padding: 0; min-width: 0 }
+	.hw-overview td:is(:first-child,:nth-child(2),:last-child) { width: 100%; text-align: start }
+	.hw-overview td:first-child { font-weight: 600 }
+	.hw-overview td:last-child { display: flex; align-items: center; justify-content: space-between }
 }
-.student-card:hover {
-	border-color: var(--outline-teal-5);
-	box-shadow: 0 3px 12px var(--surface-alpha-gray-2);
+@media (max-width: 640px) { .hw-filters { inset-inline: 0 auto } }
+.student-card, .tile-details { display: flex; gap: 8px; text-align: start; min-width: 0 }
+.student-card { flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 16px; border-radius: var(--hw-card) }
+.student-card:hover { background: var(--hw-soft) }
+.person-initial { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--hw-edge) }
+.board-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-items: start; margin-top: 8px }
+.board-column { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; padding: 12px; background: var(--hw-soft); border-radius: var(--hw-card) }
+.board-column > header { padding: 4px }
+.hw-tile { position: relative; display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; border: var(--hw-line); border-radius: var(--hw-card); background: var(--hw-paper); padding: 16px }
+.hw-tile:hover { border-color: var(--hw-muted) }
+.tile-details { align-items: stretch; flex-direction: column; font-size: 14px; line-height: 20px; font-weight: 400 }
+.tile-details::after { content: ''; position: absolute; inset: 0; border-radius: var(--hw-card) }
+.tile-details .hw-state { width: fit-content; font-size: 12px; line-height: 16px; min-height: 24px; padding: 4px 8px; border-radius: var(--hw-control) }
+.hw-ui .tile-footer { gap: 16px }
+.hw-ui .tile-footer progress { flex: 1; min-width: 0; height: 4px }
+.quick-accept { position: relative; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--hw-muted); padding: 0 8px; min-height: 40px; flex-shrink: 0 }
+.tile-footer .quick-accept { margin: -12px -8px -12px auto }
+.quick-accept:is(:hover,:focus-visible) { color: var(--hw-active); text-decoration: underline; text-underline-offset: 4px }
+.board-column > .hw-link { color: var(--hw-active); min-height: 40px }
+@media (max-width: 1280px) {
+	.board-grid { gap: 12px }
+	.board-column { padding: 8px }
+	.hw-tile { padding: 12px }
 }
-.person-initial {
-	display: grid;
-	place-items: center;
-	width: 38px;
-	height: 38px;
-	background: var(--surface-teal-2);
-	color: var(--ink-teal-7);
-	font-weight: 600;
-	border-radius: 50%;
-}
-.board-grid {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 224px), 1fr));
-	gap: 14px;
-	align-items: start;
-}
-.board-column {
-	--tone: var(--ink-gray-5);
-	border-top: 3px solid var(--tone);
-	background: color-mix(in srgb, var(--tone) 7%, var(--surface-base));
-}
-.board-column[data-status='In Progress'] {
-	--tone: var(--surface-blue-7);
-}
-.board-column[data-status='Review'] {
-	--tone: var(--surface-orange-7);
-}
-.board-column[data-status='Done'] {
-	--tone: var(--surface-teal-7);
-}
-.card-progress {
-	background: var(--tone);
-}
-.list-mode {
-	grid-template-columns: 1fr;
-}
-.list-mode article {
-	display: grid;
-	grid-template-columns: minmax(0, 2fr) 1fr 1fr auto;
-	align-items: center;
-	gap: 12px;
-}
-.list-mode article .line-clamp-3 {
-	grid-column: 1 / -1;
-}
-.list-mode article p,
-.list-mode article div,
-.list-mode article button {
-	margin-top: 0;
-}
-.list-mode article > p {
-	display: none;
-}
-@media (max-width: 720px) {
-	.board-grid {
-		grid-template-columns: 1fr;
-	}
-	.list-mode article {
-		display: block;
-	}
-	.list-mode article div,
-	.list-mode article button {
-		margin-top: 8px;
-	}
-	.board-column:has(article) {
-		order: -1;
-	}
+@media (max-width: 1136px) { .board-grid { grid-template-columns: repeat(2, minmax(0,1fr)) } }
+.board-grid.list-mode { grid-template-columns: minmax(0,1fr) }
+.list-mode .board-column { background: transparent; padding: 0 }
+.list-mode .hw-tile { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; border: 0; border-bottom: var(--hw-line); border-radius: 0 }
+.list-mode .tile-details { flex: 1 1 256px; gap: 4px }
+.list-mode .tile-footer { flex: 0 1 224px; width: 100% }
+@media (max-width: 640px) {
+	.board-grid { grid-template-columns: minmax(0,1fr); gap: 24px }
+	.board-column { padding: 12px }
+	.hw-tile { padding: 16px }
 }
 </style>

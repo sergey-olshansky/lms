@@ -13404,3 +13404,99 @@ msgstr "Вернуться к сдаче работы"
 
 msgid "Waiting for student submission"
 msgstr "Ученик ещё не отправил работу"
+
+msgid "Homework needs changes"
+msgstr "На доработке"
+
+msgid "Homework to do"
+msgstr "К выполнению"
+
+msgid "Homework in progress"
+msgstr "В работе"
+
+msgid "Homework in review"
+msgstr "На проверке"
+
+msgid "Accepted homework"
+msgstr "Принята"
+
+msgid "Accept homework"
+msgstr "Принять работу"
+
+msgid "Accept this work"
+msgstr "Принять"
+
+msgid "Remaining tasks"
+msgstr "Что осталось"
+
+msgid "Progress is kept. The student will no longer be able to edit the solution."
+msgstr "Прогресс сохранится. После приёмки ученик не сможет изменить решение."
+
+msgid "The student has not submitted this version yet. Accepting will close it for editing."
+msgstr "Ученик ещё не отправил эту версию. После приёмки изменить решение будет нельзя."
+
+msgid "Required solution file is missing"
+msgstr "Не приложен обязательный файл с решением"
+
+msgid "Deadline passed"
+msgstr "Срок истёк"
+
+msgid "Due by"
+msgstr "До"
+
+msgid "The teacher accepted your work. The remaining tasks are optional."
+msgstr "Работа принята. Оставшиеся задания выполнять не нужно."
+
+msgid "Attempts exhausted"
+msgstr "Попытки закончились"
+
+msgid "After this quiz the homework will be sent for review automatically."
+msgstr "После теста работа автоматически уйдёт на проверку."
+
+msgid "After this task the homework will be sent for review automatically."
+msgstr "После этого задания работа автоматически уйдёт на проверку."
+
+msgid "Take quiz"
+msgstr "Пройти тест"
+
+msgid "Open lesson"
+msgstr "Открыть урок"
+
+msgid "Lesson material"
+msgstr "Материал к тесту"
+
+msgid "Student solution"
+msgstr "Решение ученика"
+
+msgid "My solution"
+msgstr "Моё решение"
+
+msgid "Attach a file"
+msgstr "Прикрепить файл"
+
+msgid "Show all"
+msgstr "Показать все"
+
+msgid "From courses"
+msgstr "Из курсов"
+
+msgid "Solution as a file"
+msgstr "Решение файлом"
+
+msgid "Submission deadline"
+msgstr "Срок сдачи"
+
+msgid "Tomorrow"
+msgstr "Завтра"
+
+msgid "In three days"
+msgstr "Через 3 дня"
+
+msgid "In a week"
+msgstr "Через неделю"
+
+msgid "New homework task"
+msgstr "Создать ДЗ"
+
+msgid "Send back to student"
+msgstr "На доработку"

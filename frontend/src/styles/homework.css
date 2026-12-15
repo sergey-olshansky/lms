@@ -1,0 +1,100 @@
+.hw-ui, .homework-note {
+	--hw-accent: #087b71;
+	--hw-active: #06675f;
+	--hw-wash: #e9f6f3;
+	--hw-ink: #233039;
+	--hw-muted: #576975;
+	--hw-soft: #f5f7f8;
+	--hw-paper: #fff;
+	--hw-edge: #dce4e7;
+	--hw-line: 1px solid var(--hw-edge);
+	--hw-control: 8px;
+	--hw-card: 16px;
+	color: var(--hw-ink);
+	font-size: 14px;
+	line-height: 20px;
+	overflow-wrap: anywhere;
+}
+.hw-ui :is(h1,h2,h3,strong,b), .homework-note h2 { font-weight: 600 }
+.hw-ui h1 { font-size: 24px; line-height: 32px }
+.hw-ui :is(h2,h3), .homework-note h2 { font-size: 16px; line-height: 24px }
+.hw-ui p, .homework-note :is(p,.hw-details-rich) { max-width: 65ch }
+.hw-ui .hw-muted { color: var(--hw-muted) }
+.hw-ui .hw-small { color: var(--hw-muted); font-size: 12px; line-height: 16px }
+.hw-ui.hw-actions, .hw-ui .hw-actions, .hw-ui.hw-row, .hw-ui .hw-row, .hw-ui .hw-split {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+.hw-ui .hw-split { justify-content: space-between; gap: 16px }
+.hw-ui.hw-actions, .hw-ui .hw-actions { flex-wrap: wrap; justify-content: flex-end; gap: 12px }
+.hw-ui .hw-link, .hw-ui .hw-primary, .hw-ui .hw-outline, .hw-ui .file-download {
+	display: inline-flex;
+	justify-content: center;
+	align-items: center;
+	gap: 8px;
+	min-height: 32px;
+	color: var(--hw-muted);
+	border-radius: var(--hw-control);
+	font-weight: 500;
+	font-size: 14px;
+	line-height: 20px;
+}
+.hw-ui :is(.hw-link,.file-download):is(:hover,:focus-visible) {
+	color: var(--hw-active);
+	text-decoration: underline;
+	text-underline-offset: 4px;
+}
+.hw-ui :is(.hw-primary,.hw-outline) { min-height: 40px; padding: 8px 16px; flex-shrink: 0 }
+.hw-ui .hw-primary { background: var(--hw-accent); color: white }
+.hw-ui .hw-primary:hover:not(:disabled) { background: var(--hw-active) }
+.hw-ui .hw-outline { border: var(--hw-line); color: var(--hw-ink) }
+.hw-ui .hw-outline:hover { background: var(--hw-soft) }
+.hw-ui :is(.hw-primary,.hw-outline,.hw-link):disabled { opacity: .5; cursor: default }
+.hw-ui :is(button,a):focus-visible { outline: 2px solid var(--hw-accent); outline-offset: 2px }
+.hw-ui .hw-surface, .homework-note { padding: 16px 24px; border-radius: var(--hw-card); background: var(--hw-soft) }
+.homework-note { background: var(--hw-wash); font-size: 16px; line-height: 24px }
+.homework-note h2 { color: var(--hw-active); margin-bottom: 8px }
+.hw-ui .hw-state {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	background: var(--hw-wash);
+	color: var(--hw-active);
+	border-radius: var(--hw-card);
+	padding: 4px 12px;
+	min-height: 32px;
+	font-weight: 500;
+	white-space: nowrap;
+}
+.hw-ui .hw-state > span, .hw-ui .hw-link > [aria-hidden=true] { width: 16px; height: 16px }
+.hw-ui progress {
+	appearance: none;
+	border: 0;
+	width: 96px;
+	height: 8px;
+	border-radius: var(--hw-control);
+	background: var(--hw-edge);
+	color: var(--hw-accent);
+	overflow: hidden;
+}
+.hw-ui progress::-webkit-progress-bar { background: var(--hw-edge) }
+.hw-ui progress::-webkit-progress-value { background: var(--hw-accent); border-radius: inherit }
+.hw-ui progress::-moz-progress-bar { background: var(--hw-accent) }
+.hw-ui.hw-dialog, .hw-ui.hw-form { display: flex; flex-direction: column; gap: 24px }
+.hw-ui .hw-files { display: grid; gap: 4px }
+.hw-ui .hw-files .file-download { flex-shrink: 0; font-size: 12px }
+.hw-ui .hw-files .hw-file { min-height: 40px; gap: 8px }
+.hw-ui .hw-file .file-name { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.hw-ui .hw-file .file-name:hover { text-decoration: underline }
+.hw-ui .hw-files .solution-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center }
+@media (max-width: 640px) {
+	.hw-ui h1 { font-size: 20px; line-height: 28px }
+	.hw-ui .hw-state { gap: 4px; padding: 4px 8px; min-height: 24px; font-size: 12px; line-height: 16px }
+	.hw-ui progress { width: 72px }
+	.hw-ui .hw-surface, .homework-note { padding: 16px }
+	.homework-note { font-size: 14px; line-height: 20px }
+	.hw-ui :is(.hw-primary,.hw-outline) { min-height: 48px; padding: 8px 12px }
+	.hw-ui .hw-dialog .hw-actions { flex-wrap: wrap }
+}

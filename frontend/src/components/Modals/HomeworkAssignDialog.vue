@@ -1,14 +1,15 @@
 <template>
-	<Dialog
+	<component
+		:is="inline ? HomeworkStep : Dialog"
 		:open="open"
 		:title="__('Assign homework')"
-		size="lg"
+		:size="inline ? undefined : 'lg'"
 		@update:open="(value) => (value ? null : emit('cancel'))"
 	>
 		<template #default>
 			<div
 				v-if="open"
-				class="space-y-4 text-base"
+				class="hw-ui hw-form"
 				data-testid="homework-assign-dialog"
 			>
 				<div
@@ -36,26 +37,24 @@
 					<!-- F01: the count includes the chosen lessons' mandatory
 					     embedded quizzes -- say so when no quiz was picked
 					     standalone, so the number is never a surprise. -->
-					<p v-if="includesEmbedded" class="mt-0.5 text-xs text-ink-gray-5">
+					<p v-if="includesEmbedded" class="mt-1 text-xs text-ink-gray-5">
 						{{ __('Choosing a lesson includes its mandatory quizzes.') }}
 					</p>
 				</div>
 
 				<HomeworkStudentPicker v-model="student" />
 
-				<FormControl
-					type="number"
-					v-model="days"
-					:min="1"
-					:label="__('For how many days')"
-					:required="true"
-				/>
-
-				<p v-if="dueLabel" class="text-sm text-ink-gray-6">
-					{{ __('Due') }}:
-					<span class="text-ink-gray-9">{{ dueLabel }}</span>
-					<span v-if="dueZone" class="text-xs">({{ dueZone }})</span>
-				</p>
+				<section class="space-y-2">
+					<label class="block font-medium" for="hw-due">{{ __('Submission deadline') }}</label>
+					<input id="hw-due" type="date" class="hw-date" :disabled="!calendarBase || assigning"
+						:min="dateForDays(1)" :max="dateForDays(homeworkDoc.data?.max_days)"
+						:value="dateForDays(days)" @change="setDate" />
+					<div class="hw-row flex-wrap">
+						<button v-for="choice in dateChoices" :key="choice.days" class="hw-link" type="button"
+							:aria-pressed="Number(days) === choice.days" @click="days = choice.days">{{ choice.label }}</button>
+					</div>
+					<p v-if="dueLabel" class="hw-muted">{{ __('Due by') }} {{ dueLabel }} ({{ dueZone }})</p>
+				</section>
 
 				<div
 					v-if="
@@ -122,13 +121,14 @@
 			</div>
 		</template>
 		<template #actions>
-			<div class="flex items-center justify-end gap-2">
-				<Button variant="subtle" @click="emit('cancel')">{{
+			<div class="hw-ui hw-actions">
+				<Button v-if="!inline" variant="subtle" @click="emit('cancel')">{{
 					__('Cancel')
 				}}</Button>
 				<Button
 					v-if="confirmExtra"
-					variant="solid"
+					:disabled="blocked || precheck.loading || !student"
+					class="hw-primary" variant="solid"
 					:loading="assigning"
 					@click="assign(true)"
 					data-testid="assign-confirm-extra"
@@ -137,7 +137,7 @@
 				</Button>
 				<Button
 					v-else
-					variant="solid"
+					class="hw-primary" variant="solid"
 					:disabled="!student || blocked || precheck.loading"
 					:loading="assigning"
 					@click="assign(false)"
@@ -147,7 +147,7 @@
 				</Button>
 			</div>
 		</template>
-	</Dialog>
+	</component>
 </template>
 
 <script setup>
@@ -155,14 +155,17 @@
 // number of days with the computed due date/time in the site timezone, the
 // blocking reasons when access or locks refuse the composition (A10), and the
 // already-active flow that ends in a deliberate second issue (A11).
-import { Button, Dialog, FormControl, createResource, toast } from 'frappe-ui'
-import { computed, ref, watch } from 'vue'
+import { Button, Dialog, call, createResource, toast } from 'frappe-ui'
+import HomeworkStep from '@/components/HomeworkStep.vue'
+import { computed, reactive, ref, watch } from 'vue'
 import HomeworkStudentPicker from '@/components/HomeworkStudentPicker.vue'
 import { resourceErrorMessage } from '@/utils/resource'
+import '@/styles/homework.css'
 import { siteWallClock, siteZoneLabel } from '@/utils/dueDate'
 
 const props = defineProps({
 	open: { type: Boolean, default: false },
+	inline: Boolean,
 	homework: { type: String, default: '' },
 	presetDays: { type: Number, default: 7 },
 	presetStudent: { type: String, default: '' },
@@ -197,21 +200,34 @@ const includesEmbedded = computed(
 		(homeworkDoc.data?.items || []).every((item) => item.source_type !== 'Quiz')
 )
 
-const precheck = createResource({
-	url: 'lms.lms.homework_api.precheck_assignment',
-	makeParams: () => ({
-		homework: props.homework,
-		student: student.value,
-		days: Number(days.value),
-	}),
-})
+const precheck = reactive({ data: null, loading: false })
 
-const blocked = computed(
-	() =>
-		Boolean(
-			precheck.data && precheck.data.reasons && precheck.data.reasons.length
-		) || Boolean(precheck.data?.archived)
-)
+const dateChoices = [
+	{ days: 1, label: __('Tomorrow') },
+	{ days: 3, label: __('In three days') },
+	{ days: 7, label: __('In a week') },
+]
+// Calendar math uses site-local dates from precheck, independent of browser timezone.
+const day = 86400000
+const calendarBase = computed(() => {
+	const data = precheck.data
+	if (!data?.due_at || !data.days) {
+		const today = homeworkDoc.data?.site_today
+		return today ? Date.parse(today + 'T00:00:00Z') : null
+	}
+	return Date.parse(data.due_at.slice(0, 10) + 'T00:00:00Z') - Number(data.days) * day
+})
+function dateForDays(value) {
+	if (!calendarBase.value || !value) return undefined
+	return new Date(calendarBase.value + Number(value) * day).toISOString().slice(0, 10)
+}
+function setDate(event) {
+	const input = event.target
+	const value = (input.valueAsNumber - calendarBase.value) / day
+	if (input.validity.valid && Number.isInteger(value) && value >= 1) days.value = value
+	else input.value = dateForDays(days.value)
+}
+const blocked = computed(() => !precheck.data?.ok || !calendarBase.value || assigning.value)
 
 // The deadline renders in the site's timezone with its offset named (spec 4.1,
 // U01): the shared dueDate helper reads both straight from the server's
@@ -245,12 +261,29 @@ const mintKey = () =>
 
 const operationKey = ref('')
 
-watch([student, days, () => props.open], () => {
-	if (props.open && student.value) precheck.reload()
+// A late response for the previous student or date must never enable assignment.
+watch([student, days, () => props.open], async (_, __old, onCleanup) => {
+	confirmExtra.value = false
+	precheck.data = null
+	precheck.loading = false
+	if (!props.open || !student.value) return
+	let current = true
+	onCleanup(() => { current = false })
+	precheck.loading = true
+	try {
+		const result = await call('lms.lms.homework_api.precheck_assignment', {
+			homework: props.homework, student: student.value, days: Number(days.value),
+		})
+		if (current) precheck.data = result
+	} catch (error) {
+		if (current) toast.error(resourceErrorMessage(error, __('Error')))
+	} finally {
+		if (current) precheck.loading = false
+	}
 })
 
 const assign = async (force) => {
-	if (assigning.value) return
+	if (blocked.value || !student.value || precheck.loading) return
 	assigning.value = true
 	// B05: the pinned operation key. `force` is not a new operation -- it is the
 	// confirmation step of this same dialog's issue, so it reuses the key; a
@@ -296,3 +329,9 @@ const assignCall = (force, key) =>
 		})
 	})
 </script>
+
+<style scoped>
+.hw-date { display: block; min-height: 40px; width: 100%; padding: 8px 12px; border: var(--hw-line); border-radius: var(--hw-control) }
+.hw-row .hw-link { padding-inline: 8px }
+.hw-row [aria-pressed=true] { color: var(--hw-active); background: var(--hw-wash) }
+</style>
