@@ -69,3 +69,48 @@ class TestBank(unittest.TestCase):
 		self.assertEqual((rows[0]["total"], rows[0]["ready"]), (2, 1))
 		self.assertEqual(bank.find(self.db, 1, "", "missing", 0, "1")["total"], 0)
 		self.assertEqual(bank.find(self.db, 1, "", "test", 0, "1")["total"], 2)
+
+	def test_pair_shares_the_substances_but_not_the_questions(self):
+		items = [
+			{
+				"label": str(n),
+				"html": f"<div><p>Из предложенного перечня выберите {n}.</p>"
+				"<ol><li>Гидроксид калия</li><li>Оксид марганца (IV)</li><li>NaCl</li></ol>"
+				"<p>Допустимо использование водных растворов.</p></div>",
+			}
+			for n in (29, 30)
+		]
+		before = list(map(bank.identity, items))
+		prefix = (
+			"<p>Для выполнения заданий 29 и 30 используйте следующий перечень веществ: "
+			"гидроксид калия, оксид марганца (IV), NaCl. Допустимо использование водных растворов.</p>"
+		)
+		for n, html in enumerate(bank.statements(items), 29):
+			self.assertEqual(html, prefix + f"<div><p>Из предложенного перечня выберите {n}.</p></div>")
+		self.assertEqual(list(map(bank.identity, items)), before)
+
+	def test_different_premises_stay_separate_in_a_sample(self):
+		items = [
+			{"label": "16", "html": "<ol><li>Na</li><li>K</li></ol>"},
+			{"label": "29", "html": "Из перечня выберите два вещества.<br/>1. Вода<br/>2. Хлор"},
+			{
+				"label": "30",
+				"html": "<p>Из перечня выберите соли.</p><p><em>Перечень веществ:</em> NaCl, KCl.</p>",
+			},
+		]
+		choices, a, b = bank.statements(items)
+		self.assertIn("<b>1)</b> Na", choices)
+		self.assertTrue(a.startswith("<p>Дан следующий перечень веществ: вода, хлор.</p>"))
+		self.assertTrue(b.startswith("<p>Дан следующий перечень веществ: NaCl, KCl.</p>"))
+		self.assertNotIn("NaCl", a)
+		self.assertNotIn("хлор", b)
+
+	def test_picture_replaces_only_the_display_not_the_key(self):
+		item = dict(label="14", html="<p>Question</p>")
+		digest = bank.identity(item)
+		item["picture"] = "f" * 64
+		self.assertEqual(bank.statements([item]), ['<img src="asset:' + "f" * 64 + '"/>'])
+		self.assertEqual(bank.identity(item), digest)
+		item["picture"] = 'x" onerror="bad'
+		with self.assertRaises(ValueError):
+			bank.statements([item])

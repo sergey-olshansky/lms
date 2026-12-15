@@ -85,9 +85,7 @@ def trainer_task(key, number):
 def numbered(html):
 	# Remove the empty answer box at the end of FIPI prompts. The quiz renders
 	# its own input. Leave tables with any content or attributes intact.
-	html = re.sub(
-		r"<div><br\s*/?><div><table><tr><td></td></tr></table></div><br\s*/?></div>\s*$", "", html
-	)
+	html = re.sub(r"<div><br\s*/?><div><table><tr><td></td></tr></table></div><br\s*/?></div>\s*$", "", html)
 
 	# A visible ordinal survives the rich text sanitizer and list-style resets.
 	def number_list(match):
@@ -99,6 +97,82 @@ def numbered(html):
 		return re.sub("<li>", lambda _: f"<div><b>{next(numbers)})</b> ", body).replace("</li>", "</div>")
 
 	return re.sub(r"<(?:ol|ul)>(.*?)</(?:ol|ul)>", number_list, html, flags=re.S)
+
+
+def _substances(html):
+	"""Recover a premise moved behind the question by a list-based source."""
+	from bs4 import BeautifulSoup
+
+	if not re.search(r"из (?:предложенного )?перечня", html, re.I):
+		return None
+
+	# Some papers use line breaks and literal ordinals instead of list tags.
+	def lines(match):
+		names = re.split(r"<br\s*/?>\s*\d+[.)]\s*", match[0])[1:]
+		return "<ol>" + "".join(f"<li>{name}</li>" for name in names) + "</ol>"
+
+	html = re.sub(r"(?:<br\s*/?>\s*\d+[.)]\s*[^<]+){2,}", lines, html)
+	soup = BeautifulSoup(html, "html.parser")
+	listing = soup.find(["ol", "ul"])
+	if listing:
+		names = []
+		for li in listing.find_all("li", recursive=False):
+			name = li.decode_contents().strip()
+			name = re.sub(r"^\d+[.)]\s+", "", name).rstrip(".,; ")
+			# Keep element symbols, formulae and Roman oxidation states intact.
+			names.append(re.sub(r"^[А-ЯЁ](?=[а-яё])", lambda m: m[0].lower(), name))
+		if len(names) < 2 or not all(names):
+			return None
+		content = ", ".join(names) + "."
+	else:
+		listing = soup.find("em", string=re.compile(r"^Перечень веществ:?$", re.I))
+		if not listing or listing.parent.name != "p":
+			return None
+		paragraph = listing.parent
+		listing.decompose()
+		listing = paragraph
+		content = re.sub(r"<br\s*/?>", " ", listing.decode_contents()).lstrip(": ").strip()
+	# Move the source's exact qualification with the substances. A different
+	# qualification or a different order must keep the two prompts separate.
+	note = listing.find_next_sibling(string=re.compile(r"^\s*Допустимо"))
+	if not note:
+		note = listing.find_next_sibling("p")
+	if note and note.get_text(strip=True).startswith("Допустимо"):
+		content += " " + (note.decode_contents() if note.name else str(note)).strip()
+		note.extract()
+	listing.decompose()
+	return content, str(soup)
+
+
+def picture_html(picture):
+	if not re.fullmatch("[0-9a-f]{64}", picture):
+		raise ValueError("Invalid statement image")
+	return f'<img src="asset:{picture}"/>'
+
+
+def statements(items):
+	"""Display only. Keep the original question bytes for answer lookup."""
+	prompts = []
+	premises = {}
+	for i, item in enumerate(items):
+		html = item["html"]
+		if item.get("picture"):
+			html = picture_html(item["picture"])
+		elif str(item.get("label")) in ("29", "30") and (parts := _substances(html)):
+			premises[i], html = parts
+		prompts.append(numbered(html))
+	for i, text in premises.items():
+		first = i if str(items[i]["label"]) == "29" else i - 1
+		shared = premises.get(first) == premises.get(first + 1) == text and [
+			str(row["label"]) for row in items[first : first + 2]
+		] == ["29", "30"]
+		intro = (
+			"Для выполнения заданий 29 и 30 используйте следующий перечень веществ"
+			if shared
+			else "Дан следующий перечень веществ"
+		)
+		prompts[i] = f"<p>{intro}: {text}</p>" + prompts[i]
+	return prompts
 
 
 def find(db, slot, source, query, offset, selected):
