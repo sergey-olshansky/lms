@@ -1,12 +1,12 @@
 .hw-ui, .homework-note {
-	--hw-accent: #087b71;
-	--hw-active: #06675f;
-	--hw-wash: #e9f6f3;
-	--hw-ink: #233039;
-	--hw-muted: #576975;
-	--hw-soft: #f5f7f8;
-	--hw-paper: #fff;
-	--hw-edge: #dce4e7;
+	--hw-accent: var(--surface-teal-8);
+	--hw-active: var(--ink-teal-8);
+	--hw-wash: var(--surface-teal-1);
+	--hw-ink: var(--lms-text, var(--ink-gray-9));
+	--hw-muted: var(--lms-text-secondary, var(--ink-gray-6));
+	--hw-soft: var(--surface-gray-1);
+	--hw-paper: var(--surface-base);
+	--hw-edge: var(--lms-border-decorative, var(--outline-gray-2));
 	--hw-line: 1px solid var(--hw-edge);
 	--hw-control: 8px;
 	--hw-card: 16px;
@@ -47,7 +47,7 @@
 	text-underline-offset: 4px;
 }
 .hw-ui :is(.hw-primary,.hw-outline) { min-height: 40px; padding: 8px 16px; flex-shrink: 0 }
-.hw-ui .hw-primary { background: var(--hw-accent); color: white }
+.hw-ui .hw-primary { background: var(--hw-accent); color: var(--ink-base) }
 .hw-ui .hw-primary:hover:not(:disabled) { background: var(--hw-active) }
 .hw-ui .hw-outline { border: var(--hw-line); color: var(--hw-ink) }
 .hw-ui .hw-outline:hover { background: var(--hw-soft) }

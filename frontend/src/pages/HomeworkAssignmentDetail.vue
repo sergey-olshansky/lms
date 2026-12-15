@@ -194,6 +194,7 @@
 				/>
 
 				<LearnerCheck
+					compact
 					v-if="detail.data.viewer_is_student && !detail.data.cancelled && detail.data.status !== 'Done'"
 					:key="detail.data.name"
 					:assignment="detail.data.name"
