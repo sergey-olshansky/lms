@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
 from datetime import date
@@ -66,13 +67,17 @@ def _attempts(member, group="", oldest=False, limit=50, offset=0):
 	order = "ASC" if oldest else "DESC"
 	rows = frappe.db.sql(
 		"""SELECT s.name, s.quiz, COALESCE(q.title,s.quiz_title,s.quiz) AS title,
-		s.creation, s.review_status, s.reviewed_by
+		s.creation, s.review_status, s.reviewed_by, NULL AS imported_cells, NULL AS score, NULL AS maximum
 		FROM `tabLMS Quiz Submission` s LEFT JOIN `tabLMS Quiz` q ON q.name=s.quiz
 		WHERE s.member=%(student)s AND EXISTS (SELECT 1 FROM `tabLMS Quiz Result` r
 			WHERE r.parent=s.name AND r.parenttype='LMS Quiz Submission'
 			AND (COALESCE(r.ai_status,'') NOT IN ('manual','pending') AND (r.graded=1 OR (COALESCE(r.ai_status,'')='' AND r.question_type IN ('Choices','User Input')))))"""
 		+ group_where
-		+ f" ORDER BY s.creation {order}, s.name {order} LIMIT %(limit)s OFFSET %(offset)s",
+		+ """
+		UNION ALL
+		SELECT i.name,NULL,i.title,CAST(i.taken_on AS DATETIME),NULL,NULL,i.cells,i.score,i.maximum
+		FROM `tabLMS Study Result` i WHERE i.member=%(student)s AND (%(grp)s='' OR i.test_group=%(grp)s)"""
+		+ f" ORDER BY creation {order}, name {order} LIMIT %(limit)s OFFSET %(offset)s",
 		values,
 		as_dict=True,
 	)
@@ -82,10 +87,24 @@ def _attempts(member, group="", oldest=False, limit=50, offset=0):
 def _with_marks(rows):
 	if not rows:
 		return []
+	native = []
+	for row in rows:
+		payload = row.pop("imported_cells", None)
+		if payload is None:
+			native.append(row)
+			continue
+		row.method = "imported"
+		row.cells = [
+			{**c, "method": "imported", "row": f"import:{row.name}:{c['n']}"}
+			for c in json.loads(payload)
+		]
+		row.checked = len(row.cells)
+	if not native:
+		return rows
 	results = defaultdict(list)
 	answers = frappe.get_all(
 		"LMS Quiz Result",
-		filters={"parent": ("in", [r.name for r in rows]), "parenttype": SUBMISSION},
+		filters={"parent": ("in", [r.name for r in native]), "parenttype": SUBMISSION},
 		fields=[
 			"name",
 			"teacher_note",
@@ -101,7 +120,7 @@ def _with_marks(rows):
 		],
 		order_by="idx asc",
 	)
-	positions = missing_positions(rows, answers)
+	positions = missing_positions(native, answers)
 	for r in answers:
 		# Legacy typed answers predate the graded flag. Never apply this
 		# fallback to short answers awaiting a verdict on a shared file.
@@ -120,7 +139,7 @@ def _with_marks(rows):
 				"maximum": cint(r.marks_out_of),
 			}
 		)
-	for row in rows:
+	for row in native:
 		row.cells = sorted(results[row.name], key=lambda c: (c["n"] is None, c["n"]))
 		checked = [r for r in row.cells if r["marks"] is not None]
 		row.score = sum(r["marks"] for r in checked)
@@ -136,10 +155,12 @@ def _groups(member=None):
 	if member:
 		return frappe.db.sql(
 			"""SELECT DISTINCT g.name,g.title FROM `tabLMS Test Group` g
-			JOIN `tabLMS Test Placement` p ON p.test_group=g.name
-			JOIN `tabLMS Quiz Submission` s ON s.quiz=p.quiz
-			WHERE s.member=%s AND g.kind NOT IN ('conflict','review') ORDER BY g.title""",
-			(member,),
+			WHERE g.kind NOT IN ('conflict','review') AND (
+				EXISTS (SELECT 1 FROM `tabLMS Test Placement` p JOIN `tabLMS Quiz Submission` s ON s.quiz=p.quiz
+					WHERE p.test_group=g.name AND s.member=%s)
+				OR EXISTS (SELECT 1 FROM `tabLMS Study Result` i WHERE i.member=%s AND i.test_group=g.name)
+			) ORDER BY g.title""",
+			(member, member),
 			as_dict=True,
 		)
 	return frappe.get_all(
@@ -152,20 +173,26 @@ def _groups(member=None):
 
 # Only final, fully marked submissions enter the five-test window. Activity
 # includes submitted work awaiting a teacher. Rank before search and pagination.
-_SCORES = """WITH eligible AS (
+_ELIGIBLE = """
 			SELECT u.name,u.first_name,u.full_name,u.user_image FROM `tabUser` u
 			WHERE u.enabled=1 {scope} AND u.name NOT IN ('Guest','Administrator')
 			AND EXISTS (SELECT 1 FROM `tabHas Role` h WHERE h.parenttype='User'
 				AND h.parent=u.name AND h.role='LMS Student')
 			AND NOT EXISTS (SELECT 1 FROM `tabHas Role` h WHERE h.parenttype='User'
 				AND h.parent=u.name AND h.role IN %(staff)s)
+		"""
+
+_SCORES = "WITH eligible AS (" + _ELIGIBLE + """), imported AS (
+			SELECT i.name,i.member,CAST(i.taken_on AS DATETIME) AS creation,i.correct,i.checked
+			FROM `tabLMS Study Result` i JOIN eligible e ON e.name=i.member
+			WHERE %(grp)s='' OR i.test_group=%(grp)s
 		), submissions AS (
 			SELECT s.name,s.member,s.creation,s.review_status FROM `tabLMS Quiz Submission` s
 			JOIN eligible e ON e.name=s.member
 			WHERE %(grp)s='' OR EXISTS (SELECT 1 FROM `tabLMS Test Placement` p
 				WHERE p.quiz=s.quiz AND p.test_group=%(grp)s)
 		), scored AS (
-			SELECT s.member,s.name,s.creation,
+			SELECT s.member,s.name,s.creation,0 AS is_import,
 				SUM(CASE WHEN r.marks_out_of>0 AND r.marks=r.marks_out_of THEN 1 ELSE 0 END) AS correct,
 				SUM(CASE WHEN r.marks_out_of>0 THEN 1 ELSE 0 END) AS checked
 			FROM submissions s JOIN `tabLMS Quiz Result` r
@@ -176,15 +203,18 @@ _SCORES = """WITH eligible AS (
 				COALESCE(r.ai_status,'') NOT IN ('manual','pending') AND
 				(r.graded=1 OR (COALESCE(r.ai_status,'')='' AND r.question_type IN ('Choices','User Input')))
 				THEN 1 ELSE 0 END)=1
+			UNION ALL
+			SELECT member,name,creation,1,correct,checked FROM imported WHERE checked>0
 		), recent AS (
-			SELECT member,name,correct,checked,ROW_NUMBER() OVER (PARTITION BY member ORDER BY creation DESC,name DESC) AS seq
+			SELECT member,name,correct,checked,is_import,ROW_NUMBER() OVER (PARTITION BY member ORDER BY creation DESC,name DESC) AS seq
 			FROM scored
 		)"""
 
 _STANDINGS = _SCORES.format(scope="") + """, activity AS (
 			SELECT member,MAX(creation) >= %(cutoff)s AS active,
 				MAX(creation) >= %(week)s AS competing
-			FROM submissions GROUP BY member
+			FROM (SELECT member,creation FROM submissions
+				UNION ALL SELECT member,creation FROM imported) all_activity GROUP BY member
 		), totals AS (
 			SELECT member,SUM(correct) AS correct,SUM(checked) AS checked,
 				100.00000000*SUM(correct)/NULLIF(SUM(checked),0) AS ratio,COUNT(*) AS test_count
@@ -217,8 +247,10 @@ def _rated_attempts(members, group):
 		return by_member
 	rows = frappe.db.sql(
 		_SCORES.format(scope="AND u.name IN %(members)s")
-		+ """ SELECT r.member,r.name,s.quiz,s.creation,COALESCE(s.quiz_title,s.quiz) AS title
-			FROM recent r JOIN `tabLMS Quiz Submission` s ON s.name=r.name
+		+ """ SELECT r.member,r.name,s.quiz,COALESCE(s.creation,CAST(i.taken_on AS DATETIME)) AS creation,
+				COALESCE(s.quiz_title,s.quiz,i.title) AS title,i.cells AS imported_cells,i.score,i.maximum
+			FROM recent r LEFT JOIN `tabLMS Quiz Submission` s ON r.is_import=0 AND s.name=r.name
+			LEFT JOIN `tabLMS Study Result` i ON r.is_import=1 AND i.name=r.name
 			WHERE r.seq<=3 ORDER BY r.member,r.seq""",
 		{**_params(group), "members": tuple(members)},
 		as_dict=True,
@@ -271,9 +303,9 @@ def progress(member: str = "", group: str = "", oldest: int = 0, offset: int = 0
 		from lms.lms.doctype.lms_quiz.lms_quiz import _can_review_submission
 		from lms.lms.permissions import homework_reviewer
 
-		rights = {quiz: _can_review_submission(quiz) for quiz in {a.quiz for a in records}}
+		rights = {quiz: _can_review_submission(quiz) for quiz in {a.quiz for a in records if a.quiz}}
 		for attempt in records:
-			attempt.can_review = rights[attempt.quiz] or homework_reviewer(attempt.name)
+			attempt.can_review = bool(attempt.quiz) and (rights[attempt.quiz] or homework_reviewer(attempt.name))
 	data = {"attempts": records[:50], "more": len(records) > 50}
 	if not offset:
 		rank = frappe.db.sql(

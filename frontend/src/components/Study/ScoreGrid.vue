@@ -26,13 +26,11 @@
 					<span class="lucide-chevron-right size-4" />
 				</button>
 			</div>
-			<button
-				class="link"
-				@click="recent"
-			>
+			<button class="link" @click="recent">
 				К свежим
 			</button>
 			<select
+				v-if="last"
 				aria-label="Перейти к заданию"
 				class="field"
 				@change="jump($event)"
@@ -59,7 +57,7 @@
 				<thead>
 					<tr>
 						<th scope="col">
-							Задания<small>до № {{ last }}</small>
+							Задания<small v-if="last">до № {{ last }}</small>
 						</th>
 						<th v-for="a in attempts" :key="a.name" scope="col">
 							<div class="between">
@@ -74,8 +72,8 @@
 							</div>
 							<span class="name">{{ a.title }}</span
 							><small
-								>{{ a.checked }} из {{ a.cells.length }} проверено ·
-								{{ a.creation.slice(11, 16) }}</small
+								>{{ a.cells.length ? `${a.checked} из ${a.cells.length} проверено` : 'Только итог' }}
+								<template v-if="a.method !== 'imported'"> · {{ a.creation.slice(11, 16) }}</template></small
 							>
 						</th>
 					</tr>
