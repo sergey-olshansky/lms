@@ -13500,3 +13500,6 @@ msgstr "Создать ДЗ"
 
 msgid "Send back to student"
 msgstr "На доработку"
+
+msgid "Resubmission"
+msgstr "Повторная сдача"

@@ -36,6 +36,7 @@
 								? __('Student board')
 								: __('My homework')
 					}}
+					<span v-if="isReviewQueue && !overview.loading" class="hw-muted">{{ overviewTotal }}</span>
 				</h1>
 				<div class="flex flex-wrap gap-1">
 					<Button
@@ -85,6 +86,7 @@
 				</template>
 			</FormControl>
 			<Select
+				v-if="!isReviewQueue"
 				v-model="statusFilter"
 				:options="statusOptions"
 				:placeholder="__('Status')"
@@ -104,6 +106,7 @@
 						:placeholder="__('Course')"
 					/>
 					<BooleanSwitch
+						v-if="!isReviewQueue"
 						v-model="overdueOnly"
 						size="sm"
 						:label="__('Overdue')"
@@ -121,7 +124,7 @@
 		<!-- E08: the overview table -- one row per issued assignment, full
 		     server-side counts and paging, a jump to the card or the board. -->
 		<div v-if="overviewOpen && canPickStudent" class="px-4 pb-2 md:px-6">
-			<div class="mb-2 flex flex-wrap items-center gap-2 text-xs">
+			<div v-if="!byStudent && !isReviewQueue" class="mb-2 flex flex-wrap items-center gap-2 text-xs">
 				<span
 					v-for="(count, label) in overviewCounts"
 					:key="label"
@@ -163,10 +166,27 @@
 					{{ overview.loading ? __('Loading…') : __('No homework found') }}
 				</p>
 			</div>
-			<div
-				v-else
-				class="hw-overview"
-			>
+			<div v-else-if="isReviewQueue" class="grid gap-2" data-testid="homework-overview">
+				<div v-for="row in overviewRows" :key="row.name" class="hw-row review-item"
+					:data-testid="'overview-row-' + row.name">
+					<router-link class="hw-split flex-1 p-4" :to="{ name: 'HomeworkDetail', params: { assignmentID: row.name } }">
+						<span class="min-w-0">
+							<strong class="block">{{ row.title }}</strong>
+							<span class="hw-muted">{{ row.student_name }}</span>
+						</span>
+						<span class="hw-row hw-muted shrink-0">
+							{{ row.last_revision_comment ? __('Resubmission') : __('Check') }}
+							<span aria-hidden="true" class="lucide-chevron-right size-4" />
+						</span>
+					</router-link>
+					<button v-if="mayAccept(row)" type="button" class="quick-accept" :disabled="!!opening"
+						:data-testid="'overview-accept-' + row.name" @click="openAcceptance(row)">{{ __('Accept this work') }}</button>
+				</div>
+				<p v-if="!overviewRows.length" class="py-6 hw-muted">
+					{{ overview.loading ? __('Loading…') : __('No homework found') }}
+				</p>
+			</div>
+			<div v-else class="hw-overview">
 				<table
 					class="w-full text-sm"
 					data-testid="homework-overview"
@@ -349,7 +369,10 @@
 							<span v-if="listMode || card.needs_revision" class="hw-state">{{ statusLabel(card.status, card.needs_revision) }}</span>
 							<span v-if="card.needs_revision && card.last_revision_comment" class="line-clamp-2 hw-small">{{ card.last_revision_comment }}</span>
 							<span v-if="card.status === 'Done' && card.reviewed_at" class="hw-small">{{ __('Accepted homework') }} {{ acceptedDate(card.reviewed_at) }}</span>
-							<span v-else-if="card.status === 'Review'" class="hw-small">{{ card.submitted_late ? __('Submitted after the deadline') : __('Awaiting teacher review') }}</span>
+							<template v-else-if="card.status === 'Review'">
+								<span v-if="card.last_revision_comment" class="hw-small">{{ __('Resubmission') }}</span>
+								<span v-else-if="!canPickStudent && !listMode" class="hw-small">{{ __('Awaiting teacher review') }}</span>
+							</template>
 							<span v-else-if="card.due_at_iso" class="hw-small" :title="formatDueAt(card.due_at_iso)">
 								{{ card.overdue ? __('Deadline passed') : __('Due by') }} {{ siteWallClock(card.due_at_iso).slice(0,10) }}
 							</span>
@@ -791,6 +814,13 @@ usePageMeta(() => ({ title: __('Homework workspace') }))
 
 <style scoped>
 .hw-desk { gap: 8px }
+.review-item { border-radius: var(--hw-card); padding-inline-end: 8px }
+.review-item:hover { background: var(--hw-soft) }
+@media (max-width: 640px) {
+	.review-item { padding-inline-end: 0 }
+	.review-item > a.hw-split { padding-inline: 0; gap: 8px }
+	.review-item .hw-muted { font-size: 12px; line-height: 16px }
+}
 .hw-filters, .hw-overview { border: var(--hw-line); border-radius: var(--hw-card) }
 .hw-filters { inset-inline-end: 0 }
 .hw-overview { overflow: hidden }

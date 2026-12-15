@@ -131,9 +131,10 @@
 					:key="detail.data.name" :assignment="detail.data.name" :reviews="attemptReviews"
 					:tests="review?.tests" :file-reviews="fileReviews"
 					:live="['To Do','In Progress'].includes(detail.data.status)" @saved="refreshGrading" @changed="loadReview" />
-				<section v-if="looseFiles.length" class="space-y-3" data-testid="homework-solution-files">
-					<h3 class="text-lg font-semibold">{{ __('Solution files') }}</h3>
-					<HomeworkPhotos compact include-documents :rows="looseFiles" scope="solution" :reviews="fileReviews" @saved="refreshGrading" />
+				<section v-if="looseFiles.length || reviewedWithoutFiles" class="space-y-3" data-testid="homework-solution-files">
+					<h3>{{ detail.data.status === 'Review' && detail.data.last_revision_comment ? __('Resubmission') : __('Student solution') }}</h3>
+					<p v-if="reviewedWithoutFiles" class="hw-muted">{{ __('No files were attached to this submission.') }}</p>
+					<HomeworkPhotos v-else compact include-documents :rows="looseFiles" scope="solution" :reviews="fileReviews" @saved="refreshGrading" />
 				</section>
 				<section v-if="taskRows.length || detail.data.require_solution" class="hw-tasks" data-testid="homework-next-step">
 					<div class="hw-split min-h-8">
@@ -394,6 +395,10 @@ const attemptReviews = computed(() => {
 	}
 	return map
 })
+const reviewedWithoutFiles = computed(() =>
+	reviewAssignment.value && detail.data.status === 'Review' && review.value && !reviewFailed.value &&
+	!looseFiles.value.length && !Object.values(attemptReviews.value).some(attempt => attempt.sheets.length)
+)
 const reviewRows = computed(() => [
 	...(review.value?.loose || []),
 	...Object.values(attemptReviews.value).flatMap(a => a.items),
