@@ -7,6 +7,7 @@
 import { computed } from 'vue'
 const props = defineProps({ method: { type: String, required: true } })
 const labels = {
+	imported: 'Из документа',
 	teacher: 'Проверено учителем',
 	auto: 'Проверено автоматически',
 	pending: 'Ожидает проверки',
@@ -14,6 +15,7 @@ const labels = {
 const icon = computed(
 	() =>
 		({
+			imported: 'lucide-file-up',
 			teacher: 'lucide-user-check',
 			auto: 'lucide-check-check',
 			pending: 'lucide-clock',

@@ -46,6 +46,10 @@
 						v-model="search"
 					/>
 					<div class="inline-row filters">
+						<Button v-if="staff && !comparison" class="import-trigger" variant="solid" @click="importing = true">
+							<template #prefix><span class="lucide-file-up size-4" /></template>
+							Импорт с ИИ
+						</Button>
 						<select class="field" aria-label="Группа тестов" v-model="group">
 							<option value="">Все тесты</option>
 							<option v-for="g in data.groups" :key="g.name" :value="g.name">
@@ -190,9 +194,9 @@
 								:key="a.name"
 							>
 								<div>
-									<b class="name">{{ a.title }}</b><small
-										>{{ dateLabel(a.creation) }} · {{ a.checked }} из
-										{{ a.cells.length }} проверено</small
+									<b class="name">{{ a.title }}</b
+									><small
+										>{{ dateLabel(a.creation) }} · {{ checkedLabel(a) }}</small
 									><CheckLabel :method="a.method" />
 								</div>
 								<div>
@@ -247,11 +251,17 @@
 				>
 			</template>
 		</main>
+		<StudyImport
+			v-if="staff && importing"
+			:member="member"
+			:initial-group="group"
+			@close="importing = false"
+			@imported="onImport"
+		/>
 		<StudyDialog v-if="detail" :title="detail.title" @close="closeDetail">
 			<div class="stack">
 				<small
-					>{{ dateLabel(detail.creation) }} · {{ detail.checked }} из
-					{{ detail.cells.length }} проверено</small
+					>{{ dateLabel(detail.creation) }} · {{ checkedLabel(detail) }}</small
 				>
 				<div class="muted between">
 					<b>{{ detail.score }} / {{ detail.maximum }}</b
@@ -263,7 +273,7 @@
 					:to="{ name: 'QuizSubmission', params: { submission: detail.name } }"
 					>Открыть проверку →</router-link
 				>
-				<div class="rows">
+				<div v-if="detail.cells.length" class="rows">
 					<div v-for="c in detail.cells" :key="c.row" class="row">
 						<div class="between">
 							<b>{{ c.n ? `№ ${c.n}` : 'Без номера' }}</b><CheckLabel
@@ -369,6 +379,17 @@ import CheckLabel from '@/components/Study/CheckLabel.vue'
 import StudentAvatar from '@/components/Study/StudentAvatar.vue'
 import ScoreGrid from '@/components/Study/ScoreGrid.vue'
 import '@/components/Study/study.css'
+const StudyImport = defineAsyncComponent(() =>
+	import('@/components/Study/StudyImport.vue')
+)
+const importing = ref(false)
+const checkedLabel = (a) =>
+	a.cells.length ? `${a.checked} из ${a.cells.length} проверено` : 'Только итог'
+function onImport(count) {
+	importing.value = false
+	toast.success('Импортировано работ · ' + count)
+	load()
+}
 const Statistics = defineAsyncComponent(() => import('./Statistics.vue'))
 const route = useRoute(),
 	router = useRouter(),
@@ -542,6 +563,7 @@ watch(
 	() => {
 		clearTimeout(timer)
 		seq++
+		importing.value = false
 		detail.value = null
 		historyRows.value = null
 		data.value = {}
@@ -605,6 +627,14 @@ async function history(offset = 0) {
 <style scoped>
 .roster-header > div:first-child {
 	margin-right: auto;
+}
+.roster-header .field[type='search'] {
+	flex: 1 1 180px;
+	max-width: 430px;
+}
+.import-trigger {
+	flex: none;
+	min-height: 40px;
 }
 .roster-header small {
 	margin-top: 4px;
@@ -743,6 +773,10 @@ async function history(offset = 0) {
 	}
 	.homework {
 		order: -1;
+	}
+	.roster-header .field[type='search'] {
+		flex-basis: 100%;
+		max-width: none;
 	}
 	.filters {
 		display: flex;

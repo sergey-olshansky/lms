@@ -1,0 +1,99 @@
+{
+ "doctype": "DocType",
+ "name": "LMS Study Result",
+ "module": "LMS",
+ "autoname": "hash",
+ "creation": "2026-12-15 00:00:00.000000",
+ "modified": "2026-12-15 00:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "engine": "InnoDB",
+ "field_order": [
+  "result_key",
+  "member",
+  "test_group",
+  "title",
+  "taken_on",
+  "score",
+  "maximum",
+  "correct",
+  "checked",
+  "cells"
+ ],
+ "fields": [
+  {
+   "fieldname": "result_key",
+   "fieldtype": "Data",
+   "label": "Result Key",
+   "unique": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "member",
+   "fieldtype": "Link",
+   "label": "Member",
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "test_group",
+   "fieldtype": "Link",
+   "label": "Test Group",
+   "options": "LMS Test Group"
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "reqd": 1
+  },
+  {
+   "fieldname": "taken_on",
+   "fieldtype": "Date",
+   "label": "Taken On",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "score",
+   "fieldtype": "Float",
+   "label": "Score",
+   "precision": "2"
+  },
+  {
+   "fieldname": "maximum",
+   "fieldtype": "Float",
+   "label": "Maximum",
+   "precision": "2",
+   "reqd": 1
+  },
+  {
+   "fieldname": "correct",
+   "fieldtype": "Int",
+   "label": "Correct"
+  },
+  {
+   "fieldname": "checked",
+   "fieldtype": "Int",
+   "label": "Checked"
+  },
+  {
+   "fieldname": "cells",
+   "fieldtype": "Long Text",
+   "label": "Cells",
+   "reqd": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "track_changes": 0,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "links": [],
+ "states": []
+}

@@ -208,6 +208,7 @@ declare module 'vue' {
     StudentAvatar: typeof import('./src/components/Study/StudentAvatar.vue')['default']
     StudentLessonSidebar: typeof import('./src/components/StudentLessonSidebar.vue')['default']
     StudyDialog: typeof import('./src/components/Study/StudyDialog.vue')['default']
+    StudyImport: typeof import('./src/components/Study/StudyImport.vue')['default']
     SubmissionsPage: typeof import('./src/components/Submissions/SubmissionsPage.vue')['default']
     TabbedDetailPage: typeof import('./src/components/Layouts/pages/TabbedDetailPage.vue')['default']
     ToggleFilter: typeof import('./src/components/Controls/ToggleFilter.vue')['default']
