@@ -51,7 +51,7 @@ def _excel_value(cell):
 	return str(value)
 
 
-def _excel(raw):
+def _excel(raw, sheets=None):
 	from openpyxl import load_workbook
 
 	with closing(load_workbook(io.BytesIO(raw), read_only=True, data_only=True, keep_links=False)) as book:
@@ -59,22 +59,30 @@ def _excel(raw):
 			if sheet.sheet_state != "visible":
 				continue
 			yield f"Лист {sheet.title}"
+			rows = []
+			if sheets is not None:
+				sheets.append((sheet.title, rows))
 			# Ignore inflated worksheet dimensions, including stale 'A1:A1' ranges.
 			sheet.reset_dimensions()
 			for i, row in enumerate(sheet.iter_rows()):
 				if i >= 5000 or len(row) > 500:
 					raise ValueError("Worksheet too large")
-				yield "\t".join(_excel_value(cell) for cell in row).rstrip()
+				values = [_excel_value(cell) for cell in row]
+				while values and not values[-1]:
+					values.pop()
+				if sheets is not None:
+					rows.append(values)
+				yield "\t".join(values).rstrip()
 
 
-def read_document(ext, raw):
+def read_document(ext, raw, *, sheets=None):
 	if ext not in EXTENSIONS or not 0 < len(raw) <= MAX_BYTES:
 		raise ValueError("Invalid file")
 	if ext in {".docx", ".xlsx"}:
 		with zipfile.ZipFile(io.BytesIO(raw)) as archive:
 			if len(archive.filelist) > 1000 or sum(f.file_size for f in archive.filelist) > 24 * 1024**2:
 				raise ValueError("Office file too large")
-			lines = _word(archive) if ext == ".docx" else _excel(raw)
+			lines = _word(archive) if ext == ".docx" else _excel(raw, sheets)
 			text = io.StringIO()
 			for line in lines:
 				text.write(line + "\n")
@@ -97,5 +105,12 @@ def read_document(ext, raw):
 
 
 def extract(ext, raw, *, deadline):
-	data, images = read_document(ext, raw)
+	sheets = []
+	data, images = read_document(ext, raw, sheets=sheets)
+	if sheets:
+		from lms.lms import study_matrix
+
+		result = study_matrix.extract(sheets, deadline=deadline, max_works=MAX_WORKS, max_cells=MAX_CELLS)
+		if result is not None:
+			return result
 	return client.ask(client.settings(), PROMPT, data, images, deadline=deadline)

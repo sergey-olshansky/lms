@@ -155,6 +155,56 @@ describe('Teacher review of imported results', () => {
 		).toBe('0')
 		w.unmount()
 	})
+	it('reviews a large workbook, corrects disputed cells and preserves the exam maximum', async () => {
+		const rows = Array.from({ length: 6 }, (_, i) => ({
+			...work(),
+			title: 'Пробник ' + (i + 1),
+			student: i === 5 ? 'Лена Смирнова' : '',
+			maximum: 56,
+			work_maximum: 56,
+			source: 'Пробники',
+		}))
+		rows[2].cells[0].marks = 2
+		Object.assign(rows[2].cells[0], { source: 'F3' })
+		Object.assign(rows[3].cells[1], { source: 'G5', marks: null })
+		state.call
+			.mockResolvedValueOnce(ready(rows))
+			.mockResolvedValueOnce({ imported: 6 })
+		const w = mount(StudyImport)
+		await start(w)
+		expect(w.findAll('article input')).toHaveLength(0)
+		const cards = w.findAll('article')
+		expect(cards[0].text()).toContain('1 / 56')
+		const batch = w.find('fieldset > label select')
+		await batch.setValue('second')
+		await batch.setValue('third')
+		expect(cards[0].text()).toContain('Ира К.')
+		expect(cards[5].text()).toContain('Лена Смирнова')
+		expect(submit(w).attributes('disabled')).toBeDefined()
+		const jump = () => w.get('fieldset .muted button')
+		expect(jump().text()).toContain('2')
+		await jump().trigger('click')
+		expect(cards[2].text()).toContain('F3')
+		await cards[2].get('[aria-label="Баллы"]').setValue(1)
+		expect(jump().text()).toContain('1')
+		await jump().trigger('click')
+		expect(cards[3].text()).toContain('G5')
+		await cards[3].get('[aria-label="Удалить задание 3"]').trigger('click')
+		expect(cards[3].text()).toContain('1 / 56')
+		const maximum = cards[2].get('label input[type=number]')
+		await maximum.setValue(2)
+		expect(submit(w).attributes('disabled')).toBeDefined()
+		await maximum.setValue(56)
+		expect(submit(w).attributes('disabled')).toBeUndefined()
+		await submit(w).trigger('click')
+		await flushPromises()
+		const sent = state.call.mock.lastCall?.[1].works
+		expect(sent[2]).toMatchObject({ member: 'third', work_maximum: 56 })
+		expect(sent[2].cells[0]).toEqual({ n: 1, marks: 1, maximum: 1 })
+		expect(sent[3].cells).toHaveLength(1)
+		expect(sent[5].member).toBe('first')
+		w.unmount()
+	})
 	it('rejects unsupported files locally and stops polling after cancellation', async () => {
 		vi.useFakeTimers()
 		state.call.mockResolvedValue({ status: 'pending' })

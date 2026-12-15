@@ -93,6 +93,8 @@ def _preview(result):
 			raise ValueError
 		works.append(
 			{
+				"source": _text(row.get("source"), 80),
+				"work_maximum": _number(row.get("work_maximum")),
 				"student": _text(row.get("student"), 140),
 				"title": _text(row.get("title"), 140),
 				"date": _text(row.get("date"), 10),
@@ -101,6 +103,7 @@ def _preview(result):
 				"maximum": _number(row.get("maximum")),
 				"cells": [
 					{
+						"source": _text(c.get("source"), 12),
 						"n": _number(c.get("n")),
 						"marks": _number(c.get("marks")),
 						"maximum": _number(c.get("maximum")),
@@ -183,7 +186,10 @@ def _checked(row, students):
 	items = [cells[n] for n in sorted(cells)]
 	if items:
 		score = round(sum(c["marks"] for c in items), 2)
-		maximum = round(sum(c["maximum"] for c in items), 2)
+		graded_maximum = round(sum(c["maximum"] for c in items), 2)
+		# A partially graded exam can still have a fixed full-paper maximum.
+		maximum = row.get("work_maximum", graded_maximum)
+		_points(graded_maximum, maximum)
 	else:
 		score, maximum = row.get("score"), row.get("maximum")
 		_points(score, maximum)

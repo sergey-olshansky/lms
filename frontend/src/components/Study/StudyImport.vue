@@ -56,6 +56,15 @@
 				{{ preview.warning }}
 			</p>
 			<fieldset class="stack mt-3" :disabled="saving">
+				<label v-if="batchWorks.length > 1">
+					Ученик для работ без имени · {{ batchWorks.length }}
+					<select class="field" :value="batchStudent" @change="assignStudent">
+						<option value="">Выберите ученика</option>
+						<option v-for="s in preview.students" :key="s.name" :value="s.name">
+							{{ s.full_name }} · {{ s.name }}
+						</option>
+					</select>
+				</label>
 				<label v-if="preview.groups.length"
 					>Группа для выбранных работ
 					<select class="field" v-model="group">
@@ -65,6 +74,18 @@
 						</option>
 					</select>
 				</label>
+				<div v-if="works.some((w) => w.work_maximum != null)" class="muted">
+					<small
+						>Пустые ячейки пропущены. Максимум за всю работу сохранён.</small
+					>
+					<button
+						v-if="disputed.length"
+						class="link"
+						@click="focusIssue(disputed[0])"
+					>
+						К спорным баллам · {{ disputed.length }}
+					</button>
+				</div>
 				<article
 					v-for="(w, index) in works"
 					:key="index"
@@ -72,7 +93,23 @@
 					class="panel stack"
 				>
 					<div class="between">
-						<b>Работа {{ index + 1 }}</b>
+						<button
+							v-if="compact && w.include"
+							class="link"
+							:aria-expanded="w.expanded"
+							:aria-controls="'import-fields-' + index"
+							@click="w.expanded = !w.expanded"
+						>
+							<span
+								:class="
+									w.expanded ? 'lucide-chevron-up' : 'lucide-chevron-down'
+								"
+								class="size-4"
+								aria-hidden="true"
+							/>
+							Работа {{ index + 1 }}
+						</button>
+						<b v-else>Работа {{ index + 1 }}</b>
 						<b v-if="w.include" class="accent"
 							>{{ totals[index].score ?? '—' }} /
 							{{ totals[index].maximum ?? '—' }}</b
@@ -92,8 +129,33 @@
 					<small v-if="!w.include"
 						>Пропускаем · {{ w.student || w.member }} · {{ w.title }}</small
 					>
-					<small v-else-if="w.student">В документе · {{ w.student }}</small>
-					<template v-if="w.include">
+					<div v-else-if="compact && !w.expanded">
+						<button class="name" @click="w.expanded = true">
+							{{ w.title || 'Уточните название' }}
+						</button>
+						<small
+							>{{ w.date.split('-').reverse().join('.') || 'Без даты' }} ·
+							{{
+								studentNames.get(w.member) || w.student || 'Ученик не выбран'
+							}}</small
+						>
+						<small
+							v-if="totals[index].issue || totals[index].differs || w.warning"
+							class="warn"
+						>
+							{{
+								totals[index].issue ||
+								w.warning ||
+								'Итог отличается от документа.'
+							}}
+						</small>
+					</div>
+					<div
+						v-if="w.include && (!compact || w.expanded)"
+						:id="'import-fields-' + index"
+						class="stack"
+					>
+						<small v-if="w.student">В документе · {{ w.student }}</small>
 						<label
 							>Ученик
 							<select v-model="w.member" class="field" required>
@@ -125,7 +187,20 @@
 							/></label>
 						</div>
 						<p class="warn" v-if="w.warning">{{ w.warning }}</p>
+						<small v-if="w.source">{{ w.source }}</small>
 						<template v-if="w.cells.length">
+							<label v-if="w.work_maximum != null"
+								>Максимум за всю работу
+								<input
+									v-model.number="w.work_maximum"
+									class="field"
+									type="number"
+									step="0.01"
+									min="0.01"
+									max="100000"
+									required
+								/>
+							</label>
 							<div class="marks">
 								<div class="grid-row meta">
 									<span>№</span><span>Баллы</span><span>Макс.</span>
@@ -168,9 +243,18 @@
 									>
 										<span class="lucide-trash-2 size-4" />
 									</button>
+									<small
+										class="warn mark-warning"
+										v-if="cell.source && !validPoints(cell)"
+									>
+										{{ w.title }} · {{ cell.source }} · {{ markIssue(cell) }}
+									</small>
 								</div>
 							</div>
-							<p v-if="totals[index].differs" class="warn">
+							<p
+								v-if="totals[index].differs && totals[index].badCell === -1"
+								class="warn"
+							>
 								В документе итог {{ w.score ?? '—' }} / {{ w.maximum ?? '—' }}.
 								Будет сохранена сумма по заданиям.
 							</p>
@@ -225,13 +309,17 @@
 						<p v-if="totals[index].issue" class="warn" role="status">
 							{{ totals[index].issue }}
 						</p>
-					</template>
+					</div>
 				</article>
 			</fieldset>
 		</template>
 		<footer>
 			<p v-if="error" class="error" role="alert">{{ error }}</p>
-			<button v-if="invalid !== -1" class="warn fix" @click="focusIssue">
+			<button
+				v-if="invalid !== -1"
+				class="warn fix"
+				@click="focusIssue(invalid)"
+			>
 				Проверьте работу {{ invalid + 1 }} ↑
 			</button>
 			<div class="between">
@@ -258,7 +346,7 @@
 </template>
 
 <script setup>
-import { computed, inject, onMounted, onUnmounted, ref } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { Button, call, FileUploadHandler } from 'frappe-ui'
 import { resourceErrorMessage } from '@/utils/resource'
 import StudyDialog from './StudyDialog.vue'
@@ -270,7 +358,8 @@ const extensions = '.xlsx,.docx,.csv,.txt,.pdf,.png,.jpeg,.jpg,.webp'
 const file = ref(null),
 	preview = ref(null),
 	works = ref([]),
-	group = ref('')
+	group = ref(''),
+	batchStudent = ref('')
 const reading = ref(false),
 	saving = ref(false),
 	error = ref('')
@@ -297,6 +386,7 @@ function choose(event) {
 }
 
 function reset() {
+	batchStudent.value = ''
 	preview.value = null
 	works.value = []
 	file.value = null
@@ -357,6 +447,7 @@ async function poll() {
 			works.value = result.works.map((w) => ({
 				...w,
 				include: true,
+				expanded: false,
 				member: resolveStudent(w.student, result.students),
 			}))
 			group.value = result.groups.some((g) => g.name === props.initialGroup)
@@ -395,18 +486,38 @@ function addCell(work) {
 
 const valid = (n) =>
 	Number.isFinite(n) && n >= 0 && n <= 100000 && Number(n.toFixed(2)) === n
+function validPoints(c) {
+	return (
+		valid(c.marks) && valid(c.maximum) && c.maximum > 0 && c.marks <= c.maximum
+	)
+}
+
+function markIssue(c) {
+	if (!valid(c.marks)) return 'Введите балл или удалите задание без оценки.'
+	if (valid(c.maximum) && c.marks > c.maximum)
+		return `Балл ${c.marks} превышает максимум ${c.maximum}.`
+	return 'Проверьте баллы и максимум. Допустимо до двух знаков после запятой.'
+}
+
 function summary(w) {
 	const sum = (key) =>
 		w.cells.every((c) => valid(c[key]))
 			? Number(w.cells.reduce((s, c) => s + c[key], 0).toFixed(2))
 			: null
 	const score = w.cells.length ? sum('marks') : w.score
-	const maximum = w.cells.length ? sum('maximum') : w.maximum
+	const gradedMaximum = sum('maximum')
+	const maximum = w.cells.length ? (w.work_maximum ?? gradedMaximum) : w.maximum
+	const badCell = w.cells.findIndex((c) => !validPoints(c))
 	const differs =
 		(w.score != null && w.score !== score) ||
 		(w.maximum != null && w.maximum !== maximum)
 	let issue = ''
-	if (!w.member) issue = 'Укажите ученика для этой работы.'
+	if (badCell !== -1) {
+		const c = w.cells[badCell]
+		issue = [c.source, `Задание № ${c.n}`, markIssue(c)]
+			.filter(Boolean)
+			.join(' · ')
+	} else if (!w.member) issue = 'Укажите ученика для этой работы.'
 	else if (!w.title.trim() || /[<>]/.test(w.title))
 		issue = 'Уточните название работы.'
 	else if (
@@ -423,28 +534,47 @@ function summary(w) {
 		new Set(w.cells.map((c) => c.n)).size !== w.cells.length
 	)
 		issue = 'Нужны разные номера заданий от 1 до 500.'
-	else if (
-		(w.cells.length ? w.cells : [{ marks: score, maximum }]).some(
-			(c) =>
-				!valid(c.marks) ||
-				!valid(c.maximum) ||
-				!c.maximum ||
-				c.marks > c.maximum
-		)
-	)
+	else if (w.cells.length && (!valid(maximum) || maximum < gradedMaximum))
+		issue = 'Максимум за работу должен быть не меньше суммы максимумов заданий.'
+	else if (!w.cells.length && !validPoints({ marks: score, maximum }))
 		issue =
 			'Проверьте баллы и максимум. Допустимо до двух знаков после запятой.'
-	return { score, maximum, differs, issue }
+	return { score, maximum, differs, issue, badCell }
 }
 const totals = computed(() => works.value.map(summary))
+const compact = computed(() => works.value.length > 4)
+const studentNames = computed(
+	() => new Map(preview.value.students.map((s) => [s.name, s.full_name]))
+)
 const selected = computed(() => works.value.filter((w) => w.include))
+const batchWorks = computed(() =>
+	selected.value.filter(
+		(w) => !w.student && (!w.member || w.member === batchStudent.value)
+	)
+)
+function assignStudent(event) {
+	for (const w of batchWorks.value) w.member = event.target.value
+	batchStudent.value = event.target.value
+}
+const disputed = computed(() =>
+	totals.value.flatMap((t, i) =>
+		works.value[i].include && t.badCell !== -1 ? [i] : []
+	)
+)
 const invalid = computed(() =>
 	works.value.findIndex((w, i) => w.include && totals.value[i].issue)
 )
-function focusIssue() {
-	document
-		.getElementById('import-work-' + invalid.value)
-		?.scrollIntoView({ block: 'start' })
+async function focusIssue(index) {
+	works.value[index].expanded = true
+	await nextTick()
+	const article = document.getElementById('import-work-' + index)
+	const field = article?.querySelectorAll('[aria-label="Баллы"]')[
+		totals.value[index].badCell
+	]
+	if (field) {
+		field.focus({ preventScroll: true })
+		field.scrollIntoView({ block: 'center' })
+	} else article?.scrollIntoView({ block: 'start' })
 }
 const canSave = computed(
 	() => !saving.value && selected.value.length > 0 && invalid.value === -1
@@ -459,11 +589,12 @@ async function save() {
 			token,
 			group: group.value,
 			works: selected.value.map(
-				({ member, date, title, cells, score, maximum }) => ({
+				({ member, date, title, cells, score, maximum, work_maximum }) => ({
 					member,
 					date,
 					title,
-					cells,
+					cells: cells.map(({ n, marks, maximum }) => ({ n, marks, maximum })),
+					...(cells.length && work_maximum != null ? { work_maximum } : {}),
 					...(cells.length ? {} : { score, maximum }),
 				})
 			),
@@ -538,6 +669,9 @@ label,
 }
 .grid-row .field:invalid {
 	border-color: var(--ink-amber-7);
+}
+.mark-warning {
+	grid-column: 1 / -1;
 }
 .grid-row.meta::after {
 	content: '';
