@@ -252,7 +252,11 @@
 								</div>
 							</div>
 							<p
-								v-if="totals[index].differs && totals[index].badCell === -1"
+								v-if="
+									totals[index].differs &&
+									totals[index].badCell === -1 &&
+									!totals[index].missing
+								"
 								class="warn"
 							>
 								В документе итог {{ w.score ?? '—' }} / {{ w.maximum ?? '—' }}.
@@ -264,6 +268,7 @@
 								<label
 									>Всего баллов<input
 										v-model.number="w.score"
+										aria-label="Всего баллов"
 										class="field"
 										type="number"
 										min="0"
@@ -315,12 +320,13 @@
 		</template>
 		<footer>
 			<p v-if="error" class="error" role="alert">{{ error }}</p>
-			<button
-				v-if="invalid !== -1"
-				class="warn fix"
-				@click="focusIssue(invalid)"
-			>
-				Проверьте работу {{ invalid + 1 }} ↑
+			<button v-if="invalid !== -1" class="fix" @click="focusIssue(invalid)">
+				{{
+					totals[invalid].missing && !totals[invalid].blocking
+						? 'Заполните баллы'
+						: 'Проверьте работу'
+				}}
+				· № {{ invalid + 1 }} ↑
 			</button>
 			<div class="between">
 				<Button :disabled="saving" @click="close">Отмена</Button>
@@ -337,11 +343,39 @@
 					variant="solid"
 					:disabled="!canSave"
 					:loading="saving"
-					@click="save"
+					@click="requestImport"
 					>Импортировать · {{ selected.length }}</Button
 				>
 			</div>
 		</footer>
+	</StudyDialog>
+	<StudyDialog
+		v-if="showMissing"
+		class="missing-dialog"
+		title="Не все баллы указаны"
+		@close="showMissing = false"
+	>
+		<div class="stack">
+			<p>
+				Поля без оценки · <b>{{ missingCount }}</b>
+			</p>
+			<p>
+				Нажмите «Заполнить вручную» или перейдите к пропускам по красной ссылке
+				внизу окна проверки.
+			</p>
+			<small
+				>Если выбрать «Импортировать нули», в этих полях появятся нули. Они
+				войдут в статистику как выставленные оценки.</small
+			>
+			<p v-if="blocked" class="warn">
+				Есть и другие ошибки. После подстановки нулей исправьте их и повторите
+				импорт.
+			</p>
+			<div class="between">
+				<Button @click="fillManually">Заполнить вручную</Button>
+				<Button variant="solid" @click="importZeros">Импортировать нули</Button>
+			</div>
+		</div>
 	</StudyDialog>
 </template>
 
@@ -360,6 +394,7 @@ const file = ref(null),
 	works = ref([]),
 	group = ref(''),
 	batchStudent = ref('')
+const showMissing = ref(false)
 const reading = ref(false),
 	saving = ref(false),
 	error = ref('')
@@ -499,6 +534,7 @@ function markIssue(c) {
 	return 'Проверьте баллы и максимум. Допустимо до двух знаков после запятой.'
 }
 
+const emptyMark = (value) => value == null || value === ''
 function summary(w) {
 	const sum = (key) =>
 		w.cells.every((c) => valid(c[key]))
@@ -507,7 +543,17 @@ function summary(w) {
 	const score = w.cells.length ? sum('marks') : w.score
 	const gradedMaximum = sum('maximum')
 	const maximum = w.cells.length ? (w.work_maximum ?? gradedMaximum) : w.maximum
-	const badCell = w.cells.findIndex((c) => !validPoints(c))
+	const missing = w.cells.length
+		? w.cells.filter((c) => emptyMark(c.marks)).length
+		: Number(emptyMark(score))
+	// Missing marks can be resolved explicitly. Other invalid values still block submission.
+	const badCell = w.cells.findIndex(
+		(c) =>
+			!validPoints({
+				marks: emptyMark(c.marks) ? 0 : c.marks,
+				maximum: c.maximum,
+			})
+	)
 	const differs =
 		(w.score != null && w.score !== score) ||
 		(w.maximum != null && w.maximum !== maximum)
@@ -536,10 +582,32 @@ function summary(w) {
 		issue = 'Нужны разные номера заданий от 1 до 500.'
 	else if (w.cells.length && (!valid(maximum) || maximum < gradedMaximum))
 		issue = 'Максимум за работу должен быть не меньше суммы максимумов заданий.'
-	else if (!w.cells.length && !validPoints({ marks: score, maximum }))
+	else if (
+		!w.cells.length &&
+		!validPoints({ marks: emptyMark(score) ? 0 : score, maximum })
+	)
 		issue =
 			'Проверьте баллы и максимум. Допустимо до двух знаков после запятой.'
-	return { score, maximum, differs, issue, badCell }
+	const blocking = Boolean(issue)
+	const blankCell = w.cells.findIndex((c) => emptyMark(c.marks))
+	if (!blocking && missing) {
+		const c = w.cells[blankCell]
+		issue = c
+			? [c.source, `Задание № ${c.n}`, 'Заполните балл.']
+					.filter(Boolean)
+					.join(' · ')
+			: 'Заполните итоговый балл.'
+	}
+	return {
+		score,
+		maximum,
+		differs,
+		issue,
+		badCell,
+		blankCell,
+		missing,
+		blocking,
+	}
 }
 const totals = computed(() => works.value.map(summary))
 const compact = computed(() => works.value.length > 4)
@@ -558,30 +626,86 @@ function assignStudent(event) {
 }
 const disputed = computed(() =>
 	totals.value.flatMap((t, i) =>
-		works.value[i].include && t.badCell !== -1 ? [i] : []
+		works.value[i].include && (t.badCell !== -1 || t.missing) ? [i] : []
 	)
 )
 const invalid = computed(() =>
 	works.value.findIndex((w, i) => w.include && totals.value[i].issue)
 )
-async function focusIssue(index) {
+const missingCount = computed(() =>
+	totals.value.reduce(
+		(sum, t, i) => sum + (works.value[i].include ? t.missing : 0),
+		0
+	)
+)
+const blocked = computed(() =>
+	totals.value.some((t, i) => works.value[i].include && t.blocking)
+)
+
+async function focusIssue(index, missingOnly = false) {
 	works.value[index].expanded = true
 	await nextTick()
 	const article = document.getElementById('import-work-' + index)
-	const field = article?.querySelectorAll('[aria-label="Баллы"]')[
-		totals.value[index].badCell
-	]
+	const { badCell, blankCell, missing } = totals.value[index]
+	const target = !missingOnly && badCell !== -1 ? badCell : blankCell
+	const field =
+		target !== -1
+			? article?.querySelectorAll('[aria-label="Баллы"]')[target]
+			: missing
+				? article?.querySelector('[aria-label="Всего баллов"]')
+				: null
 	if (field) {
 		field.focus({ preventScroll: true })
 		field.scrollIntoView({ block: 'center' })
 	} else article?.scrollIntoView({ block: 'start' })
 }
-const canSave = computed(
-	() => !saving.value && selected.value.length > 0 && invalid.value === -1
-)
+const canSave = computed(() => {
+	if (saving.value || !selected.value.length) return false
+	if (!blocked.value) return true
+	// Allow the choice for mixed missing and over-limit results, never for invalid metadata.
+	return (
+		missingCount.value > 0 &&
+		totals.value.every((t, i) => {
+			if (!works.value[i].include || !t.blocking) return true
+			const cell = works.value[i].cells[t.badCell]
+			return (
+				cell &&
+				valid(cell.maximum) &&
+				cell.maximum > 0 &&
+				cell.marks > cell.maximum
+			)
+		})
+	)
+})
+function requestImport() {
+	if (!canSave.value) return
+	if (missingCount.value) showMissing.value = true
+	else save()
+}
+
+function fillManually() {
+	showMissing.value = false
+	const index = works.value.findIndex(
+		(w, i) => w.include && totals.value[i].missing
+	)
+	if (index !== -1) focusIssue(index, true)
+}
+
+function importZeros() {
+	if (!showMissing.value || saving.value) return
+	showMissing.value = false
+	for (const w of selected.value) {
+		if (!w.cells.length && emptyMark(w.score)) w.score = 0
+		for (const cell of w.cells) {
+			if (emptyMark(cell.marks)) cell.marks = 0
+		}
+	}
+	if (invalid.value !== -1) focusIssue(invalid.value)
+	else save()
+}
 
 async function save() {
-	if (!canSave.value) return
+	if (!canSave.value || invalid.value !== -1) return
 	saving.value = true
 	error.value = ''
 	try {
@@ -639,7 +763,13 @@ article {
 }
 .fix {
 	display: block;
-	padding-bottom: 10px;
+	min-height: 36px;
+	color: var(--ink-red-6);
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+.missing-dialog .between {
+	justify-content: flex-end;
 }
 fieldset,
 label,
@@ -686,6 +816,9 @@ footer {
 	margin-top: 14px;
 }
 @media (max-width: 520px) {
+	.missing-dialog .between > * {
+		width: 100%;
+	}
 	.identity-fields {
 		grid-template-columns: minmax(0, 1fr);
 	}

@@ -203,7 +203,12 @@ body[data-path="login"] .web-footer {
 		background: #066a75;
 	}
 	& .lms-login-submit:not([aria-busy="true"])::after {
+		/* Keep the native button label from creating a second grid row. */
 		content: "";
+		position: absolute;
+		inset: 0;
+		margin: auto;
+		pointer-events: none;
 		width: 21px;
 		height: 21px;
 		background: center/contain no-repeat
