@@ -8,23 +8,42 @@ def guard_quiz(doc, method=None):
 		return
 	original = doc.get_doc_before_save()
 	origin = original.get("laboratory_origin") if original else None
-	if origin == "sample":
-		frappe.throw("Эталонный образец доступен только для чтения.", frappe.PermissionError)
+	# Both kinds are editable copies. Only the server can set their origin,
+	# which still controls grouping and grading of written work.
+	if origin == "sample" and doc.laboratory_origin != origin:
+		frappe.throw("Нельзя изменить источник теста.", frappe.PermissionError)
 	doc.laboratory_origin = origin
 
 
-def guard_question(doc, method=None):
-	if doc.doctype == "LMS Question" and doc.is_new():
+def clear_stale_key(doc, method=None):
+	"""A teacher's replacement key must not inherit the imported answer or its ordering rule."""
+	from lms.lms.doctype.lms_question.lms_question import (
+		QUESTION_CORRECTNESS_FIELDS,
+		QUESTION_OPTION_FIELDS,
+		QUESTION_POSSIBILITY_FIELDS,
+	)
+
+	original = doc.get_doc_before_save()
+	if not original:
 		return
-	parent = doc.parent if doc.doctype == "LMS Quiz Question" else None
-	if parent:
-		locked = frappe.db.get_value("LMS Quiz", parent, "laboratory_origin") == "sample"
-	else:
-		locked = frappe.db.sql(
-			"""SELECT 1 FROM `tabLMS Quiz Question` item
-          JOIN `tabLMS Quiz` quiz ON quiz.name=item.parent
-          WHERE item.question=%s AND quiz.laboratory_origin='sample' LIMIT 1""",
-			(doc.name,),
-		)
-	if locked:
-		frappe.throw("Нельзя изменить задание эталонного образца.", frappe.PermissionError)
+	fields = (
+		QUESTION_OPTION_FIELDS + QUESTION_CORRECTNESS_FIELDS
+		if doc.type == "Choices"
+		else QUESTION_POSSIBILITY_FIELDS
+	)
+	# The editor normalizes empty options and unchecked boxes to null and zero.
+	if doc.type == original.type and all(
+		(doc.get(field) or "") == (original.get(field) or "") for field in fields
+	):
+		return
+	# A PDF question added from the bank retains its own source and grading rules.
+	if frappe.db.sql(
+		"""SELECT 1 FROM `tabLMS Quiz Reference` qr
+		JOIN `tabLMS Quiz Question` item ON item.question = qr.question
+		JOIN `tabLMS Quiz` quiz ON quiz.name = item.parent
+		WHERE qr.question = %s AND quiz.laboratory_origin IN ('sample', 'manual')
+			AND COALESCE(qr.source_image, '') = '' AND COALESCE(qr.source_number, 0) = 0
+		LIMIT 1""",
+		(doc.name,),
+	):
+		frappe.db.set_value("LMS Quiz Reference", doc.name, {"reference": "", "unordered": 0})
