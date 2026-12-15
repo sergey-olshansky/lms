@@ -26,6 +26,37 @@ argument and must resolve inside its parent export directory. The offline tool
 converts images to PNG. This stage imports statements only. Check formulas, historical
 marks and page cuts against the original before distributing work to students.
 
+## Private statement images
+
+Run the offline presentation pass after compiling a fresh statement database.
+It needs Node 24+, playwright-core and a local Chromium executable. Use the same
+trusted, statement-only manifest and asset root as the compiler. If an export
+contains display widths, supply them in item.widths in image order (CSS pixels,
+null for unspecified). Keep the original SVGs beside the export. An empty
+source image needs a verified replacement from the original question.
+
+```sh
+umask 077
+CHROME_PATH=/path/to/chrome node scripts/laboratory/pictures.cjs /private/raw/laboratory.sqlite /private/export/manifest.json /private/export/statements /private/output/laboratory.sqlite
+```
+
+This creates a new database. Existing full scans are retained. The renderer
+captures complete questions 14–16 and 32, as well as diagram markup and SVG
+formulae identified in other slots. It restores positioned labels on reaction
+arrows and renders MathML offline, with no external requests. Inspect the
+rendered PNGs before publication. Review any missing-scheme warnings against
+the source. A standalone incomplete reaction chain is left in the original
+database and omitted from the new selection. A broken complete paper stops
+the export instead of changing its numbering.
+
+The new item.picture is a digest in the private images table. The original HTML,
+IDs, answer hashes and search text are retained. Validate the output against the
+site's existing key index. Record the statement database SHA-256 with the LMS
+candidate and install the verified file atomically as private/laboratory.sqlite
+on the appropriate site. Keep the existing key database. A change to this
+file changes the candidate for acceptance. Previously assigned quizzes have
+their own copies and are not rewritten.
+
 ## Answer keys
 
 Run the following on the private export host. The root contains

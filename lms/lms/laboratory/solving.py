@@ -13,6 +13,7 @@ from PIL import Image
 from lms.lms.quiz_ai import client
 
 from .answers import identity, result, written
+from .bank import picture_html
 
 PROMPT = """Реши каждое задание ЕГЭ по химии независимо. Учитывай именно данный порядок вариантов,
 индексы, условия, картинки и таблицы. В списках li нумерация с 1. Верни JSON {"rows":[{"id":1,
@@ -130,6 +131,9 @@ def batches(bank, db, entries, iteration):
 			if db.execute("select 1 from attempts where hash=? and pass=?", (key, iteration)).fetchone():
 				continue
 			item["modern"] = not re.match(r"(demo|early|open)(200.|201.|202[01])", entry)
+			# Keep the original identity but give the solver the same layout as the student.
+			if item.get("picture"):
+				item["html"] = picture_html(item["picture"])
 			item["assets"] = {}
 			for asset in re.findall("asset:[0-9a-f]{64}", item["html"]):
 				raw_image = bank.execute("select content from images where id=?", (asset[6:],)).fetchone()[0]

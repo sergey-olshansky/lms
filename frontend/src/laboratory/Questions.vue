@@ -3,11 +3,24 @@
 	<div v-for="item in items" :key="item.label">
 		<strong>№ {{ item.label }}</strong>
 		<span v-if="item.mode" class="mode">{{ modes[item.mode] }}</span>
-		<div class="question" v-safe-html:rich="item.html.slice(common.length)" />
+		<button
+			v-if="item.html.startsWith('<img')"
+			type="button"
+			class="zoom"
+			:aria-pressed="expanded === item.label"
+			@click="expanded = expanded === item.label ? '' : item.label"
+		>
+			{{ expanded === item.label ? 'По ширине' : 'Увеличить' }}
+		</button>
+		<div
+			class="question"
+			:class="{ expanded: expanded === item.label }"
+			v-safe-html:rich="item.html.slice(common.length)"
+		/>
 	</div>
 </template>
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { sharedInstruction } from '@/utils/quizPaper'
 const modes = {
 	choices: 'Выбор вариантов · автопроверка',
@@ -16,6 +29,7 @@ const modes = {
 	pending: 'Краткий ответ · проверим ключ при сохранении',
 }
 const props = defineProps({ items: Array })
+const expanded = ref('')
 const common = computed(() =>
 	sharedInstruction(props.items.map((item) => item.html))
 )
@@ -41,6 +55,16 @@ const common = computed(() =>
 	display: inline-block;
 	max-width: 100%;
 	height: auto;
+}
+.zoom {
+	margin-left: 8px;
+	padding: 6px;
+	font-size: 14px;
+	text-decoration: underline;
+}
+.question.expanded :deep(img) {
+	max-width: none;
+	width: max(100%, 880px);
 }
 .question :deep(td) {
 	padding: 4px;
