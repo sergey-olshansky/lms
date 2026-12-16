@@ -114,7 +114,7 @@
 							</button>
 						</div>
 					</div>
-					<p v-if="form.items.length" class="hw-muted">{{ __('Homework goes to review automatically after the last task. Files are optional.') }}</p>
+					<p v-if="form.items.length" class="hw-muted">{{ __('Students can hand in unfinished work. Files are optional.') }}</p>
 					<div v-if="!form.require_solution" class="hw-row flex-wrap">
 						<button type="button" class="hw-outline" @click="openPicker">
 							<span class="lucide-plus size-4" />{{ __('From courses') }}

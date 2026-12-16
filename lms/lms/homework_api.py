@@ -679,17 +679,17 @@ def assign_homework(
 	days: int | None = None,
 	idempotency_key: str | None = None,
 	force: bool = False,
-	manual_submission: bool = False,
+	manual_submission: bool = True,
 ) -> dict:
 	"""Idempotent issuing (A11). ``force`` is the confirmed deliberate re-issue and
-	must come with a fresh key."""
+	must come with a fresh key. Older clients may still send manual_submission.
+	Submission is always manual."""
 	return homework_service.create_assignment(
 		homework_name=homework,
 		student=student,
 		days=days,
 		idempotency_key=idempotency_key,
 		force=force,
-		manual_submission=manual_submission,
 	)
 
 
@@ -793,7 +793,6 @@ def get_homework_board(
 				"needs_revision",
 				"last_revision_comment",
 				"require_solution",
-				"manual_submission",
 				"submitted_for_review_at",
 				"reviewed_at",
 				"total_requirements",
@@ -904,7 +903,7 @@ def _mark_solution_files(rows: list, requirements: list) -> None:
 	with_tasks = {r.parent for r in requirements}
 	for row in rows:
 		row["require_solution"] = bool(row.require_solution and row.name not in with_tasks)
-		row["manual_submission"] = row["require_solution"]
+		row["manual_submission"] = True
 	needs_files = [row.name for row in rows if row.get("require_solution")]
 	with_files = (
 		set(
@@ -1131,7 +1130,7 @@ def get_homework_assignment(name: str) -> dict:
 		# reader -- the stored HTML keeps its storage URLs.
 		"details": homework_materials.rewrite_detail_urls(doc.details or ""),
 		"require_solution": homework_service.file_only(doc),
-		"manual_submission": homework_service.file_only(doc),
+		"manual_submission": True,
 		"has_solution": homework_service.file_only(doc) and homework_service._solution_files_present(doc.name),
 		"solution_submitted_at": doc.solution_submitted_at,
 		"history": [
@@ -1503,7 +1502,7 @@ def resubmit_homework(assignment: str, comment: str | None = None) -> dict:
 
 @frappe.whitelist()
 def submit_homework_solution(assignment: str) -> dict:
-	"""Send the student's completed work for review."""
+	"""Send the student’s current work for review."""
 	return homework_service.submit_solution(assignment)
 
 
@@ -1636,7 +1635,6 @@ def get_homework_overview(
 			"cancelled",
 			"first_opened_at",
 			"require_solution",
-			"manual_submission",
 			"solution_submitted_at",
 			"last_revision_comment",
 		],
@@ -1687,16 +1685,16 @@ def get_homework_overview(
 		for row in rows:
 			if row.needs_revision and row.last_revision_comment:
 				row["blocking_reason"] = f"{_('Needs rework')}: {row.last_revision_comment}"
-			elif by_assignment[row.name]:
+			elif row.status == STATUS_REVIEW:
+				row["blocking_reason"] = _("Waiting for teacher review")
+			elif by_assignment[row.name] and row.status != STATUS_DONE:
 				row["blocking_reason"] = "; ".join(by_assignment[row.name])
 			elif row.require_solution and row.status in (STATUS_TO_DO, STATUS_IN_PROGRESS):
 				row["blocking_reason"] = _("Solution file not submitted for review")
 			elif row.status == STATUS_TO_DO and not row.first_opened_at:
 				row["blocking_reason"] = _("Not opened yet")
-			elif row.needs_revision and row.status == STATUS_IN_PROGRESS:
+			elif row.status == STATUS_IN_PROGRESS:
 				row["blocking_reason"] = _("Waiting for student submission")
-			elif row.status == STATUS_REVIEW:
-				row["blocking_reason"] = _("Waiting for teacher review")
 			else:
 				row["blocking_reason"] = ""
 

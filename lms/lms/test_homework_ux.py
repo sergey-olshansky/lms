@@ -33,7 +33,7 @@ class TestHomeworkStudentSelection(BaseTestUtils):
 		homework_api.record_material_opened(lesson=lesson.name)
 		issued = frappe.get_doc("LMS Homework Assignment", result["name"])
 		self.assertEqual(issued.completed_requirements, 1)
-		self.assertEqual(issued.status, "Review")
+		self.assertEqual(issued.status, "In Progress")
 
 	def test_lookup_refuses_student_callers(self):
 		frappe.set_user(self.student.name)

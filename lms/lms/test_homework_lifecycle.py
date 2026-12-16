@@ -3,7 +3,7 @@
 
 """The homework assignment lifecycle end to end (task #35 spec 4, 6, 7):
 issue with snapshot and idempotency, prior credit, confirmed openings, quiz
-evidence and pending grading, automatic Review, teacher decisions, deadlines,
+evidence and pending grading, student submission, teacher decisions, deadlines,
 revocation, and the authority checks along the way. Matrix A10-A32 (server)."""
 
 import json
@@ -273,7 +273,7 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 
 	# --- Prior credit and start (A15, A21) ---
 
-	def test_prior_credit_and_straight_to_review(self):
+	def test_prior_credit_waits_for_explicit_submission(self):
 		self._enroll(self.student)
 		# The student already completed the plain lesson and passed the quiz
 		# before the homework existed.
@@ -293,6 +293,8 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 
 		frappe.set_user(self.student.email)
 		homework_service.mark_started(name)
+		self.assertEqual(frappe.get_value("LMS Homework Assignment", name, "status"), "In Progress")
+		homework_api.submit_homework_solution(name)
 		doc = frappe.get_doc("LMS Homework Assignment", name)
 		self.assertEqual(doc.status, "Review")
 		events = [row.event for row in doc.history]
@@ -338,9 +340,9 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 
 		for name in (assignment_a, assignment_b):
 			doc = frappe.get_doc("LMS Homework Assignment", name)
-			self.assertEqual(doc.status, "Review")  # all requirements done + started
+			self.assertEqual(doc.status, "In Progress")  # all requirements done + started
 
-	def test_quiz_below_threshold_blocks_review(self):
+	def test_quiz_below_threshold_stays_in_progress(self):
 		self._enroll(self.student)
 		template = self._template("Threshold", [self.lesson_quiz])
 		name = self._assign(template, self.student, "key-threshold")["name"]
@@ -355,7 +357,7 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 		self.assertEqual(statuses[("Open Lesson", self.lesson_quiz.name)], "Completed")
 		self.assertEqual(statuses[("Pass Quiz", self.quiz.name)], "Pending")
 
-	def test_final_pass_moves_to_review(self):
+	def test_final_pass_credits_without_submitting(self):
 		self._enroll(self.student)
 		template = self._template("Final pass", [self.lesson_quiz])
 		name = self._assign(template, self.student, "key-final")["name"]
@@ -367,7 +369,7 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 
 		self._submit(self.student, correct=True)
 		doc = frappe.get_doc("LMS Homework Assignment", name)
-		self.assertEqual(doc.status, "Review")
+		self.assertEqual(doc.status, "In Progress")
 		row = next(row for row in doc.requirements if row.requirement_type == "Pass Quiz")
 		self.assertEqual(row.status, "Completed")
 		self.assertEqual(row.proof_type, "LMS Quiz Submission")
@@ -443,6 +445,9 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 		frappe.set_user(self.student.email)
 		homework_service.record_lesson_opened(self.lesson_quiz.name)
 		self._submit(self.student, correct=True)
+		frappe.set_user(self.student.email)
+		homework_api.submit_homework_solution(name)
+		frappe.set_user(self.teacher.email)
 		self.assertEqual(frappe.get_value("LMS Homework Assignment", name, "status"), "Review")
 
 		# A later failed retake must not revoke the confirmed pass (A23). With the
@@ -462,6 +467,8 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 		frappe.set_user(self.student.email)
 		homework_service.record_lesson_opened(self.lesson_quiz.name)
 		self._submit(self.student, correct=True)
+		frappe.set_user(self.student.email)
+		homework_api.submit_homework_solution(name)
 		frappe.set_user(self.teacher.email)
 		return name
 
@@ -514,29 +521,23 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 		homework_service.recompute_quiz_requirements(self.student.email, self.quiz.name)
 		self.assertEqual(frappe.get_value("LMS Homework Assignment", name, "status"), "In Progress")
 
-	def test_resubmit_requires_full_completion(self):
-		name = self._drive_to_review("key-resubmit")
+	def test_incomplete_quiz_allows_submission_and_resubmission(self):
+		self._enroll(self.student)
+		template = self._template("Partial quiz", [self.lesson_quiz])
+		name = self._assign(template, self.student, "key-resubmit")["name"]
+		frappe.set_user(self.student.email)
+		homework_service.record_lesson_opened(self.lesson_quiz.name)
+		self.assertEqual(homework_api.submit_homework_solution(name)["status"], "Review")
+		frappe.set_user(self.teacher.email)
 		homework_service.return_for_revision(name, "Fix")
-		doc = frappe.get_doc("LMS Homework Assignment", name)
-
-		# Nothing incomplete here, so the resubmission goes through; make one
-		# requirement incomplete to prove refusal first.
-		row = next(row for row in doc.requirements if row.requirement_type == "Pass Quiz")
-		frappe.db.set_value(
-			"LMS Homework Requirement",
-			row.name,
-			{"status": "Pending", "completed_at": None},
-			update_modified=False,
-		)
 		frappe.set_user(self.student.email)
 		with self.assertRaises(frappe.ValidationError):
-			homework_service.resubmit(name)
-
-		# Complete it again through the evidence path, then resubmit.
-		self._submit(self.student, correct=True)
-		frappe.set_user(self.student.email)
-		homework_service.resubmit(name)
-		self.assertEqual(frappe.get_value("LMS Homework Assignment", name, "status"), "Review")
+			homework_api.submit_homework_solution(name)
+		self.assertEqual(homework_service.resubmit(name, "Please check")["status"], "Review")
+		doc = frappe.get_doc("LMS Homework Assignment", name)
+		self.assertEqual((doc.completed_requirements, doc.total_requirements), (1, 2))
+		self.assertFalse(doc.needs_revision)
+		self.assertEqual(doc.history[-1].comment, "Please check")
 
 	def test_reopen_done_with_comment(self):
 		name = self._drive_to_review("key-reopen")
@@ -668,7 +669,7 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 		doc = frappe.get_doc("LMS Homework Assignment", name)
 		row = next(row for row in doc.requirements if row.requirement_type == "Pass Quiz")
 		self.assertEqual(row.status, "Completed")
-		self.assertEqual(doc.status, "Review")
+		self.assertEqual(doc.status, "In Progress")
 
 	def test_deleted_source_reads_unavailable(self):
 		"""A30: deleting the lesson after issuing leaves the frozen row but the
@@ -769,7 +770,7 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 		doc = frappe.get_doc("LMS Homework Assignment", name)
 		open_row = next(row for row in doc.requirements if row.quiz == open_quiz.name)
 		self.assertEqual(open_row.status, "Completed")
-		self.assertEqual(doc.status, "Review")
+		self.assertEqual(doc.status, "In Progress")
 
 	def test_threshold_raise_keeps_earlier_pass(self):
 		"""R07: the verdict is read off the attempt's own snapshotted threshold;
@@ -781,6 +782,9 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 		frappe.set_user(self.student.email)
 		homework_service.record_lesson_opened(self.lesson_quiz.name)
 		self._submit(self.student, correct=True)
+		frappe.set_user(self.student.email)
+		homework_api.submit_homework_solution(name)
+		frappe.set_user(self.teacher.email)
 		self.assertEqual(frappe.get_value("LMS Homework Assignment", name, "status"), "Review")
 
 		frappe.set_user(self.teacher.email)
@@ -833,7 +837,7 @@ class TestHomeworkLifecycle(BaseTestUtils, IntegrationTestCase):
 
 		homework_service.record_lesson_opened(lesson.name)
 		doc = frappe.get_doc("LMS Homework Assignment", name)
-		self.assertEqual(doc.status, "Review")
+		self.assertEqual(doc.status, "In Progress")
 
 		# A stamp-only assignment has no student reach on this stack: issuing it
 		# is refused with the availability reason, never silently.
@@ -1171,7 +1175,7 @@ class TestHomeworkRound2(BaseTestUtils, IntegrationTestCase):
 	def test_partial_autosave_of_two_open_answers_still_awaits(self):
 		"""The grading page autosaves one typed mark at a time: one graded answer
 		of two leaves the attempt unjudged; a FINAL ZERO on the second is the
-		completing verdict, and only then may the card reach Review.
+		completing verdict. Grading alone never submits the homework.
 
 		Also pins the storage contract this rests on (C01): ``marks`` is Int, so
 		an ungraded open answer reloads from the database as 0 -- the explicit
@@ -1257,7 +1261,7 @@ class TestHomeworkRound2(BaseTestUtils, IntegrationTestCase):
 		row = next(row for row in doc.requirements if row.requirement_type == "Pass Quiz")
 		self.assertEqual(row.status, "Completed")
 		self.assertEqual(row.proof_name, submission.name)
-		self.assertEqual(doc.status, "Review")
+		self.assertEqual(doc.status, "In Progress")
 
 	def test_open_answer_flag_cannot_be_self_awarded(self):
 		"""The grading flag is a grader's act (C01): the member's own save can
@@ -1346,6 +1350,9 @@ class TestHomeworkRound2(BaseTestUtils, IntegrationTestCase):
 		homework_service.record_lesson_opened(self.lesson_quiz.name)
 		self._submit(self.student, correct=True)
 		frappe.set_user(self.teacher.email)
+		frappe.set_user(self.student.email)
+		homework_api.submit_homework_solution(name)
+		frappe.set_user(self.teacher.email)
 		self.assertEqual(frappe.get_value("LMS Homework Assignment", name, "status"), "Review")
 		homework_service.return_for_revision(name, "Tighten the essay")
 
@@ -1392,34 +1399,25 @@ class TestHomeworkRound2(BaseTestUtils, IntegrationTestCase):
 
 	# --- B06: a stuck card heals without a new student action -----------------
 
-	def test_recompute_repairs_eligible_card_even_if_proof_did_not_change(self):
+	def test_completed_quiz_recompute_never_submits_or_duplicates_history(self):
 		self._enroll(self.student)
-		template = self._template("Stuck card", lessons=[self.lesson_quiz])
+		template = self._template("Ready card", lessons=[self.lesson_quiz])
 		name = self._assign(template, self.student, "key-b06")["name"]
 		frappe.set_user(self.student.email)
 		homework_service.record_lesson_opened(self.lesson_quiz.name)
 		self._submit(self.student, correct=True)
-		frappe.set_user(self.teacher.email)
-		self.assertEqual(frappe.get_value("LMS Homework Assignment", name, "status"), "Review")
-
-		# Simulate the lost write: the rework flag is cleared server-side but
-		# the card stays In Progress with every proof already stored.
-		homework_service.return_for_revision(name, "One more look")
-		frappe.db.set_value("LMS Homework Assignment", name, "needs_revision", 0, update_modified=False)
-
 		homework_service.recompute_quiz_requirements(self.student.email, self.quiz.name)
+		homework_service.recompute_assignment(name, member=self.student.email, quiz=self.quiz.name)
 		doc = frappe.get_doc("LMS Homework Assignment", name)
+		self.assertEqual(doc.status, "In Progress")
+		self.assertFalse(doc.submitted_for_review_at)
+		self.assertEqual(doc.completed_requirements, doc.total_requirements)
+		frappe.set_user(self.student.email)
+		homework_api.submit_homework_solution(name)
+		homework_service.recompute_quiz_requirements(self.student.email, self.quiz.name)
+		doc.reload()
 		self.assertEqual(doc.status, "Review")
-		# C07: two review CYCLES legitimately record two submitted_for_review
-		# events -- dedupe means a recompute must not add a third, not that the
-		# first cycle's event disappears. Count the increment, then the no-op.
-		events = [row for row in doc.history if row.event == "submitted_for_review"]
-		self.assertEqual(len(events), 2)
-		homework_service.recompute_quiz_requirements(self.student.email, self.quiz.name)
-		doc = frappe.get_doc("LMS Homework Assignment", name)
-		self.assertEqual(
-			len([row for row in doc.history if row.event == "submitted_for_review"]), 2
-		)
+		self.assertEqual([row.event for row in doc.history].count("submitted_for_review"), 1)
 
 	# --- B07: the whole snapshot is guarded, evidence and history included ----
 

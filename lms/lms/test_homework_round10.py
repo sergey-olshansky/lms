@@ -76,22 +76,19 @@ class TestRound10CreditedOpeningStarts(Round10Base):
 			{"status": "Completed Earlier"},
 		)
 		frappe.set_user(self.student.name)
-		# The student really opens the lesson. Before the fix this opening was
-		# ignored (every row already credited) and the card sat in To Do
-		# forever; now the start is RECORDED and, per A21, the fully
-		# pre-credited card continues straight through to Review.
+		# Opening pre-credited work starts it without submitting it.
 		homework_service.record_lesson_opened(self.lesson.name)
 		doc = frappe.get_doc("LMS Homework Assignment", assignment)
-		self.assertEqual(doc.status, "Review")
+		self.assertEqual(doc.status, "In Progress")
 		self.assertTrue(doc.first_opened_at)
 		events = [row.event for row in doc.history]
 		self.assertEqual(events.count("started"), 1)
-		self.assertIn("submitted_for_review", events)
+		self.assertNotIn("submitted_for_review", events)
 		# A repeat opening neither re-credits nor duplicates the audit rows.
 		homework_service.record_lesson_opened(self.lesson.name)
 		fresh = frappe.get_doc("LMS Homework Assignment", assignment)
 		self.assertEqual([row.event for row in fresh.history].count("started"), 1)
-		self.assertEqual(fresh.status, "Review")
+		self.assertEqual(fresh.status, "In Progress")
 
 	def test_opening_irrelevant_material_still_ignored(self):
 		template = homework_api.save_homework(
@@ -195,10 +192,14 @@ class TestRound10Overview(Round10Base):
 		self.assertIn("Not done", reasons[first])
 		self.assertIn("R10 lesson", reasons[first])
 
-		# After the student opens the (quiz-less) lesson everything completes
-		# and auto-submits; the reason becomes the review wait.
 		frappe.set_user(self.student.name)
 		homework_service.record_lesson_opened(self.lesson.name)
+		frappe.set_user(self.teacher.name)
+		ready = homework_api.get_homework_overview(student=self.student.name)["rows"][0]
+		self.assertEqual(ready["status"], "In Progress")
+		self.assertEqual(ready["blocking_reason"], "Waiting for student submission")
+		frappe.set_user(self.student.name)
+		homework_api.submit_homework_solution(first)
 		frappe.set_user(self.teacher.name)
 		refreshed = homework_api.get_homework_overview(student=self.student.name)
 		row = refreshed["rows"][0]

@@ -13450,11 +13450,8 @@ msgstr "Работа принята. Оставшиеся задания вып�
 msgid "Attempts exhausted"
 msgstr "Попытки закончились"
 
-msgid "After this quiz the homework will be sent for review automatically."
-msgstr "После теста работа автоматически уйдёт на проверку."
-
-msgid "After this task the homework will be sent for review automatically."
-msgstr "После этого задания работа автоматически уйдёт на проверку."
+msgid "Hand in for review"
+msgstr "Передать на проверку"
 
 msgid "Take quiz"
 msgstr "Пройти тест"
@@ -13504,5 +13501,5 @@ msgstr "На доработку"
 msgid "Resubmission"
 msgstr "Повторная сдача"
 
-msgid "Homework goes to review automatically after the last task. Files are optional."
-msgstr "После последнего задания работа автоматически уйдёт на проверку. Файлы по желанию."
+msgid "Students can hand in unfinished work. Files are optional."
+msgstr "Ученик сам передаёт работу на проверку. Можно сдать часть заданий. Файлы по желанию."

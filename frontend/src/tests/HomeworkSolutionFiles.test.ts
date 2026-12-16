@@ -514,7 +514,7 @@ it('keeps pending files on the original card and sends new picks to the next hom
 	wrapper.unmount()
 })
 
-it('shows instructions and optional upload without a separate submit action on course work', async () => {
+it('keeps instructions, optional upload and explicit submission after the last credit', async () => {
 	state.card = {
 		details: 'Check the units',
 		manual_submission: true,
@@ -526,8 +526,41 @@ it('shows instructions and optional upload without a separate submit action on c
 	const header = wrapper.get('[data-testid="homework-detail"] header')
 	expect(header.get('[data-testid="homework-comment"]').text()).toContain('Check the units')
 	expect(header.html().indexOf('homework-comment')).toBeLessThan(wrapper.get('article').html().indexOf('homework-next-step'))
-	expect(wrapper.find('[data-testid="solution-submit-button"]').exists()).toBe(false)
+	const submit = wrapper.get('[data-testid="solution-submit-button"]')
+	expect(submit.isVisible()).toBe(true)
+	expect(submit.attributes('disabled')).toBeUndefined()
+	expect(state.calls.methods).not.toContain('lms.lms.homework_api.submit_homework_solution')
 	expect(wrapper.find('[data-testid="solution-upload-button"]').exists()).toBe(true)
+	wrapper.unmount()
+})
+
+it.each([false, true])('sends 5 of 6 only on click, including rework (revision=%s)', async revision => {
+	state.card = {
+		manual_submission: false, needs_revision: revision, require_solution: true,
+		total_requirements: 6, completed_requirements: 5,
+		requirements: Array.from({ length: 6 }, (_, id) => ({
+			id: String(id + 1), requirement_type: 'Open Lesson', label: 'Lesson ' + id,
+			status: id === 5 ? 'Pending' : 'Completed',
+		})),
+	}
+	state.listPayload = { ...studentPayload(), rows: [] }
+	const { wrapper } = await renderHomeworkRoute()
+	const method = revision ? 'lms.lms.homework_api.resubmit_homework' : 'lms.lms.homework_api.submit_homework_solution'
+	const button = wrapper.get(revision ? '[data-testid="resubmit-button"]' : '[data-testid="solution-submit-button"]')
+	expect(wrapper.get('article progress').attributes('value')).toBe('5')
+	expect(button.text()).toBe('Hand in for review')
+	expect(button.isVisible()).toBe(true)
+	expect(state.calls.methods).not.toContain(method)
+	await Promise.all([button.trigger('click'), button.trigger('click')])
+	await flushPromises()
+	expect(state.calls.methods.filter(name => name === method)).toHaveLength(1)
+	wrapper.unmount()
+})
+
+it.each(['Review', 'Done'])('hides submission when status is %s', async status => {
+	state.card = { status }
+	const { wrapper } = await renderHomeworkRoute()
+	expect(wrapper.find('[data-testid="solution-submit-panel"]').exists()).toBe(false)
 	wrapper.unmount()
 })
 

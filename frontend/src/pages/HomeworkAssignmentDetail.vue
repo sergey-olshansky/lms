@@ -151,10 +151,9 @@
 						<div v-if="row === nextTask" class="hw-split hw-surface hw-next" data-testid="homework-next-task">
 							<div class="min-w-0">
 								<h3 :title="row.path">{{ taskTitle(row) }}</h3>
-								<p v-if="autoHint" class="hw-muted mt-1">{{ autoHint }}</p>
-								<p v-else-if="row.course" class="hw-muted mt-1">{{ courseTitle(row.course) }}</p>
+								<p v-if="row.course" class="hw-muted mt-1">{{ courseTitle(row.course) }}</p>
 							</div>
-							<router-link class="hw-primary" :to="taskRoute(row)" :data-testid="linkID(row)">
+							<router-link class="hw-outline" :to="taskRoute(row)" :data-testid="linkID(row)">
 								{{ taskAction(row) }}<span class="lucide-arrow-right size-4" aria-hidden="true" />
 							</router-link>
 						</div>
@@ -188,7 +187,7 @@
 					v-if="!reviewAssignment || reviewFailed"
 					:detail="detail"
 					ref="solutionFiles"
-					:primary-upload="canSubmit && allConfirmed && missingFile"
+					:primary-upload="canSubmit && missingFile"
 					@state="onSolutionState"
 					@uploading="solutionUploading = $event"
 				/>
@@ -206,7 +205,7 @@
 				<div
 					v-if="canSubmit"
 					class="space-y-4"
-					v-show="detail.data.needs_revision || (allConfirmed && !missingFile)"
+					v-show="detail.data.needs_revision || !missingFile"
 					data-testid="solution-submit-panel"
 				>
 					<FormControl
@@ -217,14 +216,14 @@
 						:label="__('Reply to the teacher (optional)')"
 						:placeholder="__('What did you correct?')"
 					/>
-					<div class="hw-actions" v-show="allConfirmed && !missingFile">
+					<div class="hw-actions" v-show="!missingFile">
 						<button class="hw-primary"
 							:data-testid="detail.data.needs_revision ? 'resubmit-button' : 'solution-submit-button'"
-							:disabled="!allConfirmed || missingFile || solutionUploading || acting"
-							:loading="acting"
-							@click="detail.data.needs_revision ? resubmit() : submitSolution()"
+							:disabled="missingFile || solutionUploading || acting"
+							:aria-busy="acting"
+							@click="submitHomework"
 						>
-							{{ detail.data.needs_revision ? __('Send for review again') : __('Send for review') }}
+							{{ __('Hand in for review') }}
 							<span class="lucide-arrow-right size-4" aria-hidden="true" />
 						</button>
 					</div>
@@ -482,14 +481,7 @@ watch(
 )
 
 onMounted(async () => {
-	// B11: read the card FIRST -- the payload's viewer_is_student is the
-	// structured role signal. Only the student's own open starts execution, so a
-	// teacher's preview fires no student-only action at all and no suppressed
-	// error toast is needed (the old locale-string sniffing is gone). The state
-	// the opening produced is read back with a second reload -- a fully
-	// pre-credited card arrives already in Review. frappe-ui's `call` returns a
-	// real promise; wiring resolve/reject through resource.update() never
-	// settles (R01).
+	// Only the student starts a card. Reload so the submission action is available.
 	try {
 		const payload = await detail.reload()
 		if (!payload?.viewer_is_student) return
@@ -528,11 +520,6 @@ const taskRows = computed(() => {
 		...rows.filter(row => !pendingRequirement(row)),
 	]
 })
-const autoHint = computed(() => {
-	if (!nextTask.value || canSubmit.value || visibleTasks.value.filter(pendingRequirement).length !== 1) return ''
-	return nextTask.value.quiz ? __('After this quiz the homework will be sent for review automatically.') :
-		__('After this task the homework will be sent for review automatically.')
-})
 const taskAction = row => {
 	if (row.quiz) return __('Take quiz')
 	if (row.requirement_type === 'Open Lesson') return __('Open lesson')
@@ -570,11 +557,8 @@ const materialRows = computed(() => {
 })
 
 const reply = ref('')
-const canSubmit = computed(() => {
-	const data = detail.data
-	return data?.viewer_is_student && data.status === 'In Progress' && !data.cancelled &&
-		(fileOnly(data) || data.needs_revision)
-})
+const canSubmit = computed(() => detail.data?.viewer_is_student &&
+	detail.data.status === 'In Progress' && !detail.data.cancelled)
 const solutionRows = ref([])
 const solutionUploading = ref(false)
 const missingFile = computed(() => fileOnly(detail.data) && !solutionRows.value.length)
@@ -582,12 +566,6 @@ const onSolutionState = (payload) => {
 	solutionRows.value = payload?.rows || []
 }
 
-const allConfirmed = computed(() => {
-	const data = detail.data
-	if (!data) return false
-	if (!data.requirements?.length) return fileOnly(data)
-	return !data.requirements.some(pendingRequirement)
-})
 const rowKey = (row) =>
 	row.id ||
 	[row.requirement_type, row.lesson, row.quiz, row.reference_assignment, row.folder]
@@ -780,7 +758,7 @@ const runAction = async (promise, successMessage) => {
 	try {
 		await promise
 		toast.success(__(successMessage))
-		detail.reload()
+		await detail.reload()
 	} catch (err) {
 		toast.error(resourceErrorMessage(err, __('Error')))
 		console.error(err)
@@ -799,22 +777,14 @@ watch(() => props.assignmentID, () => {
 watch(commentDialog, () => { actionComment.value = '' })
 watch(() => detail.data?.needs_revision, (value) => { if (!value) reply.value = '' })
 
-const submitSolution = () =>
-	runAction(
-		callAction('lms.lms.homework_api.submit_homework_solution', {
-			assignment: props.assignmentID,
-		}),
-		'Sent for review'
-	)
-
-const resubmit = () =>
-	runAction(
-		callAction('lms.lms.homework_api.resubmit_homework', {
-			assignment: props.assignmentID,
-			comment: reply.value.trim(),
-		}),
-		'Sent for review'
-	)
+const submitHomework = () => {
+	if (!canSubmit.value || missingFile.value || acting.value || solutionUploading.value) return
+	const assignment = props.assignmentID
+	const request = detail.data.needs_revision
+		? call('lms.lms.homework_api.resubmit_homework', { assignment, comment: reply.value.trim() })
+		: call('lms.lms.homework_api.submit_homework_solution', { assignment })
+	return runAction(request, 'Sent for review')
+}
 
 const runCommentAction = () => {
 	const comment = actionComment.value.trim()

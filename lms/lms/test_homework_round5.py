@@ -328,6 +328,7 @@ class TestRound5Sources(B, IntegrationTestCase):
 		)["name"]
 		frappe.set_user(self.student.name)
 		homework_service.record_lesson_opened(plain.name)
+		homework_service.submit_solution(first)
 		frappe.set_user(self.teacher.name)
 		homework_service.accept(first)
 		self.assertEqual(
@@ -563,12 +564,10 @@ class TestRound5NewFeatures(B, IntegrationTestCase):
 			homework_attachments.list_attachments(self.assignment)
 
 	def test_E03_review_freezes_uploads(self):
-		# The card reaches Review through the REAL machine: the single lesson
-		# requirement completes on the student's confirmed opening and the
-		# server auto-submits for review. No raw status writes.
 		frappe.set_user(self.student.name)
 		homework_service.mark_started(self.assignment)
 		homework_service.record_lesson_opened(self.lesson.name)
+		homework_service.submit_solution(self.assignment)
 		self.assertEqual(
 			frappe.db.get_value("LMS Homework Assignment", self.assignment, "status"),
 			"Review",

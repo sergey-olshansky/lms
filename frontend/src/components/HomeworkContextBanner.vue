@@ -33,7 +33,7 @@
 // attribute -- a real browser session caught the banner mounting with an empty
 // id while every isolated harness passed.
 import '@/styles/homework.css'
-import { fileOnly, workProgress } from '@/utils/homeworkUI'
+import { workProgress } from '@/utils/homeworkUI'
 import HomeworkStatus from '@/components/HomeworkStatus.vue'
 import { call, createResource } from 'frappe-ui'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -113,8 +113,7 @@ defineExpose({ refresh })
 const readyToSend = computed(() => {
 	const data = summary.value
 	return data?.viewer_is_student && data.status === 'In Progress' && !data.cancelled &&
-		(fileOnly(data) || data.needs_revision) &&
-		progress.value.completed >= progress.value.total
+		progress.value.total > 0 && progress.value.completed >= progress.value.total
 })
 
 const progress = computed(() => workProgress(summary.value || {}))

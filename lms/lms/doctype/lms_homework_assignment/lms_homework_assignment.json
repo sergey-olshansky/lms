@@ -296,7 +296,7 @@
    "fieldtype": "Check",
    "label": "Manual Submission",
    "read_only": 1,
-   "default": "0"
+   "default": "1"
   },
   {
    "fieldname": "require_solution",
