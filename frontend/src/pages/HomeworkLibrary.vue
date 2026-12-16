@@ -1,5 +1,6 @@
 <template>
 	<ListPage
+		v-if="route.name === 'HomeworkLibrary'"
 		:breadcrumbs="breadcrumbs"
 		:title="__('Homework templates ({0})').format(String(total))"
 		layout="list"
@@ -14,13 +15,11 @@
 		empty-icon="lucide-book-marked"
 		@load-more="loadMore"
 	>
-		<template #actions>
-			<Button variant="solid" @click="openForm('new')">
-				<template #prefix>
-					<span class="lucide-plus size-4" />
-				</template>
-				{{ __('Create homework') }}
-			</Button>
+		<template #actions><div class="hw-ui">
+			<button class="hw-primary" @click="openForm('new')">
+				<span class="lucide-plus size-4" />
+				{{ __('New homework task') }}
+			</button></div>
 		</template>
 		<template #after-header>
 			<HomeworkWorkspaceTabs
@@ -78,7 +77,7 @@
 					class="mt-3"
 					variant="solid"
 					@click="openForm('new')"
-					>{{ __('Create homework') }}</Button
+					>{{ __('New homework task') }}</Button
 				>
 			</div>
 		</template>
@@ -183,7 +182,7 @@ import {
 	usePageMeta,
 } from 'frappe-ui'
 import { computed, inject, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import HomeworkTopicPicker from '@/components/HomeworkTopicPicker.vue'
 import ListPage from '@/components/Layouts/pages/ListPage.vue'
 import BooleanSwitch from '@/components/Controls/BooleanSwitch.vue'
@@ -195,6 +194,7 @@ import { resourceErrorMessage } from '@/utils/resource'
 import { downloadViaAnchor } from '@/utils/download'
 
 const router = useRouter()
+const route = useRoute()
 const user = inject('$user')
 
 const topic = ref(String(router.currentRoute.value.query.group || ''))
@@ -334,6 +334,7 @@ const compositionLabel = (row) => {
 		parts.push(__('{0} quizzes').format(String(row.quizzes_count)))
 	if (row.folders_count)
 		parts.push(__('{0} folders').format(String(row.folders_count)))
+	if (row.require_solution) parts.push(__('Submit a solution file'))
 	return parts.join(' · ') || '—'
 }
 

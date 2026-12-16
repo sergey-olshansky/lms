@@ -201,7 +201,7 @@ const reload = () => {
 
 watch(() => props.homework, reload, { immediate: true })
 
-defineExpose({ reload })
+defineExpose({ reload, rows })
 
 const registerFile = (file) => {
 	const fileName = file.name || file.file_name

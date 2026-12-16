@@ -32,6 +32,9 @@ MANAGED_FIELDS = (
 	"title",
 	"days",
 	"details",
+	"require_solution",
+	"manual_submission",
+	"solution_submitted_at",
 	"status",
 	"due_at",
 	"first_opened_at",
@@ -78,7 +81,7 @@ class LMSHomeworkAssignment(Document):
 		if not self.is_new():
 			return
 		assignable = [row for row in self.requirements if row.status != "Unavailable"]
-		if not assignable:
+		if not assignable and not (self.require_solution and not self.requirements):
 			frappe.throw(_("A homework assignment must contain at least one requirement."))
 
 	def validate_managed_write(self):

@@ -79,3 +79,23 @@ it('never sends a grade, scope override or teacher request from a quiz', async (
 	expect(wrapper.emitted('updated')).toHaveLength(1)
 	wrapper.unmount()
 })
+
+it('keeps the compact homework action secondary and starts the same check once', async () => {
+	vi.mocked(call)
+		.mockResolvedValueOnce({ state: 'ready' })
+		.mockResolvedValueOnce({ state: 'running', started: true })
+	const wrapper = mount(LearnerCheck, { props: { assignment: 'hw', compact: true } })
+	await flushPromises()
+	const button = wrapper.get('button')
+	expect(button.text()).toBe('Автопроверка')
+	expect(button.classes()).toContain('hw-link')
+	expect(wrapper.text()).toContain('15 минут')
+	await Promise.all([button.trigger('click'), button.trigger('click')])
+	await flushPromises()
+	expect(call).toHaveBeenCalledTimes(2)
+	expect(call).toHaveBeenLastCalledWith('lms.lms.quiz_ai.learner.start', {
+		assignment: 'hw',
+	})
+	expect(wrapper.text()).toContain('Идёт автоматическая проверка')
+	wrapper.unmount()
+})

@@ -172,12 +172,10 @@ class TestUploadSolutionFile(HotfixBase):
 				homework_attachments.upload_solution_file(assignment=self.assignment)
 
 	def test_review_state_refuses_upload(self):
-		# The card reaches Review through the REAL machine: the single lesson
-		# requirement completes on the student's confirmed opening and the
-		# server auto-submits for review. No raw status writes.
 		frappe.set_user(self.student.name)
 		homework_service.mark_started(self.assignment)
 		homework_service.record_lesson_opened(self.lesson.name)
+		homework_service.submit_solution(self.assignment)
 		self.assertEqual(
 			frappe.db.get_value("LMS Homework Assignment", self.assignment, "status"),
 			"Review",

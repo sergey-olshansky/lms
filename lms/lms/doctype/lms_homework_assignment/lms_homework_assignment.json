@@ -44,6 +44,7 @@
   "history_section",
   "history",
   "materials",
+  "manual_submission",
   "require_solution",
   "solution_submitted_at"
  ],
@@ -291,6 +292,13 @@
    "options": "LMS Homework Assignment Material"
   },
   {
+   "fieldname": "manual_submission",
+   "fieldtype": "Check",
+   "label": "Manual Submission",
+   "read_only": 1,
+   "default": "1"
+  },
+  {
    "fieldname": "require_solution",
    "fieldtype": "Check",
    "label": "Require Solution",
@@ -304,7 +312,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-21 00:00:00.000000",
+ "modified": "2026-12-15 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "LMS",
  "name": "LMS Homework Assignment",

@@ -1,7 +1,7 @@
 <template>
 	<div
 		v-if="summary"
-		class="flex items-center gap-3 border-b bg-surface-gray-1 px-5 py-2 text-sm"
+		class="hw-ui hw-row flex-wrap border-b bg-surface-gray-1 px-4 py-2"
 		data-testid="homework-context-banner"
 	>
 		<router-link
@@ -12,27 +12,12 @@
 			class="flex items-center gap-2 text-ink-gray-7 transition-colors hover:text-ink-gray-9"
 		>
 			<span class="lucide-clipboard-list size-4" aria-hidden="true" />
-			{{ __('Back to homework') }}
+			{{ readyToSend ? __('Return to submit homework') : __('Back to homework') }}
 		</router-link>
 		<span class="ml-auto flex items-center gap-2 text-xs text-ink-gray-5">
-			<span class="h-1 w-16 overflow-hidden rounded-full bg-surface-gray-3">
-				<span
-					class="block h-full rounded-full bg-surface-green-7"
-					:style="{ width: progressPercent + '%' }"
-				/>
-			</span>
-			{{
-				__('{0} of {1} done').format(
-					String(summary.completed_requirements),
-					String(summary.total_requirements)
-				)
-			}}
-			<span v-if="summary.status === 'Review'" class="text-ink-green-6">{{
-				__('Sent for review')
-			}}</span>
-			<span v-else-if="summary.status === 'Done'" class="text-ink-green-6">{{
-				__('Homework accepted')
-			}}</span>
+			<progress v-if="progress.total" :value="progress.completed" :max="progress.total" :aria-label="__('Tasks')" />
+			<span v-if="progress.total">{{ __('{0} of {1}').format(String(progress.completed), String(progress.total)) }}</span>
+			<HomeworkStatus :work="summary" />
 		</span>
 	</div>
 </template>
@@ -47,6 +32,9 @@
 // spelling, and the taller `assignmentID` variant silently never receives the
 // attribute -- a real browser session caught the banner mounting with an empty
 // id while every isolated harness passed.
+import '@/styles/homework.css'
+import { workProgress } from '@/utils/homeworkUI'
+import HomeworkStatus from '@/components/HomeworkStatus.vue'
 import { call, createResource } from 'frappe-ui'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
@@ -122,13 +110,11 @@ onUnmounted(() => {
 
 defineExpose({ refresh })
 
-const progressPercent = computed(() =>
-	summary.value && summary.value.total_requirements
-		? Math.round(
-				(summary.value.completed_requirements /
-					summary.value.total_requirements) *
-					100
-			)
-		: 0
-)
+const readyToSend = computed(() => {
+	const data = summary.value
+	return data?.viewer_is_student && data.status === 'In Progress' && !data.cancelled &&
+		progress.value.total > 0 && progress.value.completed >= progress.value.total
+})
+
+const progress = computed(() => workProgress(summary.value || {}))
 </script>

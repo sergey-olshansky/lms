@@ -138,7 +138,7 @@ def get_homework_library(
 	rows = frappe.get_all(
 		"LMS Homework",
 		filters=filters,
-		fields=["name", "title", "days", "group", "archived", "modified", "owner"],
+		fields=["name", "title", "days", "group", "archived", "modified", "owner", "require_solution"],
 		order_by="modified desc",
 		limit_page_length=limit,
 		limit_start=offset,
@@ -250,7 +250,9 @@ def _compose_library_counts(rows: list) -> None:
 		row["quizzes_count"] = len(quizzes | embedded)
 		row["assignments_count"] = len(assignments)
 		row["folders_count"] = len(folders)
-		row["has_materials"] = bool(lessons or quizzes or assignments or folders)
+		has_items = bool(lessons or quizzes or assignments or folders)
+		row["require_solution"] = bool(row.require_solution and not has_items)
+		row["has_materials"] = has_items or row.require_solution
 		row["has_assignments"] = row.name in issued_templates
 
 
@@ -306,9 +308,11 @@ def get_homework(name: str) -> dict:
 		"name": doc.name,
 		"title": doc.title,
 		"days": doc.days,
+		"site_today": now_datetime().date().isoformat(),
+		"max_days": homework_service.MAX_HOMEWORK_DAYS,
 		"group": doc.group if _homework_group_table_exists() else None,
 		"archived": doc.archived,
-		"require_solution": bool(doc.require_solution),
+		"require_solution": bool(doc.require_solution and not items),
 		"items": items,
 		"counts": _canonical_counts(doc.items),
 		"materials": homework_materials.material_rows_public(doc.materials or []),
@@ -372,8 +376,7 @@ def save_homework(
 	are never trusted, and unknown or unreachable sources are refused.
 
 	E05: ``details`` carries rich text, stored SANITIZED; its embedded images
-	are bound as managed Detail Image rows. E06: ``require_solution`` freezes
-	the explicit-submit mode onto the template."""
+	are bound as managed Detail Image rows. Standalone file tasks use explicit submission."""
 	from lms.lms import homework_materials
 
 	days = homework_service.validate_days_raw(days)
@@ -383,6 +386,7 @@ def save_homework(
 		group = None
 
 	normalized = homework_sources.canonicalize_selection(items or [])
+	require_solution = require_solution and not normalized
 	sanitized_details = homework_materials.sanitize_details(details)
 
 	if name:
@@ -637,7 +641,7 @@ def precheck_assignment(homework: str, student: str, days: int | None = None) ->
 	check_days = homework_service.validate_days_raw(days if days is not None else doc.days)
 	reasons = (
 		homework_sources.validate_sources_for_student(doc.items, student)
-		if doc.items
+		if doc.items or doc.require_solution
 		else [_("This homework has no materials.")]
 	)
 	# E04: which courses the student reaches ONLY through this issue's narrow
@@ -675,9 +679,11 @@ def assign_homework(
 	days: int | None = None,
 	idempotency_key: str | None = None,
 	force: bool = False,
+	manual_submission: bool = True,
 ) -> dict:
 	"""Idempotent issuing (A11). ``force`` is the confirmed deliberate re-issue and
-	must come with a fresh key."""
+	must come with a fresh key. Older clients may still send manual_submission.
+	Submission is always manual."""
 	return homework_service.create_assignment(
 		homework_name=homework,
 		student=student,
@@ -785,6 +791,8 @@ def get_homework_board(
 				"due_at",
 				"assigned_at",
 				"needs_revision",
+				"last_revision_comment",
+				"require_solution",
 				"submitted_for_review_at",
 				"reviewed_at",
 				"total_requirements",
@@ -793,7 +801,9 @@ def get_homework_board(
 				"quizzes_total",
 				"quizzes_completed",
 			],
-			order_by="due_at asc, assigned_at asc" if column_status != STATUS_DONE else "reviewed_at desc",
+			order_by=(
+				"reviewed_at desc, name desc" if column_status == STATUS_DONE else "due_at asc, assigned_at asc"
+			),
 			limit_page_length=depth if depth > BOARD_PAGE_SIZE else BOARD_PAGE_SIZE,
 			limit_start=0,
 		)
@@ -840,6 +850,14 @@ def _attach_continue_targets(rows: list) -> None:
 	)
 	placements = _lesson_route_lookup({row.lesson for row in reqs if row.lesson})
 
+	_mark_solution_files(rows, reqs)
+	course_names = {row.course for row in reqs if row.course}
+	titles = _homework_course_titles(course_names)
+	courses = {}
+	for req in reqs:
+		if req.course:
+			courses.setdefault(req.parent, {}).setdefault(req.course, titles.get(req.course, req.course))
+
 	targets: dict[str, dict] = {}
 	for row in reqs:
 		if row.status in {"Completed", "Completed Earlier", "Unavailable"}:
@@ -877,6 +895,38 @@ def _attach_continue_targets(rows: list) -> None:
 			}
 	for row in rows:
 		row["continue_target"] = targets.get(row.name)
+		row["course_titles"] = list(courses.get(row.name, {}).values())
+
+
+def _mark_solution_files(rows: list, requirements: list) -> None:
+	# Use actual child rows, since an empty folder can also have a zero total.
+	with_tasks = {r.parent for r in requirements}
+	for row in rows:
+		row["require_solution"] = bool(row.require_solution and row.name not in with_tasks)
+		row["manual_submission"] = True
+	needs_files = [row.name for row in rows if row.get("require_solution")]
+	with_files = (
+		set(
+			frappe.get_all(
+				"LMS Homework Attachment", filters={"assignment": ("in", needs_files)}, pluck="assignment"
+			)
+		)
+		if needs_files
+		else set()
+	)
+	for row in rows:
+		row["has_solution"] = row.name in with_files
+
+
+def _homework_course_titles(course_names: set) -> dict:
+	if not course_names:
+		return {}
+	return {
+		row.name: row.title
+		for row in frappe.get_all(
+			"LMS Course", filters={"name": ("in", list(course_names))}, fields=["name", "title"]
+		)
+	}
 
 
 def _lesson_numbers_by_course(courses: set) -> dict[str, dict[str, str]]:
@@ -1079,7 +1129,9 @@ def get_homework_assignment(name: str) -> dict:
 		# E05.10: embedded detail images ride the authorized endpoint for the
 		# reader -- the stored HTML keeps its storage URLs.
 		"details": homework_materials.rewrite_detail_urls(doc.details or ""),
-		"require_solution": bool(doc.require_solution),
+		"require_solution": homework_service.file_only(doc),
+		"manual_submission": True,
+		"has_solution": homework_service.file_only(doc) and homework_service._solution_files_present(doc.name),
 		"solution_submitted_at": doc.solution_submitted_at,
 		"history": [
 			{
@@ -1107,16 +1159,7 @@ def get_homework_assignment(name: str) -> dict:
 	# the number. Course titles ship with the assignment itself (R18).
 	course_names = {row.course for row in doc.requirements if row.course}
 	lesson_routes = _lesson_route_lookup({row.lesson for row in doc.requirements if row.lesson})
-	payload["course_titles"] = (
-		{
-			row.name: row.title
-			for row in frappe.get_all(
-				"LMS Course", filters={"name": ("in", list(course_names))}, fields=["name", "title"]
-			)
-		}
-		if course_names
-		else {}
-	)
+	payload["course_titles"] = _homework_course_titles(course_names)
 	for formatted, row in zip(payload["requirements"], doc.requirements, strict=True):
 		placement = lesson_routes.get(row.lesson) if row.lesson else None
 		if placement:
@@ -1453,13 +1496,13 @@ def reopen_homework(assignment: str, comment: str) -> dict:
 
 
 @frappe.whitelist()
-def resubmit_homework(assignment: str) -> dict:
-	return homework_service.resubmit(assignment)
+def resubmit_homework(assignment: str, comment: str | None = None) -> dict:
+	return homework_service.resubmit(assignment, comment)
 
 
 @frappe.whitelist()
 def submit_homework_solution(assignment: str) -> dict:
-	"""E06: the student's explicit 'Send for review' of a solution-file work."""
+	"""Send the student’s current work for review."""
 	return homework_service.submit_solution(assignment)
 
 
@@ -1623,6 +1666,7 @@ def get_homework_overview(
 			],
 			order_by="parent asc, idx asc",
 		)
+		_mark_solution_files(rows, requirements)
 		by_assignment: dict[str, list[str]] = {row.name: [] for row in rows}
 		cancelled_by_name = {row.name: bool(row.cancelled) for row in rows}
 		waiting = {r.parent for r in requirements if r.status == "Awaiting Grading" and r.quiz}
@@ -1641,14 +1685,16 @@ def get_homework_overview(
 		for row in rows:
 			if row.needs_revision and row.last_revision_comment:
 				row["blocking_reason"] = f"{_('Needs rework')}: {row.last_revision_comment}"
-			elif by_assignment[row.name]:
+			elif row.status == STATUS_REVIEW:
+				row["blocking_reason"] = _("Waiting for teacher review")
+			elif by_assignment[row.name] and row.status != STATUS_DONE:
 				row["blocking_reason"] = "; ".join(by_assignment[row.name])
 			elif row.require_solution and row.status in (STATUS_TO_DO, STATUS_IN_PROGRESS):
 				row["blocking_reason"] = _("Solution file not submitted for review")
 			elif row.status == STATUS_TO_DO and not row.first_opened_at:
 				row["blocking_reason"] = _("Not opened yet")
-			elif row.status == STATUS_REVIEW:
-				row["blocking_reason"] = _("Waiting for teacher review")
+			elif row.status == STATUS_IN_PROGRESS:
+				row["blocking_reason"] = _("Waiting for student submission")
 			else:
 				row["blocking_reason"] = ""
 

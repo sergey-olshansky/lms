@@ -8,10 +8,8 @@ every step (task #35 spec, sections 4, 6 and 7). The client never supplies a
 status, a pass verdict or a member: it names an action, and this module decides
 whether that action is legal from the row's current state.
 
-Statuses: To Do -> In Progress -> Review -> Done. The first move is the student's
-own opening, the middle move is the server's alone, the last is the teacher's.
-``needs_revision`` suppresses the automatic return to Review after a teacher has
-sent the work back, until the student explicitly resubmits.
+Statuses: To Do -> In Progress -> Review -> Done. Only the student submits
+or resubmits for review. Credits update progress independently of submission.
 """
 
 from __future__ import annotations
@@ -153,7 +151,7 @@ def create_assignment(
 
 	days = validate_days_raw(days if days is not None else homework.days)
 
-	if not homework.items:
+	if not homework.items and not homework.require_solution:
 		frappe.throw(_("This homework has no materials. Add materials before assigning."))
 
 	reasons = validate_sources_for_student(homework.items, student)
@@ -161,7 +159,7 @@ def create_assignment(
 		frappe.throw("<br>".join(reasons), frappe.ValidationError, title=_("Cannot assign this homework"))
 
 	requirements = expand_requirements(homework.items)
-	if not [row for row in requirements if row["requirement_type"] in CHECKABLE_TYPES]:
+	if homework.items and not any(row["requirement_type"] in CHECKABLE_TYPES for row in requirements):
 		frappe.throw(_("A homework must contain at least one lesson or quiz."))
 
 	requirements = _apply_prior_credit(requirements, student)
@@ -176,7 +174,8 @@ def create_assignment(
 			"title": homework.title,
 			"details": homework.details,
 			"days": days,
-			"require_solution": homework.require_solution,
+			"require_solution": int(bool(homework.require_solution and not requirements)),
+			"manual_submission": 1,
 			"assigned_at": assigned_at,
 			"due_at": compute_due_at(assigned_at, days),
 			"status": STATUS_TO_DO,
@@ -228,7 +227,9 @@ def create_assignment(
 	return {"created": True, "name": assignment.name}
 
 
-def _idempotency_params_match(existing, homework_name: str, student: str, days, template_days) -> bool:
+def _idempotency_params_match(
+	existing, homework_name: str, student: str, days, template_days
+) -> bool:
 	"""Whether an assignment stored under an idempotency key really is THIS
 	operation: same compilation, same student, same term (B05)."""
 	return (
@@ -557,12 +558,10 @@ def mark_started(assignment_name: str) -> dict:
 	if assignment.status == STATUS_TO_DO:
 		assignment.status = STATUS_IN_PROGRESS
 	_add_history(assignment, "started", from_status, assignment.status)
+	if _refresh_availability(assignment):
+		_refresh_counts(assignment)
 	assignment.flags.homework_service = True
 	assignment.save(ignore_permissions=True)
-
-	# A fully pre-credited composition goes straight through to Review on the same
-	# first opening (A21): both events are recorded, no intermediate screen needed.
-	_maybe_auto_review(assignment)
 	return {"started": True}
 
 
@@ -633,7 +632,6 @@ def _persist_opening(
 	doc.flags.homework_service = True
 	try:
 		doc.save(ignore_permissions=True)
-		_maybe_auto_review(doc)
 		return True
 	except frappe.TimestampMismatchError:
 		frappe.clear_last_message()
@@ -643,7 +641,6 @@ def _persist_opening(
 		fresh.flags.homework_service = True
 		try:
 			fresh.save(ignore_permissions=True)
-			_maybe_auto_review(fresh)
 			return True
 		except frappe.TimestampMismatchError:
 			frappe.clear_last_message()
@@ -739,7 +736,6 @@ def _persist_folder_image_opening(
 	doc.flags.homework_service = True
 	try:
 		doc.save(ignore_permissions=True)
-		_maybe_auto_review(doc)
 		return True
 	except frappe.TimestampMismatchError:
 		frappe.clear_last_message()
@@ -749,7 +745,6 @@ def _persist_folder_image_opening(
 		fresh.flags.homework_service = True
 		try:
 			fresh.save(ignore_permissions=True)
-			_maybe_auto_review(fresh)
 			return True
 		except frappe.TimestampMismatchError:
 			frappe.clear_last_message()
@@ -837,7 +832,7 @@ def _apply_folder_image_opening(assignment_doc, user: str, folder: str, image: s
 		_add_history(assignment_doc, "started", from_status, assignment_doc.status)
 	for row in matched_rows:
 		touched |= _refresh_folder_requirement(assignment_doc, row)
-	if touched:
+	if _refresh_availability(assignment_doc) or touched:
 		_refresh_counts(assignment_doc)
 	return True
 
@@ -891,8 +886,7 @@ def _refresh_folder_requirement(assignment, row) -> bool:
 def recompute_folder_requirements(folder: str) -> None:
 	"""The folder's content changed (upload, image deletion, Desk edit, folder
 	removed): bring every non-cancelled card carrying an Open Folder row on it
-	back in step -- statuses against the new denominator, counters and the
-	auto-review transition (task #41). Targeted by folder through the
+	back in step with the new denominator and counters (task #41). Targeted by folder through the
 	requirement rows, never a scan of all cards (R20's stance)."""
 	if not isinstance(folder, str) or not folder:
 		return
@@ -940,8 +934,6 @@ def _recompute_folder_assignment(name: str, folder: str, attempt: int = 1) -> No
 			frappe.clear_last_message()
 			_recompute_folder_with_retry_or_enqueue(name, folder, attempt)
 			return
-	# The transition itself is retried even when no row moved (B06).
-	_maybe_auto_review(assignment)
 
 
 def _counters_tuple(assignment) -> tuple:
@@ -981,7 +973,6 @@ def _recompute_folder_with_retry_or_enqueue(name: str, folder: str, attempt: int
 	fresh.flags.homework_service = True
 	try:
 		fresh.save(ignore_permissions=True)
-		_maybe_auto_review(fresh)
 		return
 	except frappe.TimestampMismatchError:
 		frappe.clear_last_message()
@@ -1061,30 +1052,41 @@ def _apply_material_opening(assignment_doc, lesson: str | None = None, assignmen
 		if assignment_doc.status == STATUS_TO_DO:
 			assignment_doc.status = STATUS_IN_PROGRESS
 		_add_history(assignment_doc, "started", from_status, assignment_doc.status)
-	if touched:
+	if _refresh_availability(assignment_doc) or touched:
 		_refresh_counts(assignment_doc)
 	return True
 
 
-def resubmit(assignment_name: str) -> dict:
-	"""After a teacher's return: the student sends the finished work for review
-	again. Unfinished work is refused with the reason (A27)."""
+def submit_solution(assignment_name: str) -> dict:
+	return _submit_for_review(assignment_name, revision=False)
+
+
+def resubmit(assignment_name: str, comment: str | None = None) -> dict:
+	return _submit_for_review(assignment_name, revision=True, comment=comment)
+
+
+def _submit_for_review(assignment_name: str, *, revision: bool, comment: str | None = None) -> dict:
+	"""The student can hand in partial work. Only standalone file tasks require an upload."""
 	assignment = _get_owned_assignment(assignment_name)
 	_refuse_cancelled(assignment)
-	if assignment.status != STATUS_IN_PROGRESS or not assignment.needs_revision:
-		frappe.throw(_("This homework is not waiting for your rework."))
+	if assignment.status != STATUS_IN_PROGRESS or bool(assignment.needs_revision) != revision:
+		if revision:
+			frappe.throw(_("This homework is not waiting for your rework."))
+		frappe.throw(_("This homework is not waiting for your submission."))
 	if _any_requirement_unavailable(assignment):
 		frappe.throw(_("Some materials are no longer available. Ask the teacher to fix the homework."))
-	if not _all_requirements_confirmed(assignment):
-		frappe.throw(_("Some requirements are still incomplete. Finish them before resubmitting."))
-	if assignment.require_solution and not _solution_files_present(assignment.name):
-		# E06.5: a returned file-work is resubmitted with its solution aboard.
-		frappe.throw(_("Attach at least one solution file before resubmitting."))
+	requires_file = file_only(assignment)
+	if requires_file and not _solution_files_present(assignment.name):
+		frappe.throw(_("Attach at least one solution file before submitting."))
 
 	assignment.needs_revision = 0
 	assignment.status = STATUS_REVIEW
 	assignment.submitted_for_review_at = now_datetime()
-	_add_history(assignment, "resubmitted", STATUS_IN_PROGRESS, STATUS_REVIEW)
+	event = "resubmitted" if revision else "submitted_for_review"
+	if requires_file and not revision:
+		assignment.solution_submitted_at = assignment.submitted_for_review_at
+		event = "solution_submitted"
+	_add_history(assignment, event, STATUS_IN_PROGRESS, STATUS_REVIEW, (comment or "").strip())
 	assignment.flags.homework_service = True
 	assignment.save(ignore_permissions=True)
 	return {"status": STATUS_REVIEW}
@@ -1304,11 +1306,6 @@ def _recompute_one_assignment(name: str, *, member: str | None = None, quiz: str
 			frappe.clear_last_message()
 			_recompute_with_retry_or_enqueue(name, member=member, quiz=quiz)
 			return
-	# B06: the transition itself is retried even when no requirement row changed.
-	# A card whose proofs are all stored but whose Review save was lost to two
-	# consecutive write races must heal on the next recompute, not sit In Progress
-	# forever -- `touched` says the rows moved, nothing about the aggregation.
-	_maybe_auto_review(assignment)
 
 
 def _recompute_with_retry_or_enqueue(name: str, *, member: str, quiz: str) -> None:
@@ -1329,12 +1326,11 @@ def _recompute_with_retry_or_enqueue(name: str, *, member: str, quiz: str) -> No
 	_refresh_counts(fresh)
 	try:
 		fresh.save(ignore_permissions=True)
-		_maybe_auto_review(fresh)
 		return
 	except frappe.TimestampMismatchError:
 		frappe.clear_last_message()
 	# The bounded queue carries the rest (C06): the worker re-checks the card,
-	# refreshes rows AND counters, and retries the transition itself.
+	# refreshes rows and counters without submitting the assignment.
 	if frappe.flags.in_test:
 		frappe.log_error(
 			title="Homework recompute deferred after repeated write races",
@@ -1424,83 +1420,12 @@ def _refresh_quiz_requirement(assignment, row, member: str, quiz: str) -> bool:
 	return False
 
 
-# --- Aggregation and the automatic review (spec 6.4) ----------------------------
+# --- Progress and solution files ----------------------------
 
 
-def _all_requirements_confirmed(assignment) -> bool:
-	rows = [row for row in assignment.requirements if row.requirement_type in CHECKABLE_TYPES]
-	if not rows:
-		return False
-	# A live but currently empty folder is neutral (task #41): it neither
-	# blocks the gate nor auto-closes -- every other row must be confirmed.
-	return all(row.status in COMPLETED_STATUSES or _folder_row_is_empty(row) for row in rows)
-
-
-def _maybe_auto_review(assignment) -> None:
-	"""In Progress + everything confirmed + nothing unavailable + no pending
-	rework -> Review, recorded once. Reads and refreshes never re-fire it.
-
-	Availability is re-derived from the database first (R06): a deleted source
-	must turn its row Unavailable before this decision, not after it on some
-	later page view, so a card can never ride a stale Completed into Review.
-	Counters move in the SAME write (B04): a row that just turned Unavailable
-	must not leave a stale "1 of 1 done" on the card. A recalled card is frozen
-	history (C06): no rows, no counters, no audit. A write race is recovered
-	once from fresh state with every guard re-checked, then handed to the real
-	queue (B06) -- never shrugged off with the card stranded in In Progress."""
-	if assignment.cancelled:
-		return
-	availability_changed = _refresh_availability(assignment)
-	if availability_changed:
-		_refresh_counts(assignment)
-
-	eligible = _eligible_for_auto_review(assignment)
-	if not (eligible or availability_changed):
-		return
-	if eligible:
-		assignment.status = STATUS_REVIEW
-		assignment.submitted_for_review_at = now_datetime()
-		_add_history(assignment, "submitted_for_review", STATUS_IN_PROGRESS, STATUS_REVIEW)
-	assignment.flags.homework_service = True
-	try:
-		assignment.save(ignore_permissions=True)
-	except frappe.TimestampMismatchError:
-		frappe.clear_last_message()
-		_recover_auto_review_after_race(assignment)
-
-
-def _apply_auto_review(doc) -> bool:
-	"""The transition itself, guarded: only In Progress without pending rework,
-	never a recalled card (its status column keeps the last live state, so
-	``cancelled`` is checked explicitly). Returns False when inapplicable."""
-	if not _eligible_for_auto_review(doc):
-		return False
-	doc.status = STATUS_REVIEW
-	doc.submitted_for_review_at = now_datetime()
-	_add_history(doc, "submitted_for_review", STATUS_IN_PROGRESS, STATUS_REVIEW)
-	return True
-
-
-def _recover_auto_review_after_race(assignment) -> None:
-	"""The write-race half of B06: re-read the card, re-check every guard on
-	CURRENT state (cancelled, status, pending rework) and re-apply once. A
-	second conflict goes to the bounded queue instead of a log-and-give-up."""
-	fresh = frappe.get_doc("LMS Homework Assignment", assignment.name)
-	if fresh.cancelled:
-		return
-	changed = _refresh_availability(fresh)
-	if changed:
-		_refresh_counts(fresh)
-	if _apply_auto_review(fresh):
-		changed = True
-	if not changed:
-		return
-	fresh.flags.homework_service = True
-	try:
-		fresh.save(ignore_permissions=True)
-	except frappe.TimestampMismatchError:
-		frappe.clear_last_message()
-		_enqueue_assignment_recompute(fresh.name)
+def file_only(assignment) -> bool:
+	"""Legacy templates can carry a file flag alongside course requirements."""
+	return bool(assignment.require_solution and not assignment.requirements)
 
 
 def _enqueue_assignment_recompute(
@@ -1529,14 +1454,7 @@ def _enqueue_assignment_recompute(
 def recompute_assignment(
 	name: str, member: str | None = None, quiz: str | None = None, attempt: int = 1
 ) -> None:
-	"""Queued catch-up for one card (B06/C06): refresh availability, the quiz
-	proof rows when addressed, the counters AND the auto-review transition --
-	the proofs are already stored, so no student action is needed to un-stick a
-	finished card. Counters are recomputed inline (mirroring
-	``_refresh_counts``) so this worker can never save a row transition without
-	its aggregate. A recalled card is frozen history. Re-enqueues itself a
-	bounded number of times should writers keep racing it; past that bound the
-	deferral is logged, and any later event re-triggers this same path."""
+	"""Catch up quiz proofs and counters after write conflicts, without submitting."""
 	assignment = frappe.get_doc("LMS Homework Assignment", name)
 	if assignment.cancelled:
 		return
@@ -1546,20 +1464,9 @@ def recompute_assignment(
 			if row.requirement_type == REQUIREMENT_PASS_QUIZ and row.quiz == quiz:
 				if row.status != "Unavailable":
 					changed |= _refresh_quiz_requirement(assignment, row, member, quiz)
-	if _apply_auto_review(assignment):
-		changed = True
 	if not changed:
 		return
-	rows = _checkable_rows(assignment)
-	assignment.total_requirements = len(rows)
-	assignment.completed_requirements = sum(1 for row in rows if row.status in COMPLETED_STATUSES)
-	assignment.lessons_total = sum(1 for row in rows if row.requirement_type == REQUIREMENT_OPEN_LESSON)
-	assignment.quizzes_total = sum(1 for row in rows if row.requirement_type == REQUIREMENT_PASS_QUIZ)
-	assignment.quizzes_completed = sum(
-		1
-		for row in rows
-		if row.requirement_type == REQUIREMENT_PASS_QUIZ and row.status in COMPLETED_STATUSES
-	)
+	_refresh_counts(assignment)
 	assignment.flags.homework_service = True
 	try:
 		assignment.save(ignore_permissions=True)
@@ -1572,50 +1479,6 @@ def recompute_assignment(
 				title="Homework recompute kept losing write races",
 				message=f"assignment={name} attempts={attempt}",
 			)
-
-
-def _eligible_for_auto_review(assignment) -> bool:
-	if assignment.require_solution:
-		# E06: a work that must be solved by file NEVER auto-submits -- the
-		# student's explicit "Send for review" is the only door to Review, and
-		# it carries the solution files with it. The card sits in In Progress,
-		# "ready to submit", until that action.
-		return False
-	return (
-		assignment.status == STATUS_IN_PROGRESS
-		and not assignment.cancelled
-		and not assignment.needs_revision
-		and bool(assignment.first_opened_at)
-		and not _any_requirement_unavailable(assignment)
-		and _all_requirements_confirmed(assignment)
-	)
-
-
-def submit_solution(assignment_name: str) -> dict:
-	"""E06: the student's explicit submission of a solution-file work. All
-	learning requirements must be confirmed and at least one solution file
-	registered; the state is re-read fresh, and the move to Review carries
-	``solution_submitted_at`` and its audit row."""
-	assignment = _get_owned_assignment(assignment_name)
-	_refuse_cancelled(assignment)
-	if assignment.status != STATUS_IN_PROGRESS or assignment.needs_revision:
-		frappe.throw(_("This homework is not waiting for your submission."))
-	if not assignment.require_solution:
-		frappe.throw(_("This homework is submitted automatically when its materials are done."))
-	if _any_requirement_unavailable(assignment):
-		frappe.throw(_("Some materials are no longer available. Ask the teacher to fix the homework."))
-	if not _all_requirements_confirmed(assignment):
-		frappe.throw(_("Some requirements are still incomplete. Finish them before submitting."))
-	if not _solution_files_present(assignment.name):
-		frappe.throw(_("Attach at least one solution file before submitting."))
-
-	assignment.status = STATUS_REVIEW
-	assignment.submitted_for_review_at = now_datetime()
-	assignment.solution_submitted_at = now_datetime()
-	_add_history(assignment, "solution_submitted", STATUS_IN_PROGRESS, STATUS_REVIEW)
-	assignment.flags.homework_service = True
-	assignment.save(ignore_permissions=True)
-	return {"status": STATUS_REVIEW}
 
 
 def _solution_files_present(assignment_name: str) -> bool:

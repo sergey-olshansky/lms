@@ -1,7 +1,8 @@
 <template>
 	<div
 		v-if="state !== 'hidden'"
-		class="my-3 flex flex-wrap items-center gap-2 text-sm"
+		class="flex flex-wrap items-center gap-2"
+		:class="compact ? 'hw-small' : 'my-3 text-sm'"
 		aria-live="polite"
 	>
 		<span
@@ -23,13 +24,14 @@
 		<template v-else>
 			<AutomaticCheckButton
 				v-if="state !== 'unchanged'"
+				:compact="compact"
 				:disabled="disabled || state !== 'ready'"
 				@click="load(true)"
 			/>
 			<span v-if="message" class="font-medium text-ink-gray-8">{{
 				message
 			}}</span>
-			<span class="text-ink-gray-6">
+			<span v-if="!compact || state !== 'unchanged' || !message" class="text-ink-gray-6">
 				{{
 					state === 'unchanged' && !message ? 'Проверка уже запрошена. ' : ''
 				}}Повторно — после добавления нового решения, не чаще раза в 15 минут.
@@ -45,6 +47,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 const props = defineProps<{
 	assignment?: string
+	compact?: boolean
 	submission?: string
 	revision?: string
 	disabled?: boolean

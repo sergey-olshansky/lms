@@ -225,10 +225,6 @@
 							v-model="note"
 						/>
 					</label>
-					<Checkbox
-						v-model="requireSolution"
-						label="Запросить отдельный файл к домашней работе"
-					/>
 				</template>
 				<template v-else-if="mode === 'move'">
 					<Checkbox
@@ -314,7 +310,6 @@ const moveIds = ref([]),
 const recipient = ref(''),
 	due = ref(''),
 	note = ref(''),
-	requireSolution = ref(false),
 	requestId = ref('')
 const starKey = 'quiz-stars:' + user.data?.name
 const stars = ref([])
@@ -524,7 +519,6 @@ function issue(q) {
 	recipient.value = ''
 	due.value = datePlus(3)
 	note.value = ''
-	requireSolution.value = false
 	requestId.value = Array.from(
 		crypto.getRandomValues(new Uint8Array(16)),
 		(b) => b.toString(16).padStart(2, '0')
@@ -543,7 +537,6 @@ async function submit() {
 				due: due.value,
 				request_id: requestId.value,
 				note: note.value,
-				require_solution: Number(requireSolution.value),
 			})
 			toast.success(res.already_active ? 'Тест уже назначен' : 'Тест назначен')
 			await router.push({

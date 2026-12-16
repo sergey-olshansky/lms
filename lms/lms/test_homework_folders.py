@@ -323,7 +323,7 @@ class TestFolderAssignmentCompletion(FolderHomeworkBase):
 			frappe.get_all("LMS Homework Folder Image", {"folder": self.folder}), []
 		)
 
-	def test_all_images_opened_completes_and_moves_to_review(self):
+	def test_all_images_opened_completes_without_submitting(self):
 		frappe.set_user(self.student.name)
 		for image in self.images:
 			homework_service.record_folder_image_opened(self.folder, image)
@@ -331,7 +331,7 @@ class TestFolderAssignmentCompletion(FolderHomeworkBase):
 		self.assertEqual(row["status"], "Completed")
 		self.assertEqual(row["proof_type"], "Folder Images")
 		detail = homework_api.get_homework_assignment(self.assignment)
-		self.assertEqual(detail["status"], "Review")
+		self.assertEqual(detail["status"], "In Progress")
 
 	def test_gallery_state_only_for_student_with_active_homework(self):
 		frappe.set_user(self.student.name)
@@ -374,6 +374,7 @@ class TestFolderDynamics(FolderHomeworkBase):
 
 	def test_upload_after_completion_invalidates_back_to_progress(self):
 		self._open_all()
+		homework_api.submit_homework_solution(self.assignment)
 		self.assertEqual(self.folder_row(self.assignment)["status"], "Completed")
 		frappe.set_user(self.teacher.name)
 		_add_folder_image(self.folder, "added-later.png")
@@ -387,14 +388,15 @@ class TestFolderDynamics(FolderHomeworkBase):
 		events = [h["event"] for h in detail["history"]]
 		self.assertIn("requirement_invalidated", events)
 
-	def test_completing_new_image_returns_to_review(self):
+	def test_completing_new_image_waits_for_another_submission(self):
 		self._open_all()
+		homework_api.submit_homework_solution(self.assignment)
 		frappe.set_user(self.teacher.name)
 		_add_folder_image(self.folder, "added-later.png")
 		self._open_all()
 		self.assertEqual(self.folder_row(self.assignment)["status"], "Completed")
 		self.assertEqual(
-			homework_api.get_homework_assignment(self.assignment)["status"], "Review"
+			homework_api.get_homework_assignment(self.assignment)["status"], "In Progress"
 		)
 
 	def test_deleted_image_leaves_the_denominator(self):
@@ -423,6 +425,7 @@ class TestFolderDynamics(FolderHomeworkBase):
 		self.assertEqual(frappe.db.get_value("File", uploaded, "attached_to_name"), self.folder)
 
 		self._open_all()  # includes the real uploaded image
+		homework_api.submit_homework_solution(self.assignment)
 		self.assertEqual(
 			len(
 					frappe.get_all(
@@ -484,6 +487,7 @@ class TestFolderDynamics(FolderHomeworkBase):
 		frappe.set_user(self.teacher.name)
 		uploaded = _upload_folder_image(self.folder, "last-real.png")
 		self._open_all()
+		homework_api.submit_homework_solution(self.assignment)
 		self.assertEqual(self.folder_row(self.assignment)["status"], "Completed")
 		frappe.set_user(self.teacher.name)  # _open_all leaves the student session
 		for image in self.images + [uploaded]:
@@ -500,6 +504,7 @@ class TestFolderDynamics(FolderHomeworkBase):
 
 	def test_emptied_folder_is_neutral_not_blocking(self):
 		self._open_all()
+		homework_api.submit_homework_solution(self.assignment)
 		frappe.set_user(self.teacher.name)
 		for image in list(self.images):
 			lms_api.delete_folder_image(folder=self.folder, image=image)
@@ -508,7 +513,7 @@ class TestFolderDynamics(FolderHomeworkBase):
 		self.assertEqual(row["state_label"], "The folder has no images")
 		detail = homework_api.get_homework_assignment(self.assignment)
 		# Excluded from the denominator (spec: 0 of 0 never happens) and never
-		# blocking: the card closed on the strength of the neutral rule.
+		# blocking: the submitted card stays in review.
 		self.assertEqual(detail["total_requirements"], 0)
 		self.assertEqual(detail["status"], "Review")
 
@@ -562,6 +567,7 @@ class TestFolderPriorCredit(FolderHomeworkBase):
 		frappe.set_user(self.student.name)
 		for image in images:
 			homework_service.record_folder_image_opened(folder, image)
+		homework_service.submit_solution(first)
 		frappe.set_user(self.teacher.name)
 		homework_service.accept(first)
 		second = self.issue(self.save_folder_homework(folder, title="F41 second"))
@@ -613,7 +619,7 @@ class TestFolderLessonRegression(FolderHomeworkBase):
 			frappe.get_all("Folder Image Reference", {"parent": folder}, pluck="image")[0],
 		)
 		detail = homework_api.get_homework_assignment(assignment)
-		self.assertEqual(detail["status"], "Review")
+		self.assertEqual(detail["status"], "In Progress")
 
 
 if __name__ == "__main__":
