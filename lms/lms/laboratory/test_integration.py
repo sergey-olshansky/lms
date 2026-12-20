@@ -259,6 +259,7 @@ class TestLaboratory(IntegrationTestCase):
 				name,
 				dict(is_correct_2=0, is_correct_5=1) if name == a else dict(possibility_1=key),
 			)
+		doc.result[1].ai_status = "rejected"
 		doc.result[2].teacher_override = 1
 		doc.result[2].marks = 1
 		doc.result[2].teacher_note = "Keep note"
@@ -271,6 +272,7 @@ class TestLaboratory(IntegrationTestCase):
 			regrade.apply(doc.name, "stale")
 		self.assertEqual(regrade.apply(doc.name, preview["version"])["score"], 5)
 		doc.reload()
+		self.assertEqual(doc.result[1].ai_status, "accepted")
 		self.assertEqual(doc.result[2].teacher_note, "Keep note")
 		self.assertEqual(doc.result[2].marks, 1)
 		self.assertEqual(doc.result[0].answer, "5, 3")
@@ -278,6 +280,73 @@ class TestLaboratory(IntegrationTestCase):
 		self.assertFalse(regrade.preview(doc.name)["changes"])
 		self.assertEqual(get_submission_correct_answers(doc.name)[a], ["3", "5"])
 		self.assertEqual(get_submission_correct_answers(doc.name)[d], [])
+
+	def test_reconcile_twice_preserves_edits_and_refreshes_student_locks(self):
+		import json
+		import sqlite3
+
+		from lms.lms.doctype.lms_quiz.lms_quiz import check_answer
+		from lms.lms.laboratory.answers import identity, result
+		from lms.lms.laboratory.reconcile import reconcile
+		from lms.lms.utils import get_quiz_with_questions
+
+		token = frappe.generate_hash(length=12)
+		teacher = BaseTestUtils._create_user(
+			f"locked-t-{token}@example.com", "Lab", "Teacher", ["Course Creator"]
+		)
+		student = BaseTestUtils._create_user(
+			f"locked-s-{token}@example.com", "Lab", "Student", ["LMS Student"]
+		)
+		self.addCleanup(frappe.set_user, frappe.session.user)
+		frappe.set_user(teacher.name)
+		items = [dict(label=str(n), html=f"<p>Problem {token} {n}</p>", marks=2) for n in (7, 14)]
+		pairs = [("1532", "1522"), ("3645", "2645")]
+		with patch.object(api.bank, "grading", side_effect=[json.loads(result([a])) for a, _ in pairs]):
+			created = api._insert(None, [dict(id="sample", items=items)], "Sample " + token, "sample")
+		quiz = frappe.get_doc("LMS Quiz", created["name"])
+		with patch("frappe.sendmail"):
+			quiz_catalog.assign(
+				quiz.name, student.name, str(frappe.utils.add_days(frappe.utils.today(), 3)), token
+			)
+		edited, pristine = [q.question for q in quiz.questions]
+		frappe.db.set_value("LMS Question", edited, "marks", 1)
+		frappe.db.set_value("LMS Quiz", quiz.name, "allow_self_check", 1)
+		frappe.set_user(student.name)
+		for name, (_, answer) in zip((edited, pristine), pairs, strict=True):
+			self.assertEqual(check_answer(quiz.name, name, "User Input", json.dumps([answer])), 0)
+
+		def database(*args):
+			db = sqlite3.connect(":memory:")
+			db.row_factory = sqlite3.Row
+			db.executescript("""
+				CREATE TABLE entries(items);
+				ATTACH DATABASE ':memory:' AS grading;
+				CREATE TABLE grading.keys(hash, payload);
+				CREATE TABLE grading.evidence(hash, status, source, previous, payload);
+			""")
+			db.execute("INSERT INTO entries VALUES (?)", (json.dumps(items),))
+			for item, (before, after) in zip(items, pairs, strict=True):
+				db.execute("INSERT INTO grading.keys VALUES (?,?)", (identity(item), result([after])))
+				db.execute(
+					"INSERT INTO grading.evidence VALUES (?, 'corrected', 'https://example.org', ?, ?)",
+					(identity(item), result([before]), result([after])),
+				)
+			return db
+
+		frappe.set_user("Administrator")
+		with patch.object(api.bank, "connect", side_effect=database):
+			for expected in ("corrected", "verified"):
+				actions = reconcile(apply=True)
+				self.assertEqual(actions[edited], "manual")
+				self.assertEqual(actions[pristine], expected)
+		self.assertEqual(frappe.db.get_value("LMS Question", edited, "possibility_1"), "1532")
+		frappe.set_user(student.name)
+		checks = get_quiz_with_questions(quiz.name)["quiz"]["checked_answers"]
+		self.assertEqual(checks[edited], {"answer": ["1522"], "correct": None})
+		self.assertEqual(checks[pristine], {"answer": ["2645"], "correct": 1})
+		self.assertEqual(check_answer(quiz.name, pristine, "User Input", '["2645"]'), 1)
+		with self.assertRaises(frappe.ValidationError):
+			check_answer(quiz.name, pristine, "User Input", '["3645"]')
 
 	def test_twenty_theory_cards(self):
 		import json

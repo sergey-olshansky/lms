@@ -111,7 +111,8 @@ def reconcile(apply=False):
 		q = frappe.get_doc("LMS Question", name, for_update=bool(apply))
 		ref = frappe.get_doc("LMS Quiz Reference", name, for_update=bool(apply))
 		action, digest = decision(q.as_dict(), ref.as_dict(), by_prompt, evidence)
-		if action == "corrected" and q.modified != q.creation and not ref.bank_hash:
+		# Linking a question during a previous migration does not make an edited question pristine.
+		if action == "corrected" and q.modified != q.creation:
 			action = "manual"
 		result[name] = action
 		if not apply or action == "written":

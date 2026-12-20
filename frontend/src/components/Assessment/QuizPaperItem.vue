@@ -185,7 +185,8 @@
 				</button>
 			</div>
 			<div class="paper-actions" aria-live="polite">
-				<template v-if="checked">
+				<span v-if="checked && details.manual_only" class="source">Ответ зафиксирован</span>
+				<template v-else-if="checked">
 					<span
 						data-testid="quiz-feedback"
 						class="verdict"
@@ -281,7 +282,7 @@ const options = computed(() => {
 	return order ? rows.sort((a, b) => order.indexOf(a.index) - order.indexOf(b.index)) : rows
 })
 const explanation = computed(() => {
-	if (!props.cardOrder || !checked.value) return ''
+	if (props.details.manual_only || !props.cardOrder || !checked.value) return ''
 	const selected = options.value.find((opt) => props.answer.includes(opt.value))
 	return selected ? props.details[`explanation_${selected.index}`] : ''
 })

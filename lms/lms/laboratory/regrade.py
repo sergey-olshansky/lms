@@ -30,7 +30,7 @@ def _preview(doc, *, lock=False):
 	for row in doc.result:
 		if (
 			row.teacher_override
-			or row.ai_status
+			or (row.ai_status and row.ai_status not in ("accepted", "rejected"))
 			or not row.graded
 			or not row.answer
 			or row.question_type not in ("Choices", "User Input")
@@ -78,6 +78,8 @@ def apply(submission: str, version: str):
 		row = rows[item["row"]]
 		row.marks = item["after"]
 		row.is_correct = int(row.marks == row.marks_out_of)
+		if row.ai_status in ("accepted", "rejected"):
+			row.ai_status = "accepted" if row.is_correct else "rejected"
 		notes.append(f"№ {item['number']} · {item['before']} → {item['after']}")
 	doc.flags.server_grading = True
 	# nosemgrep: lms-unjustified-ignore-permissions - reviewer checked on the locked submission

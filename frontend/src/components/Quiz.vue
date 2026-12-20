@@ -1086,6 +1086,15 @@ const populateQuestions = () => {
 	if (data?.shuffle_questions) {
 		let next = shuffleArray([...offered])
 		if (data.limit_questions_to) {
+			// Restore the drawn subset before slicing. Only currently offered
+			// questions can re-enter it, and server locks take priority below.
+			if (data.theory_cards && !props.preview) {
+				const draft = readDraft()
+				if (Array.isArray(draft?.questions) && draft.questions.length === data.limit_questions_to) {
+					const drawn = new Set(draft.questions)
+					next.sort((a, b) => Number(drawn.has(b.question)) - Number(drawn.has(a.question)))
+				}
+			}
 			// A checked answer belongs to this attempt even after a device change.
 			if (data.checked_answers) {
 				const locked = data.checked_answers
@@ -1767,7 +1776,7 @@ function reconcileChecks() {
 	for (const { question } of questions.value) {
 		const row = locked[question]
 		if (!row) continue
-		checkedVerdicts.value[question] = [row.correct]
+		checkedVerdicts.value[question] = [questionsByName.value[question]?.manual_only ? undefined : row.correct ?? undefined]
 		savedAnswers.value.push({ question_name: question, answer: row.answer })
 	}
 	reviewQuestions.value = reviewQuestions.value.filter(i => !locked[questions.value[i - 1]?.question])
@@ -2034,7 +2043,7 @@ const storeAnswer = (idx: number, answers: Answer[]) => {
 	saveDraft()
 }
 
-const restoreDraft = () => {
+function readDraft() {
 	if (!quiz.data) return
 	let draft
 	try {
@@ -2048,8 +2057,15 @@ const restoreDraft = () => {
 		!Array.isArray(draft.questions)
 	)
 		return
+	return draft
+}
+
+const restoreDraft = () => {
+	const draft = readDraft()
+	if (!draft || !quiz.data) return
 	const byName = new Map(questions.value.map((row) => [row.question, row]))
 	if (
+		new Set(draft.questions).size === questions.value.length &&
 		draft.questions.length === questions.value.length &&
 		draft.questions.every((name) => byName.has(name))
 	) {

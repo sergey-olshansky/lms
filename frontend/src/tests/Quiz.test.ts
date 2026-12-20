@@ -1727,6 +1727,24 @@ describe('Continuous quiz sheet', () => {
 		wrapper.unmount()
 	})
 
+	it('keeps the submitted choice locked without a stale verdict for a withdrawn key', async () => {
+		const response = choicesQuizResponse(1)
+		Object.assign(response.questions_by_name.Q1, { manual_only: true })
+		Object.assign(response.quiz, {
+			allow_self_check: 1, check_revision: 'initial',
+			checked_answers: { Q1: { answer: ['Second option 1'], correct: null } },
+		})
+		resourceState.response = response
+		const wrapper = mountQuiz()
+		await flushPromises()
+		await startQuiz(wrapper)
+		expect(wrapper.find('[data-testid="quiz-feedback"]').exists()).toBe(false)
+		expect(wrapper.text()).toContain('Ответ проверит преподаватель')
+		wrapper.vm.storeAnswer(0, ['First option 1'])
+		expect(wrapper.vm.sheet[0].answer).toEqual(['Second option 1'])
+		wrapper.unmount()
+	})
+
 	it('allows entering multiple choice indexes as digits and correcting them', async () => {
 		const response = choicesQuizResponse(1)
 		response.questions_by_name.Q1.multiple = 1
@@ -1745,9 +1763,9 @@ describe('Continuous quiz sheet', () => {
 })
 
 describe('Theory cards', () => {
-	it('keeps the original answer and visible order through navigation and reload', async () => {
+	it.each([0, 5])('restores card order, options and answers with limit %i', async (limit) => {
 		const response = choicesQuizResponse(20)
-		Object.assign(response.quiz, { theory_cards: 1, shuffle_options: 1, shuffle_questions: 1 })
+		Object.assign(response.quiz, { theory_cards: 1, limit_questions_to: limit, shuffle_options: 1, shuffle_questions: 1 })
 		for (const [i, row] of Object.values(response.questions_by_name).entries()) {
 			row.question = ['H₂SO₄', 'Fe₂(SO₄)₃', 'NH₄⁺'][i % 3]
 		}
@@ -1756,16 +1774,18 @@ describe('Theory cards', () => {
 		await flushPromises()
 		await startQuiz(first)
 		expect(first.findAll('.theory')).toHaveLength(1)
-		expect(first.text()).toContain('Карточка 1 из 20')
+		expect(first.text()).toContain(`Карточка 1 из ${limit || 20}`)
 		const order = first.findAll('.options label').map((item) => item.text())
 		await first.get('.options input').setValue(true)
 		await first.findAll('button').find((b) => b.text() === 'Дальше')!.trigger('click')
 		await flushPromises()
-		expect(first.text()).toContain('Карточка 2 из 20')
+		expect(first.text()).toContain(`Карточка 2 из ${limit || 20}`)
+		const pool = first.vm.questions.map(row => row.question)
 		first.unmount()
 		const second = mountQuiz()
 		await flushPromises()
-		expect(second.text()).toContain('Карточка 2 из 20')
+		expect(second.vm.questions.map(row => row.question)).toEqual(pool)
+		expect(second.text()).toContain(`Карточка 2 из ${limit || 20}`)
 		await second.findAll('button').find((b) => b.text() === 'Назад')!.trigger('click')
 		await flushPromises()
 		expect(second.findAll('.options label').map((item) => item.text())).toEqual(order)
