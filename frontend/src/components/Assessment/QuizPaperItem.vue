@@ -1,10 +1,11 @@
 <template>
 	<section
 		class="paper-item"
+		:class="{ theory: cardOrder }"
 		data-testid="quiz-sheet-item"
 		:data-checked="checked || undefined"
 	>
-		<div class="paper-head">
+		<div v-if="!cardOrder" class="paper-head">
 			<b>{{ __('Question {0} of {1}').format(number, total) }}</b>
 			<span v-if="details.source_number">№ {{ details.source_number }} в PDF</span>
 			<span
@@ -113,7 +114,7 @@
 						:disabled="checked || busy"
 						@change="emit('pick', opt.index)"
 					/>
-					<span v-if="numbered">{{ opt.index }}</span>
+					<span v-if="numbered && !cardOrder">{{ opt.index }}</span>
 					<span v-else-if="compact"
 						><span class="index">{{ opt.index }}) </span>{{ opt.caption }}</span
 					>
@@ -129,8 +130,10 @@
 			</div>
 		</template>
 
+		<p v-if="details.manual_only" class="text-sm text-ink-gray-7">Ответ проверит преподаватель.</p>
+		<p v-if="explanation" class="my-3 text-sm text-ink-gray-8">{{ explanation }}</p>
 		<div class="answer-row">
-			<div v-if="details.type !== 'Open Ended'" class="entry">
+			<div v-if="!cardOrder && details.type !== 'Open Ended'" class="entry">
 				<span class="entry-label">{{ __('Answer') }}</span>
 				<div v-if="tiles" class="tiles" :style="{ '--size': tiles.length }">
 					<span
@@ -196,7 +199,7 @@
 				</template>
 				<template v-else>
 					<button
-						v-if="canCheck && details.type !== 'Open Ended'"
+						v-if="canCheck && !details.manual_only && details.type !== 'Open Ended'"
 						type="button"
 						:disabled="!ready || busy"
 						:aria-busy="busy"
@@ -228,6 +231,7 @@ import type { AnswerVerdict, QuizQuestionDetails, QuizQuestionRow } from '@/type
 import { paperOptions, paperPrompt, sharedInstruction } from '@/utils/quizPaper'
 
 const props = defineProps<{
+	cardOrder?: number[]
 	previousPrompt?: string
 	details: QuizQuestionDetails
 	question: QuizQuestionRow
@@ -271,7 +275,16 @@ const questionHtml = computed(() =>
 		? props.details.question.replace(/^\s*<p>Task \d+<\/p>/i, '')
 		: props.details.question.slice(common.value.length)
 )
-const options = computed(() => paperOptions(props.details))
+const options = computed(() => {
+	const rows = paperOptions(props.details)
+	const order = props.cardOrder
+	return order ? rows.sort((a, b) => order.indexOf(a.index) - order.indexOf(b.index)) : rows
+})
+const explanation = computed(() => {
+	if (!props.cardOrder || !checked.value) return ''
+	const selected = options.value.find((opt) => props.answer.includes(opt.value))
+	return selected ? props.details[`explanation_${selected.index}`] : ''
+})
 const choices = computed(() => props.details.type === 'Choices')
 const numbered = computed(
 	() =>
@@ -281,8 +294,8 @@ const numbered = computed(
 )
 const compact = computed(
 	() =>
-		numbered.value ||
-		options.value.every((o) => o.caption.length <= 8 && !/[<&]/.test(o.caption))
+		!props.cardOrder && (numbered.value ||
+		options.value.every((o) => o.caption.length <= 8 && !/[<&]/.test(o.caption)))
 )
 const indexes = computed(() =>
 	props.answer.map((v) => options.value.find((o) => o.value === v)?.index).filter(Boolean)
@@ -729,4 +742,18 @@ function paste(e: ClipboardEvent) {
 		padding: 0 2px;
 	}
 }
+.theory.paper-item {
+	max-width: 640px;
+	margin: 0 auto;
+	padding: clamp(14px, 4vw, 32px);
+}
+.theory .prompt {
+	text-align: center;
+	font-size: clamp(24px, 5vw, 36px);
+	line-height: 1.4;
+	padding-block: 20px;
+	overflow-wrap: anywhere;
+}
+.theory .options label { border-radius: 12px; min-height: 52px; }
+.theory .answer-row { justify-content: flex-end; }
 </style>

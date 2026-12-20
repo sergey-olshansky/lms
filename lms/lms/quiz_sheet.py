@@ -72,7 +72,9 @@ def check(quiz, question, answers, attempt):
 		settings.enable_scheduling, settings.schedule_start, settings.schedule_end, label=settings.title
 	)
 	kind = frappe.db.get_value("LMS Question", question, "type")
-	if kind not in ("Choices", "User Input"):
+	from lms.lms.laboratory.protection import manual_questions
+
+	if kind not in ("Choices", "User Input") or question in manual_questions([question]):
 		frappe.throw(_("Это задание проверяет преподаватель."), frappe.ValidationError)
 	if not answers:
 		# Preserve the legacy empty request shape without revealing missing options.

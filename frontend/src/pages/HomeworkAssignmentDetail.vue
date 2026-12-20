@@ -188,6 +188,7 @@
 					:detail="detail"
 					ref="solutionFiles"
 					:primary-upload="canSubmit && missingFile"
+					:locked="acting"
 					@state="onSolutionState"
 					@uploading="solutionUploading = $event"
 				/>
@@ -205,7 +206,6 @@
 				<div
 					v-if="canSubmit"
 					class="space-y-4"
-					v-show="detail.data.needs_revision || !missingFile"
 					data-testid="solution-submit-panel"
 				>
 					<FormControl
@@ -216,6 +216,9 @@
 						:label="__('Reply to the teacher (optional)')"
 						:placeholder="__('What did you correct?')"
 					/>
+					<p v-if="missingFile" class="hw-muted" role="status" data-testid="required-file-notice">
+						Чтобы передать работу на проверку, прикрепите хотя бы один файл решения.
+					</p>
 					<div class="hw-actions" v-show="!missingFile">
 						<button class="hw-primary"
 							:data-testid="detail.data.needs_revision ? 'resubmit-button' : 'solution-submit-button'"

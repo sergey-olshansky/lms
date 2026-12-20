@@ -32,8 +32,10 @@ def clear_stale_key(doc, method=None):
 		else QUESTION_POSSIBILITY_FIELDS
 	)
 	# The editor normalizes empty options and unchecked boxes to null and zero.
-	if doc.type == original.type and all(
-		(doc.get(field) or "") == (original.get(field) or "") for field in fields
+	if (
+		doc.question == original.question
+		and doc.type == original.type
+		and all((doc.get(field) or "") == (original.get(field) or "") for field in fields)
 	):
 		return
 	# A PDF question added from the bank retains its own source and grading rules.
@@ -46,4 +48,21 @@ def clear_stale_key(doc, method=None):
 		LIMIT 1""",
 		(doc.name,),
 	):
-		frappe.db.set_value("LMS Quiz Reference", doc.name, {"reference": "", "unordered": 0})
+		frappe.db.set_value(
+			"LMS Quiz Reference",
+			doc.name,
+			{"reference": "", "unordered": 0, "bank_corrected": 0, "bank_hash": "", "manual_only": 1},
+		)
+
+
+def manual_questions(names):
+	"""These rows cannot be checked by the live checker, a key or a model."""
+	if not names:
+		return set()
+	return set(
+		frappe.get_all(
+			"LMS Quiz Reference",
+			filters={"question": ("in", list(names)), "manual_only": 1},
+			pluck="question",
+		)
+	)

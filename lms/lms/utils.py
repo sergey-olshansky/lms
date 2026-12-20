@@ -2715,7 +2715,13 @@ def get_quiz_with_questions(quiz: str) -> dict:
 			)
 			numbers = dict(frappe.get_all("LMS Quiz Reference", filters={"question": ("in", question_names)},
 				fields=["question", "source_number"], as_list=True))
-			questions_by_name = {row["name"]: dict(row, source_number=numbers.get(row["name"])) for row in rows}
+			from lms.lms.laboratory.protection import manual_questions
+
+			manual = manual_questions(question_names)
+			questions_by_name = {
+				row["name"]: dict(row, source_number=numbers.get(row["name"]), manual_only=row["name"] in manual)
+				for row in rows
+			}
 
 	if not withhold_questions:
 		from lms.lms.quiz_history import draft_version

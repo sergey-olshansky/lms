@@ -31,6 +31,8 @@ export interface LMSQuiz {
 	/**	Total Marks : Int	*/
 	total_marks: number
 	/**	Shuffle Questions : Check	*/
+	theory_cards?: 0 | 1
+	shuffle_options?: 0 | 1
 	shuffle_questions?: 0 | 1
 	/**	Limit Questions To : Int	*/
 	limit_questions_to?: number

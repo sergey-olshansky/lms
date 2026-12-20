@@ -1,4 +1,4 @@
-"""Prepare private keys in the background. Never return proposed answers to the browser."""
+"""Collect private, unverified predictions for offline analysis only. Never return proposed answers to the browser."""
 
 import io
 import json
@@ -179,9 +179,5 @@ def run(bank, db, config, entries, workers=2, passes=4, start=1):
 								"insert or ignore into attempts values(?,?,?)",
 								(key, iteration, answers.get(key)),
 							)
-							db.execute(
-								"""insert or ignore into keys select hash,payload,'glm-5.4 x2' from attempts
-								where hash=? and payload is not null group by hash,payload having count(*)>=2""",
-								(key,),
-							)
+							# Predictions are research notes only. Publication requires independent evidence.
 					print("pass", iteration, "valid", len(answers), "of", len(batch), flush=True)

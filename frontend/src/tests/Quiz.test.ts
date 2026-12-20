@@ -1743,3 +1743,33 @@ describe('Continuous quiz sheet', () => {
 		wrapper.unmount()
 	})
 })
+
+describe('Theory cards', () => {
+	it('keeps the original answer and visible order through navigation and reload', async () => {
+		const response = choicesQuizResponse(20)
+		Object.assign(response.quiz, { theory_cards: 1, shuffle_options: 1, shuffle_questions: 1 })
+		for (const [i, row] of Object.values(response.questions_by_name).entries()) {
+			row.question = ['H₂SO₄', 'Fe₂(SO₄)₃', 'NH₄⁺'][i % 3]
+		}
+		resourceState.response = response
+		const first = mountQuiz()
+		await flushPromises()
+		await startQuiz(first)
+		expect(first.findAll('.theory')).toHaveLength(1)
+		expect(first.text()).toContain('Карточка 1 из 20')
+		const order = first.findAll('.options label').map((item) => item.text())
+		await first.get('.options input').setValue(true)
+		await first.findAll('button').find((b) => b.text() === 'Дальше')!.trigger('click')
+		await flushPromises()
+		expect(first.text()).toContain('Карточка 2 из 20')
+		first.unmount()
+		const second = mountQuiz()
+		await flushPromises()
+		expect(second.text()).toContain('Карточка 2 из 20')
+		await second.findAll('button').find((b) => b.text() === 'Назад')!.trigger('click')
+		await flushPromises()
+		expect(second.findAll('.options label').map((item) => item.text())).toEqual(order)
+		expect(second.get('.options label.selected').text()).toEqual(order[0])
+		second.unmount()
+	})
+})

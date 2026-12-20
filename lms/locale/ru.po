@@ -12158,7 +12158,6 @@ msgid "You don't have any notifications."
 msgstr "У вас нет уведомлений."
 
 #: frontend/src/components/Quiz.vue:746
-#, python-format
 msgid "You got {0}% correct answers with a score of {1} out of {2}"
 msgstr "Правильных ответов: {0}%. Баллы: {1} из {2}"
 
@@ -13503,3 +13502,18 @@ msgstr "Повторная сдача"
 
 msgid "Students can hand in unfinished work. Files are optional."
 msgstr "Ученик сам передаёт работу на проверку. Можно сдать часть заданий. Файлы по желанию."
+
+msgid "Not uploaded"
+msgstr "Не загружено"
+
+msgid "Attached"
+msgstr "Прикреплено"
+
+msgid "Waiting"
+msgstr "В очереди"
+
+msgid "Attach files"
+msgstr "Прикрепить файлы"
+
+msgid "The upload failed. Please retry."
+msgstr "Файл не загрузился. Попробуйте ещё раз."

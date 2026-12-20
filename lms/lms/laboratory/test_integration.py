@@ -125,16 +125,14 @@ class TestLaboratory(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			api.catalog()
 
-	def test_pending_keys_enqueue_then_reuse(self):
+	def test_missing_keys_require_explicit_manual_grading(self):
 		rows = [{"id": "sample", "items": [{"label": "1"}]}]
 		with patch.object(api.bank, "grading", return_value=None), patch("frappe.enqueue") as queued:
-			with patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False):
-				self.assertEqual(api._prepare(None, rows, 0), dict(pending=1, total=1))
-			with patch("frappe.utils.background_jobs.is_job_enqueued", return_value=True):
-				self.assertEqual(api._prepare(None, rows, 1), dict(pending=1, total=1))
-			queued.assert_called_once()
+			self.assertEqual(api._prepare(None, rows, 0), dict(manual=["1"]))
+			self.assertIsNone(api._prepare(None, rows, 1))
+			queued.assert_not_called()
 
-	def test_only_agreeing_answers_become_keys(self):
+	def test_identical_predictions_never_become_keys(self):
 		import json
 		import sqlite3
 
@@ -158,7 +156,7 @@ class TestLaboratory(IntegrationTestCase):
 			solving.run(db, db, {}, rows, passes=2)
 			self.assertFalse(db.execute("SELECT * FROM keys").fetchall())
 			solving.run(db, db, {}, rows, passes=3)
-			self.assertEqual(db.execute("SELECT payload FROM keys").fetchall(), [(one,)])
+			self.assertEqual(db.execute("SELECT payload FROM keys").fetchall(), [])
 			self.assertTrue(
 				all(
 					call.args[0] == [(key, dict(short, modern=True, assets={}))]
@@ -202,3 +200,154 @@ class TestLaboratory(IntegrationTestCase):
 		self.assertNotIn("Original", saved["question"])
 		self.assertEqual(file.get_content(), content)
 		self.assertEqual(quiz.total_marks, 5)
+
+	def test_manual_questions_and_confirmed_regrade(self):
+		import json
+
+		from lms.lms.doctype.lms_quiz.lms_quiz import get_submission_correct_answers, submit_quiz
+		from lms.lms.laboratory import regrade
+		from lms.lms.quiz_ai import grading, runs
+
+		token = frappe.generate_hash(length=12)
+		teacher = BaseTestUtils._create_user(
+			f"keys-t-{token}@example.com", "Bank", "Teacher", ["Course Creator"]
+		)
+		student = BaseTestUtils._create_user(
+			f"keys-s-{token}@example.com", "Bank", "Student", ["LMS Student"]
+		)
+		self.addCleanup(frappe.set_user, frappe.session.user)
+		frappe.set_user(teacher.name)
+		items = [dict(label=str(n), html=f"<p>Problem {n}</p>", marks=2) for n in (4, 7, 14, 17)]
+		keys = [
+			dict(answers=["23"], count=5, unordered=True),
+			dict(answers=["1532"], count=0, unordered=False),
+			dict(answers=["3645"], count=0, unordered=False),
+			None,
+		]
+		with patch.object(api.bank, "grading", side_effect=keys):
+			result = api._insert(None, [dict(id="sample", items=items)], "Sample " + token, "sample")
+		quiz = frappe.get_doc("LMS Quiz", result["name"])
+		a, b, c, d = [q.question for q in quiz.questions]
+		with patch("frappe.sendmail"):
+			quiz_catalog.assign(
+				quiz.name, student.name, str(frappe.utils.add_days(frappe.utils.today(), 3)), token
+			)
+		frappe.set_user(student.name)
+		answers = [["5", "3"], ["1522"], ["2645"], ["123"]]
+		with patch.object(grading, "enabled", return_value=True):
+			sub = submit_quiz(
+				quiz.name,
+				results=json.dumps(
+					[
+						dict(question_name=row.question, answer=value)
+						for row, value in zip(quiz.questions, answers, strict=True)
+					]
+				),
+			)
+		self.assertEqual(sub["review_status"], "pending_review")
+		doc = frappe.get_doc("LMS Quiz Submission", sub["submission"])
+		self.assertEqual(doc.result[-1].ai_status, "manual")
+		self.assertFalse(runs._targets(doc))
+		self.assertFalse(doc.result[-1].graded)
+		with self.assertRaises(frappe.PermissionError):
+			regrade.preview(doc.name)
+		frappe.set_user(teacher.name)
+		for name, key in [(a, "35"), (b, "1522"), (c, "2645")]:
+			frappe.db.set_value("LMS Quiz Reference", name, dict(bank_corrected=1, reference=key))
+			frappe.db.set_value(
+				"LMS Question",
+				name,
+				dict(is_correct_2=0, is_correct_5=1) if name == a else dict(possibility_1=key),
+			)
+		doc.result[2].teacher_override = 1
+		doc.result[2].marks = 1
+		doc.result[2].teacher_note = "Keep note"
+		doc.flags.server_grading = True
+		doc.save(ignore_permissions=True)
+		preview = regrade.preview(doc.name)
+		self.assertEqual((preview["before"], preview["after"]), (1, 5))
+		self.assertEqual(doc.reload().score, 1)
+		with self.assertRaises(frappe.ValidationError):
+			regrade.apply(doc.name, "stale")
+		self.assertEqual(regrade.apply(doc.name, preview["version"])["score"], 5)
+		doc.reload()
+		self.assertEqual(doc.result[2].teacher_note, "Keep note")
+		self.assertEqual(doc.result[2].marks, 1)
+		self.assertEqual(doc.result[0].answer, "5, 3")
+		self.assertEqual(doc.review_status, "pending_review")
+		self.assertFalse(regrade.preview(doc.name)["changes"])
+		self.assertEqual(get_submission_correct_answers(doc.name)[a], ["3", "5"])
+		self.assertEqual(get_submission_correct_answers(doc.name)[d], [])
+
+	def test_twenty_theory_cards(self):
+		import json
+
+		from lms.lms.doctype.lms_quiz.lms_quiz import submit_quiz
+
+		token = frappe.generate_hash(length=12)
+		teacher = BaseTestUtils._create_user(
+			f"cards-t-{token}@example.com", "Lab", "Teacher", ["Course Creator"]
+		)
+		student = BaseTestUtils._create_user(
+			f"cards-s-{token}@example.com", "Lab", "Student", ["LMS Student"]
+		)
+		self.addCleanup(frappe.set_user, frappe.session.user)
+		frappe.set_user(teacher.name)
+		quiz = frappe.get_doc(
+			dict(
+				doctype="LMS Quiz",
+				title="Cards " + token,
+				theory_cards=1,
+				shuffle_questions=1,
+				shuffle_options=1,
+				passing_percentage=90,
+			)
+		).insert()
+		for n in range(20):
+			formula, answer = [
+				("H₂SO₄", "Серная кислота"),
+				("Fe₂(SO₄)₃", "Сульфат железа (III)"),
+				("NH₄⁺", "Ион аммония"),
+			][n % 3]
+			q = frappe.get_doc(
+				dict(
+					doctype="LMS Question",
+					question=formula,
+					type="Choices",
+					marks=1,
+					option_1="Метан",
+					option_2=answer,
+					is_correct_2=1,
+					explanation_2="Пояснение",
+				)
+			).insert()
+			quiz.append("questions", dict(question=q.name, question_detail=formula, type="Choices", marks=1))
+		quiz.save()
+		self.assertEqual(quiz.total_marks, 20)
+		quiz_catalog.regroup([quiz.name], [quiz_catalog.save_group("Cards " + token)])
+		q.is_correct_1 = 1
+		with self.assertRaises(frappe.ValidationError):
+			q.save()
+		with patch("frappe.sendmail"):
+			quiz_catalog.assign(
+				quiz.name, student.name, str(frappe.utils.add_days(frappe.utils.today(), 3)), token
+			)
+		frappe.set_user(student.name)
+		from lms.lms.utils import get_quiz_with_questions
+
+		data = get_quiz_with_questions(quiz.name)
+		self.assertTrue(data["quiz"]["theory_cards"])
+		self.assertTrue(data["quiz"]["shuffle_options"])
+		rows = data["questions_by_name"]
+		self.assertEqual(len(rows), 20)
+		self.assertNotIn("is_correct_2", rows[q.name])
+		result = submit_quiz(
+			quiz.name,
+			results=json.dumps(
+				[
+					dict(question_name=name, answer=[row["option_2"]])
+					for name, row in reversed(list(rows.items()))
+				]
+			),
+		)
+		self.assertEqual(result["score"], 20)

@@ -26,7 +26,7 @@ const modes = {
 	choices: 'Выбор вариантов · автопроверка',
 	input: 'Краткий ответ · автопроверка',
 	written: 'Решение от руки · приложить файл',
-	pending: 'Краткий ответ · проверим ключ при сохранении',
+	pending: 'Краткий ответ · вручную, ключ не подтверждён',
 }
 const props = defineProps({ items: Array })
 const expanded = ref('')

@@ -64,10 +64,13 @@ def _attempts(hw):
 
 
 def _targets(doc):
+	from lms.lms.laboratory.protection import manual_questions
+
+	manual = manual_questions([row.question_name for row in doc.result])
 	return [
 		r
 		for r in doc.result
-		if not r.graded
+		if r.question_name not in manual and not r.graded
 		and not r.teacher_override
 		and (
 			r.question_type == "Open Ended"

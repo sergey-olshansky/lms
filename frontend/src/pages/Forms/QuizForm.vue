@@ -76,10 +76,11 @@
 							@click="addBlankQuestion"
 						>
 							<template #prefix><span class="lucide-plus size-4" /></template>
-							{{ __('New question') }}
+							{{ doc.theory_cards ? 'Новая карточка' : __('New question') }}
 						</Button>
 						<Button
 							variant="subtle"
+							v-if="!doc.theory_cards"
 							:disabled="isNew || (bankOpen && !bankSelectionCount)"
 							@click="bankOpen ? addSelectedFromBank() : openBank()"
 						>
@@ -171,7 +172,7 @@
 									:usageCount="questionMeta[element.question]?.quizzes || 1"
 									:meta="questionMeta[element.question] || null"
 									:readOnly="readOnlyMode"
-									:allowedUiTypes="allowedUiTypesFor(typeRows, element.name)"
+									:allowedUiTypes="doc.theory_cards ? ['single'] : allowedUiTypesFor(typeRows, element.name)"
 									@edit="openCard(element)"
 									@done="closeCard(element.name)"
 									@dirty-change="setCardDirty(element, $event)"
@@ -189,7 +190,7 @@
 							:index="questions.length"
 							:quizName="quizDetails.doc.name"
 							:draft="true"
-							:allowedUiTypes="allowedUiTypesFor(typeRows, draft.name)"
+							:allowedUiTypes="doc.theory_cards ? ['single'] : allowedUiTypesFor(typeRows, draft.name)"
 							:persisting="persisting"
 							@request-persist="persistDraft"
 							@draft-discarded="discardDraft"
@@ -271,6 +272,19 @@
 					<h2 class="text-lg font-semibold text-ink-gray-9">
 						{{ __('Settings') }}
 					</h2>
+					<BooleanSwitch
+						v-model="doc.theory_cards"
+						size="sm"
+						label="Карточки по теории"
+						description="Один вопрос на экране. Введите формулу, от 2 до 10 названий и отметьте одно верное."
+						:disabled="!!doc.laboratory_origin"
+					/>
+					<BooleanSwitch
+						v-if="doc.theory_cards"
+						v-model="doc.shuffle_options"
+						size="sm"
+						label="Перемешивать варианты ответа"
+					/>
 					<BooleanSwitch
 						v-model="doc.allow_self_check"
 						size="sm"
@@ -744,7 +758,7 @@ const addBlankQuestion = () => {
 		name: DRAFT_ROW_NAME,
 		question: null,
 		marks: 1,
-		type: toBackendType(nextQuestionUiType(questions.value)).type,
+		type: doc.value.theory_cards ? 'Choices' : toBackendType(nextQuestionUiType(questions.value)).type,
 		question_detail: '',
 	}
 }

@@ -95,7 +95,7 @@
 				     render point behind one prop. A key request that comes
 				     back denied hides the section without breaking the report. -->
 				<div
-					v-if="canViewCorrectAnswers && !correctAnswers.error && (!item.source.ai_status || correctAnswers.loading || correctAnswers.data?.[item.row.questionName]?.length)"
+					v-if="canViewCorrectAnswers && !item.source.teacher_override && !correctAnswers.error && (!item.source.ai_status || correctAnswers.loading || correctAnswers.data?.[item.row.questionName]?.length)"
 					class="mt-1.5 border-s border-outline-gray-2 ps-3 text-p-base text-ink-gray-7"
 				>
 					<span

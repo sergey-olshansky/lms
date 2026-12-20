@@ -31,6 +31,23 @@
    "fieldname": "unordered",
    "fieldtype": "Check",
    "label": "Unordered"
+  },
+  {
+   "fieldname": "bank_hash",
+   "fieldtype": "Data",
+   "label": "Bank identity"
+  },
+  {
+   "fieldname": "manual_only",
+   "fieldtype": "Check",
+   "label": "Manual grading only",
+   "default": "0"
+  },
+  {
+   "fieldname": "bank_corrected",
+   "fieldtype": "Check",
+   "label": "Corrected bank key",
+   "default": "0"
   }
  ],
  "field_order": [
@@ -38,7 +55,10 @@
   "source_number",
   "source_image",
   "reference",
-  "unordered"
+  "unordered",
+  "bank_hash",
+  "manual_only",
+  "bank_corrected"
  ],
  "permissions": [
   {
@@ -46,5 +66,5 @@
    "read": 1
   }
  ],
- "modified": "2026-12-13 12:00:00.000000"
+ "modified": "2026-12-20 16:45:00.000000"
 }

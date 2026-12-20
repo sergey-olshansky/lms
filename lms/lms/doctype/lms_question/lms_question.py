@@ -23,6 +23,17 @@ class LMSQuestion(AuthoredDocument, Document):
 
 	def validate(self):
 		validate_correct_answers(self)
+		if (
+			not self.is_new()
+			and (self.type != "Choices" or self.multiple)
+			and frappe.db.sql(
+				"""SELECT 1 FROM `tabLMS Quiz Question` item
+			JOIN `tabLMS Quiz` quiz ON quiz.name=item.parent
+			WHERE item.question=%s AND quiz.theory_cards=1 LIMIT 1""",
+				(self.name,),
+			)
+		):
+			frappe.throw("Эта карточка используется в тесте по теории. Оставьте один правильный ответ.")
 		update_question_title(self)
 
 
@@ -59,6 +70,12 @@ def validate_minimum_options(question):
 
 
 def validate_possible_answer(question):
+	from lms.lms.laboratory.protection import WRITER, manual_questions
+
+	if question.flags.get("manual_bank_question") is WRITER or (
+		not question.is_new() and question.name in manual_questions([question.name])
+	):
+		return
 	if not any(question.get(f) for f in QUESTION_POSSIBILITY_FIELDS):
 		frappe.throw(
 			_("Add at least one possible answer for this question: {0}").format(
