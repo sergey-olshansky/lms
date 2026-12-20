@@ -1,10 +1,7 @@
 """Only the server can turn a catalogue ID into quiz content or marks."""
 
 import base64
-import hashlib
-import json
 import re
-import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
 
@@ -22,7 +19,7 @@ def _catalog():
 	if frappe.session.user == "Guest" or "Course Creator" not in frappe.get_roles():
 		frappe.throw("Лаборатория доступна только преподавателям.", frappe.PermissionError)
 	path = Path(frappe.get_site_path("private", "laboratory.sqlite"))
-	if not path.is_file() or not path.with_name("laboratory-keys.sqlite").is_file():
+	if not path.is_file() or not path.with_name("laboratory-verified.sqlite").is_file():
 		frappe.throw("Банк заданий пока не подключён.")
 	with closing(bank.connect(path)) as db:
 		try:
@@ -96,7 +93,7 @@ def synthesize(keys: list, source: str = ""):
 
 
 @frappe.whitelist(methods=["POST"])
-def create(keys: list, sample: str = "", title: str = "", waiting: int = 0):
+def create(keys: list, sample: str = "", title: str = "", allow_manual: int = 0):
 	with _catalog() as db:
 		origin = "manual"
 		if sample:
@@ -111,7 +108,7 @@ def create(keys: list, sample: str = "", title: str = "", waiting: int = 0):
 		title = title.strip()
 		if not title or len(title) > 140 or "<" in title or ">" in title:
 			raise ValueError
-		pending = _prepare(db, entries, waiting)
+		pending = _prepare(db, entries, allow_manual)
 		if pending:
 			return pending
 		base = title
@@ -123,70 +120,20 @@ def create(keys: list, sample: str = "", title: str = "", waiting: int = 0):
 		return _insert(db, entries, title, origin)
 
 
-def _prepare(db, entries, waiting):
-	from frappe.utils.background_jobs import is_job_enqueued
-
+def _prepare(db, entries, allow_manual):
 	missing = [
 		item["label"]
 		for e in entries
 		for i, item in enumerate(e["items"])
 		if bank.grading(db, e["id"], i, item) is None
 	]
-	if not missing:
-		return None
-	ids = [e["id"] for e in entries]
-	job_id = "lab-keys-" + hashlib.sha256(json.dumps(ids).encode()).hexdigest()
-	if not is_job_enqueued(job_id):
-		if waiting:
-			frappe.throw(
-				"Не удалось подтвердить ответы для № "
-				+ ", ".join(map(str, missing))
-				+ ". Состав сохранён на странице. Повторите проверку."
-			)
-		frappe.enqueue(
-			"lms.lms.laboratory.api.prepare_keys",
-			queue="long",
-			job_id=job_id,
-			deduplicate=True,
-			timeout=1800,
-			ids=ids,
-		)
-	return dict(pending=len(missing), total=sum(len(e["items"]) for e in entries))
+	if missing and not allow_manual:
+		return dict(manual=missing)
 
 
 def prepare_keys(ids):
-	"""Resolve teacher selections without waiting for the offline sweep."""
-	from lms.lms.quiz_ai import client
-
-	from .solving import run
-
-	path = Path(frappe.get_site_path("private", "laboratory-keys.sqlite")).resolve()
-	with (
-		_catalog() as db,
-		closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=30)) as writer,
-	):
-		entries = [(key, json.dumps(bank.read(db, key)["items"], ensure_ascii=False)) for key in ids]
-		config = client.settings()
-		run(db, writer, config, entries, workers=2, passes=5)
-		# A fresh independent tie-breaker on a retry after the bulk passes.
-		for entry, raw in entries:
-			for item in json.loads(raw):
-				key = bank.identity(item)
-				if writer.execute("select 1 from keys where hash=?", (key,)).fetchone():
-					continue
-				last = (
-					writer.execute("select max(pass) from attempts where hash=?", (key,)).fetchone()[0] or 0
-				)
-				if last >= 5:
-					run(
-						db,
-						writer,
-						config,
-						[(entry, json.dumps([item]))],
-						workers=1,
-						start=last + 1,
-						passes=last + 1,
-					)
+	"""Drain jobs queued by an older deployment without publishing predictions."""
+	return None
 
 
 def _insert(db, entries, title, origin):
@@ -229,29 +176,36 @@ def _insert(db, entries, title, origin):
 		prompts = bank.statements(entry["items"])
 		for i, item in enumerate(entry["items"]):
 			key = bank.grading(db, entry["id"], i, item)
-			if key is None:
-				frappe.throw(f"Задание №{item['label']} ещё не прошло проверку ключа.")
-			task = bank.trainer_task(key, len(quiz.questions) + 1)
+			task = bank.trainer_task(key, len(quiz.questions) + 1) if key is not None else {}
 			html = sanitize_html(ASSET.sub(attach, prompts[i]))
 			if not html.strip() or len(html.encode()) > 65535:
 				frappe.throw("Не удалось сохранить условие задания целиком.")
-			fields = _trainer_fields(task, html)
+			fields = (
+				_trainer_fields(task, html)
+				if task
+				else dict(doctype="LMS Question", question=html, type="User Input")
+			)
 			fields["marks"] = item["marks"]
-			if fields["type"] == "User Input":
+			if key and fields["type"] == "User Input":
 				for n, alternative in enumerate(key["answers"][1:], 2):
 					fields[f"possibility_{n}"] = alternative
 			question = frappe.get_doc(fields)
+			if key is None:
+				question.flags.manual_bank_question = WRITER
 			question.insert()
 			if not task.get("written_solution"):
 				frappe.get_doc(
 					dict(
 						doctype="LMS Quiz Reference",
 						question=question.name,
-						reference=task["answer"],
-						unordered=int(task["unordered"]),
+						reference=task.get("answer", ""),
+						bank_hash=bank.identity(item),
+						manual_only=int(key is None),
+						unordered=int(task.get("unordered", False)),
 					)
 				).insert(ignore_permissions=True)
-				verify_saved_key(question, task)
+				if key:
+					verify_saved_key(question, task)
 			quiz.append(
 				"questions",
 				dict(

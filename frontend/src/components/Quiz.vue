@@ -21,7 +21,7 @@
 			@keydown.esc="closeNavigation">
 			<summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-2 text-sm text-ink-gray-7">
 				<span class="flex items-center gap-1">
-					<span class="lucide-layout-grid size-4" /> Задания
+					<span class="lucide-layout-grid size-4" /> {{ quiz.data.theory_cards ? 'Отвечено' : 'Задания' }}
 					{{ attemptedQuestions.length }} / {{ questions.length }}
 				</span>
 				<span v-if="reviewQuestions.length" class="flex items-center gap-1">
@@ -68,8 +68,8 @@
 		<AssessmentCard>
 			<AssessmentCardHeader
 				icon="lucide-circle-help"
-				:title="__('Quiz')"
-				:subtitle="quizSubtitle"
+				:title="quiz.data.theory_cards ? 'Карточки по теории' : __('Quiz')"
+				:subtitle="quiz.data.theory_cards ? quiz.data.title : quizSubtitle"
 			>
 				<Badge v-if="quiz.data.enable_proctoring" theme="amber" size="sm">
 					{{ __('Proctored') }}
@@ -380,7 +380,13 @@
 			</div>
 
 			<div v-else-if="!quizSubmission.data">
-				<div class="space-y-2 border-b border-outline-gray-2 p-4 text-p-sm text-ink-gray-7">
+				<div v-if="quiz.data.theory_cards" class="space-y-2 p-4">
+					<p class="text-sm text-ink-gray-7" aria-live="polite">
+						Карточка {{ activeQuestion }} из {{ sheet.length }} · Ответов {{ attemptedQuestions.length }}
+					</p>
+					<Progress size="sm" :value="100 * attemptedQuestions.length / Math.max(1, sheet.length)" />
+				</div>
+				<div v-else class="space-y-2 border-b border-outline-gray-2 p-4 text-p-sm text-ink-gray-7">
 					<h2 class="font-semibold text-ink-gray-9">Порядок решения</h2>
 					<p>Решайте задания в любом порядке. Чтобы отметить задание, нажмите «Вернуться».</p>
 					<p v-if="canCheck">«Проверить» сразу покажет результат и зафиксирует только этот ответ. Остальные ответы можно менять до сдачи.</p>
@@ -390,8 +396,10 @@
 				</div>
 				<template v-for="({ question, details, answer, verdict, correct }, qtidx) in sheet" :key="question.question">
 					<QuizPaperItem
-						v-if="details" :id="cardId(qtidx + 1)" :details="details"
-						:previous-prompt="sheet[qtidx - 1]?.details?.question"
+						v-if="details && (!quiz.data.theory_cards || activeQuestion === qtidx + 1)"
+						:id="cardId(qtidx + 1)" :details="details"
+						:card-order="quiz.data.theory_cards ? cardOrders[question.question] : undefined"
+						:previous-prompt="quiz.data.theory_cards ? undefined : sheet[qtidx - 1]?.details?.question"
 						:question="question" :answer="answer" :verdict="verdict" :correct="correct"
 						:busy="!!checking[question.question]" :can-check="canCheck"
 						:flagged="reviewQuestions.includes(qtidx + 1)"
@@ -401,17 +409,23 @@
 					/>
 				</template>
 
+				<nav v-if="quiz.data.theory_cards" class="flex justify-between gap-2 p-4" aria-label="Карточки">
+					<Button :disabled="activeQuestion <= 1" @click="switchQuestion(activeQuestion - 1)">Назад</Button>
+					<Button v-if="activeQuestion < sheet.length" variant="solid" @click="switchQuestion(activeQuestion + 1)">Дальше</Button>
+					<Button v-else @click="switchQuestion(1)">К первой карточке</Button>
+				</nav>
 				<!-- Card #47: the solution-files bundle, staged while the attempt is
 				     being sat. One bundle per submission — never per question — and
 				     finishing the quiz only fixes what is already staged, so the
 				     upload happens here, not in one giant submit. -->
 				<QuizFileAttachments
 					v-if="
-						!preview &&
+						!preview && !quiz.data.theory_cards &&
 						activeQuestion > 0 &&
 						!quizSubmission.data
 					"
 					:quiz="quiz.data.name"
+					:locked="quizSubmission.loading"
 					editable
 					@state="draftFilesState = $event"
 					@busy="fileBusy = $event"
@@ -457,6 +471,7 @@
 					>
 						{{ __('Quiz Summary') }}
 					</h2>
+					<HomeworkContextBanner v-if="resultHomework && !preview" :assignment-id="resultHomework" result />
 					<!-- Tutor customization (#27): the saved verdict of the attempt,
 					     shown for every quiz type. Live checking is separate
 					     from this summary and nothing here can
@@ -862,6 +877,8 @@ import QuizStats from '@/components/Assessment/QuizStats.vue'
 import QuizAttemptReportModal from '@/components/Assessment/QuizAttemptReportModal.vue'
 import type { GradingSnapshot } from '@/types/quiz'
 import QuizGradingProgress from '@/components/Assessment/QuizGradingProgress.vue'
+import { routeLocationKey } from 'vue-router'
+import HomeworkContextBanner from '@/components/HomeworkContextBanner.vue'
 import QuizFileAttachments from '@/components/Assessment/QuizFileAttachments.vue'
 import { attemptsLeftLabel, formatQuizSubtitle, reviewStatusLabel } from '@/utils/quizSummary'
 import type {
@@ -1045,6 +1062,8 @@ const quiz = createResource<QuizDetails>({
 	},
 })
 
+// Shuffle presentation indices only. The original slot owns its verdict and explanation.
+const cardOrders = ref<Record<string, number[]>>({})
 const populateQuestions = () => {
 	const data = quiz.data
 	const rawQuestions = Array.isArray(data?.questions) ? data.questions : []
@@ -1067,6 +1086,15 @@ const populateQuestions = () => {
 	if (data?.shuffle_questions) {
 		let next = shuffleArray([...offered])
 		if (data.limit_questions_to) {
+			// Restore the drawn subset before slicing. Only currently offered
+			// questions can re-enter it, and server locks take priority below.
+			if (data.theory_cards && !props.preview) {
+				const draft = readDraft()
+				if (Array.isArray(draft?.questions) && draft.questions.length === data.limit_questions_to) {
+					const drawn = new Set(draft.questions)
+					next.sort((a, b) => Number(drawn.has(b.question)) - Number(drawn.has(a.question)))
+				}
+			}
 			// A checked answer belongs to this attempt even after a device change.
 			if (data.checked_answers) {
 				const locked = data.checked_answers
@@ -1077,6 +1105,13 @@ const populateQuestions = () => {
 		questions.value = next
 	} else {
 		questions.value = offered
+	}
+	cardOrders.value = {}
+	if (data?.theory_cards) {
+		for (const { question } of questions.value) {
+			const indices = Array.from({ length: MAX_OPTIONS }, (_, i) => i + 1)
+			cardOrders.value[question] = data.shuffle_options ? shuffleArray(indices) : indices
+		}
 	}
 	// F03 / round 7: while an attempt is being sat, its composition is the
 	// offered pool. After a pass the pool empties and the saved rows of the
@@ -1610,6 +1645,12 @@ const partAttemptCounts = computed(() => {
 // The staged bundle's live shape, fed by the file pane's state events; the
 // submit dialog quotes its row count.
 const fileBusy = ref(false)
+const route = inject(routeLocationKey, undefined)
+const resultHomework = computed(() => {
+	// EditorJS mounts the quiz as its own Vue app without a router.
+	const id = route ? route.query.hw : new URLSearchParams(window.location.search).get('hw')
+	return typeof id === 'string' ? id : ''
+})
 let waitingForFiles: SubmissionReason | undefined
 watch(fileBusy, busy => {
 	if (busy || !waitingForFiles) return
@@ -1735,7 +1776,7 @@ function reconcileChecks() {
 	for (const { question } of questions.value) {
 		const row = locked[question]
 		if (!row) continue
-		checkedVerdicts.value[question] = [row.correct]
+		checkedVerdicts.value[question] = [questionsByName.value[question]?.manual_only ? undefined : row.correct ?? undefined]
 		savedAnswers.value.push({ question_name: question, answer: row.answer })
 	}
 	reviewQuestions.value = reviewQuestions.value.filter(i => !locked[questions.value[i - 1]?.question])
@@ -1958,6 +1999,7 @@ const saveDraft = () => {
 			draftKey(),
 			JSON.stringify({
 				version: 2,
+				cardOrders: quiz.data.theory_cards ? cardOrders.value : undefined,
 				checkRevision: quiz.data.check_revision,
 				questions: questions.value.map((q) => q.question),
 				answers: savedAnswers.value,
@@ -2001,7 +2043,7 @@ const storeAnswer = (idx: number, answers: Answer[]) => {
 	saveDraft()
 }
 
-const restoreDraft = () => {
+function readDraft() {
 	if (!quiz.data) return
 	let draft
 	try {
@@ -2015,12 +2057,26 @@ const restoreDraft = () => {
 		!Array.isArray(draft.questions)
 	)
 		return
+	return draft
+}
+
+const restoreDraft = () => {
+	const draft = readDraft()
+	if (!draft || !quiz.data) return
 	const byName = new Map(questions.value.map((row) => [row.question, row]))
 	if (
+		new Set(draft.questions).size === questions.value.length &&
 		draft.questions.length === questions.value.length &&
 		draft.questions.every((name) => byName.has(name))
 	) {
 		questions.value = draft.questions.map((name) => byName.get(name))
+	}
+	if (quiz.data.theory_cards && quiz.data.shuffle_options) {
+		for (const name of Object.keys(cardOrders.value)) {
+			const order = draft.cardOrders?.[name]
+			if (Array.isArray(order) && order.length === MAX_OPTIONS &&
+				cardOrders.value[name].every((index) => order.includes(index))) cardOrders.value[name] = order
+		}
 	}
 	const validNames = new Set(questions.value.map((q) => q.question))
 	savedAnswers.value = Array.isArray(draft.answers)

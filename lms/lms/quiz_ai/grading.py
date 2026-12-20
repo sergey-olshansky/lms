@@ -68,6 +68,9 @@ def prepare(rows, questions, pool, carried, has_files):
 		else {}
 	)
 	objective = {r["question_name"]: r["question_type"] for r in rows if r["question_type"] != "Open Ended"}
+	from lms.lms.laboratory.protection import manual_questions
+
+	manual = manual_questions(objective)
 	keyed = usable_keys(objective)
 	allow_ai = enabled()
 	for row in rows:
@@ -79,6 +82,9 @@ def prepare(rows, questions, pool, carried, has_files):
 		typed = bool((row.get("answer") or "").strip())
 		# A definite mismatch with a valid key is a grade. Missing evidence is not.
 		unresolved = typed and (q not in keyed or row.get("graded") == 0)
+		if q in manual:
+			row.update(marks=0, graded=0, is_correct=0, ai_status="manual")
+			continue
 		if written or unresolved or (has_files and not typed):
 			row.update(
 				marks=0,
@@ -301,13 +307,16 @@ def _finish(name, results, completed=(), final=False, run_id=None, timely=False)
 	current = active(name)
 	if (current.name if current else None) != run_id or doc.review_status != "pending_review":
 		return doc
+	from lms.lms.laboratory.protection import manual_questions
+
+	manual = manual_questions([r.question_name for r in doc.result])
 	expired = not enabled() or (not timely and _remaining(doc) <= 0)
 	dirty = False
 	for row in doc.result:
 		if row.ai_status != "pending" or not (expired or final or row.name in completed):
 			continue
 		dirty = True
-		if expired or row.name not in results:
+		if expired or row.question_name in manual or row.name not in results:
 			row.ai_status = "manual"
 			continue
 		answer, correct = results[row.name]

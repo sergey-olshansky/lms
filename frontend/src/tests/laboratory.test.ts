@@ -119,31 +119,21 @@ it('opens the PDF importer from the shared laboratory header even without bank d
 	expect(page.get('[data-testid="pdf-import"]').exists()).toBe(true)
 })
 
-it('waits for missing keys and saves the same sample once', async () => {
+it('asks before saving a sample with unverified keys', async () => {
 	const page = mountPage()
 	await flushPromises()
 	await page.findAll('nav button')[1].trigger('click')
-	vi.useFakeTimers()
-	try {
-		mocks.call.mockResolvedValueOnce({ pending: 2, total: 34 })
-		await page.get('.sample-grid .primary').trigger('click')
-		await flushPromises()
-		expect(page.text()).toContain('Осталось 2 из 34')
-		expect(mocks.push).not.toHaveBeenCalled()
-		await vi.advanceTimersByTimeAsync(5000)
-		expect(mocks.call).toHaveBeenLastCalledWith(
-			'lms.lms.laboratory.api.create',
-			{
-				sample: 'sample1',
-				keys: [],
-				waiting: 1,
-			}
-		)
-		expect(mocks.push).toHaveBeenCalledTimes(1)
-	} finally {
-		vi.useRealTimers()
-		page.unmount()
-	}
+	mocks.call.mockResolvedValueOnce({ manual: ['4', '7'] })
+	await page.get('.sample-grid .primary').trigger('click')
+	await flushPromises()
+	expect(page.text()).toContain('№ 4, 7')
+	expect(mocks.push).not.toHaveBeenCalled()
+	await page.get('[data-testid="manual-save"]').trigger('click')
+	await flushPromises()
+	expect(mocks.call).toHaveBeenLastCalledWith('lms.lms.laboratory.api.create',
+		{ sample: 'sample1', keys: [], allow_manual: 1 })
+	expect(mocks.push).toHaveBeenCalledTimes(1)
+	page.unmount()
 })
 
 it('counts whole blocks, filters topics by source and switches the main list', async () => {
@@ -159,7 +149,7 @@ it('counts whole blocks, filters topics by source and switches the main list', a
 	await page.get('.synthesis select').setValue('')
 	await flushPromises()
 	expect(page.get('.topic-volume').text()).toContain('21 блок')
-	expect(page.get('.topic-volume').text()).toContain('17 без ожидания')
+	expect(page.get('.topic-volume').text()).toContain('17 с подтверждёнными ключами')
 	expect(page.get('.synthesis option').text()).toContain('65 заданий')
 	await fourth.trigger('click')
 	await flushPromises()

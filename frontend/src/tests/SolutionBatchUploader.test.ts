@@ -141,7 +141,7 @@ describe('SolutionBatchUploader (card #45)', () => {
 		expect(state.upload).toHaveBeenCalledTimes(2)
 		const current = statuses(wrapper)
 		expect(current[0]).toBe('Attached')
-		expect(current[1]).toBe('Failed')
+		expect(current[1]).toBe('Upload failed')
 		expect(current[2]).toBe('Not uploaded')
 		expect(wrapper.find('[data-testid="batch-error-1"]').text()).toContain(
 			'cannot exceed 100 MB'
@@ -172,7 +172,7 @@ describe('SolutionBatchUploader (card #45)', () => {
 		expect(state.upload).toHaveBeenCalledTimes(1)
 		const current = statuses(wrapper)
 		expect(current[0]).toBe('Attached')
-		expect(current[1]).toBe('Failed')
+		expect(current[1]).toBe('Upload failed')
 		expect(current[2]).toBe('Not uploaded')
 		expect(wrapper.find('[data-testid="batch-error-1"]').text()).toContain(
 			'does not fit the remaining'

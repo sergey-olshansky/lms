@@ -35,7 +35,29 @@ def version(quiz, *, writing=False):
 
 def current(quiz, *, writing=False):
 	raw = frappe.db.get_value(LOCK, _key(quiz), "payload", for_update=writing)
-	return json.loads(raw) if raw else {}
+	if not raw:
+		return {}
+	from lms.lms.doctype.lms_quiz.lms_quiz import check_input_answers, verify_answer
+
+	# Keep the original answer locked. A verdict stored before a key correction
+	# must never supersede the current key or a manual review decision.
+	checked = json.loads(raw)
+	for ref in frappe.get_all(
+		"LMS Quiz Reference",
+		filters={"question": ("in", list(checked))},
+		fields=["question", "manual_only", "bank_corrected"],
+	):
+		row = checked[ref.question]
+		if ref.manual_only:
+			row["correct"] = None
+		elif ref.bank_corrected:
+			kind = frappe.db.get_value("LMS Question", ref.question, "type")
+			row["correct"] = int(
+				verify_answer(ref.question, row["answer"])
+				if kind == "Choices"
+				else check_input_answers(ref.question, row["answer"][0])
+			)
+	return checked
 
 
 def _different():
@@ -72,7 +94,9 @@ def check(quiz, question, answers, attempt):
 		settings.enable_scheduling, settings.schedule_start, settings.schedule_end, label=settings.title
 	)
 	kind = frappe.db.get_value("LMS Question", question, "type")
-	if kind not in ("Choices", "User Input"):
+	from lms.lms.laboratory.protection import manual_questions
+
+	if kind not in ("Choices", "User Input") or question in manual_questions([question]):
 		frappe.throw(_("Это задание проверяет преподаватель."), frappe.ValidationError)
 	if not answers:
 		# Preserve the legacy empty request shape without revealing missing options.

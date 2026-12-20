@@ -1,20 +1,20 @@
 <template>
 	<section class="my-3 space-y-3 rounded-6 border border-outline-gray-2 p-4" aria-live="polite">
 		<div class="flex flex-wrap items-center justify-between gap-2 text-sm font-medium">
-			<span v-if="offline">Работа сдана. Статус проверки недоступен.</span>
+			<span v-if="offline">Тест завершён. Статус проверки недоступен.</span>
 			<span v-else-if="!state">Загружаем результат…</span>
 			<span v-else-if="pending" class="inline-flex items-center gap-2">
 				<span class="lucide-loader-circle size-4 animate-spin" aria-hidden="true" />
 				{{ state.stage === 'queued' || state.stage === 'ready' ? 'Тест в очереди на проверку' : 'Тест проверяется · до 10 минут' }}
 			</span>
-			<span v-else>{{ state.review_status === 'final' ? 'Проверка завершена' : 'Работа сдана' }}</span>
+			<span v-else>{{ state.review_status === 'final' ? 'Проверка завершена' : 'Тест завершён' }}</span>
 			<strong v-if="state">{{ state.score }} из {{ state.score_out_of }} баллов</strong>
 		</div>
 		<template v-if="state">
 			<progress class="w-full accent-[var(--ink-green-4)]" aria-label="Проверено заданий" :value="done" :max="state.rows.length || 1" />
 			<p class="text-sm text-ink-gray-6">Проверено {{ done }} из {{ state.rows.length }}</p>
 			<p v-if="manual" class="rounded-5 bg-surface-orange-1 p-3 text-p-sm text-ink-orange-6">
-				Работа сдана. Балл предварительный. Учитель должен проверить задания {{ manual }}.
+				Тест завершён. Балл предварительный. Учитель должен проверить задания {{ manual }}.
 			</p>
 			<LearnerCheck v-if="state.learner_check && !pending" :key="submission"
 				:submission="submission" @updated="retry++" />
@@ -36,7 +36,7 @@
 			</div>
 		</template>
 		<button v-if="offline" class="underline" @click="retry++">Обновить статус</button>
-		<p v-if="error && !offline" class="text-sm text-ink-orange-6">Работа сохранена. Не удалось обновить результат. Повторяем запрос.</p>
+		<p v-if="error && !offline" class="text-sm text-ink-orange-6">Тест сохранён. Не удалось обновить результат. Повторяем запрос.</p>
 	</section>
 </template>
 

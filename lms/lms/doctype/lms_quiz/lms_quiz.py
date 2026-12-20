@@ -62,6 +62,14 @@ MAX_VIOLATION_FRAMES = 40
 class LMSQuiz(AuthoredDocument, Document):
 	def validate(self):
 		self.validate_duplicate_questions()
+		if self.theory_cards and self.questions:
+			names = [q.question for q in self.questions]
+			valid = frappe.get_all(
+				"LMS Question", filters={"name": ("in", names), "type": "Choices", "multiple": 0},
+				pluck="name",
+			)
+			if set(names) != set(valid) or any(row.type != "Choices" for row in self.questions):
+				frappe.throw("Для карточек нужны вопросы с одним правильным вариантом ответа.")
 		self.validate_limit()
 		self.calculate_total_marks()
 		self.validate_open_ended_questions()
@@ -768,6 +776,9 @@ def verify_answer(question: str, answer: list):
 	question_details = get_question_details(question)
 
 	if question_details.multiple:
+		options = {question_details[k] for k in QUESTION_OPTION_FIELDS if question_details[k]}
+		if not answer or len(set(answer)) != len(answer) or not set(answer).issubset(options):
+			return False
 		for option_field, correctness_field in zip(
 			QUESTION_OPTION_FIELDS, QUESTION_CORRECTNESS_FIELDS, strict=True
 		):
@@ -1216,8 +1227,8 @@ def get_submission_correct_answers(submission: str) -> dict[str, list[str]]:
 	keys = _correct_answers_for_questions(question_names)
 	if submission_doc.member != frappe.session.user and _may_grade_submission(submission_doc.quiz, submission):
 		for ref in frappe.get_all("LMS Quiz Reference", filters={"question": ("in", question_names)},
-			fields=["question", "reference"]):
-			if ref.reference and not keys.get(ref.question):
+			fields=["question", "reference", "manual_only"]):
+			if ref.reference and not keys.get(ref.question) and not ref.manual_only:
 				keys[ref.question] = [escape_html(ref.reference)]
 	return keys
 
@@ -1242,8 +1253,14 @@ def _correct_answers_for_questions(question_names: list[str]) -> dict[str, list[
 		fields=fields,
 		ignore_permissions=True,
 	)
+	from lms.lms.laboratory.protection import manual_questions
+
+	manual = manual_questions(question_names)
 	correct_answers: dict[str, list[str]] = {}
 	for question in questions:
+		if question.name in manual:
+			correct_answers[question.name] = []
+			continue
 		if question.type == "Choices":
 			correct_answers[question.name] = [
 				question[option]
@@ -1311,6 +1328,10 @@ def check_answer(quiz: str, question: str, question_type: str, answers: str, che
 
 		return quiz_sheet.check(quiz, question, answers, check_revision)
 
+	from lms.lms.laboratory.protection import manual_questions
+
+	if question in manual_questions([question]):
+		frappe.throw(_("Это задание проверяет преподаватель."), frappe.ValidationError)
 	if question_type == "Choices":
 		return check_choice_answers(question, answers)
 

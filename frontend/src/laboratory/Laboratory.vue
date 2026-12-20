@@ -17,9 +17,6 @@
 					{{ __('Import PDF Trainer') }}
 				</button>
 			</div>
-			<p v-if="progress && !modal" role="status" class="progress">
-				{{ progress }}
-			</p>
 			<p role="alert" v-if="error && !modal" class="warn">{{ error }}</p>
 			<template v-if="catalog">
 				<nav>
@@ -80,7 +77,7 @@
 								<span class="meta"
 									>Заданий · {{ p.size
 									}}<template v-if="p.ready === 0">
-										· Проверим ключи при сохранении</template
+										· Есть задания без подтверждённого ключа</template
 									></span
 								>
 								<div class="actions">
@@ -145,7 +142,7 @@
 											по {{ size(slot) }} задания</template
 										>
 										<template v-if="counts[slot].ready < counts[slot].total">
-											· {{ fmt(counts[slot].ready) }} без ожидания</template
+											· {{ fmt(counts[slot].ready) }} с подтверждёнными ключами</template
 										>
 									</template>
 									<template v-else
@@ -320,9 +317,17 @@
 			@close="close"
 		>
 			<div class="stack">
-				<p v-if="progress" role="status" class="progress">{{ progress }}</p>
 				<p v-if="error" class="warn" role="alert">{{ error }}</p>
-				<template v-if="previewRows.length">
+				<template v-if="manual">
+					<p class="warn" role="alert">
+						Нет подтверждённых ключей для № {{ manual.numbers.join(', ') }}.
+						Ученики смогут ввести ответы. Проверить их нужно будет вручную.
+					</p>
+					<button class="primary" data-testid="manual-save" :disabled="busy" @click="save(manual.sample, true)">
+						Сохранить с ручной проверкой
+					</button>
+				</template>
+				<template v-else-if="previewRows.length">
 					<button
 						v-if="sample"
 						:disabled="busy"
@@ -352,8 +357,7 @@
 				<template v-else>
 					<label>Название теста<input v-model="title" maxlength="140" /></label>
 					<p>
-						Тест появится в общем списке. № 1–28 — автопроверка, № 29–34 —
-						решение от руки.
+						Тест появится в общем списке. Автопроверка доступна только для заданий с подтверждённым ключом.
 					</p>
 					<button
 						class="primary"
@@ -399,11 +403,7 @@ import StudentPreview from './StudentPreview.vue'
 const router = useRouter(),
 	user = inject('$user')
 const showPdfImport = ref(false)
-const progress = ref('')
-let stopped = false
-onUnmounted(() => {
-	stopped = true
-})
+const manual = ref(null)
 const canAuthor = computed(
 	() => user.data?.is_instructor && !window.read_only_mode
 )
@@ -623,6 +623,7 @@ function remove() {
 function close() {
 	if (busy.value) return
 	modal.value = ''
+	manual.value = null
 	sample.value = null
 	previewRows.value = []
 	error.value = ''
@@ -672,21 +673,16 @@ function askTitle() {
 		new Date().toLocaleDateString('ru-RU')
 	modal.value = 'Сохранить тест'
 }
-function save(p) {
+function save(p, allowManual = false) {
 	run(async () => {
 		const args = p
 			? { sample: p.id, keys: [] }
 			: { keys: keys.value, title: title.value }
-		let result = await api('create', args)
-		try {
-			while (result.pending) {
-				progress.value = `Проверяем ответы. Осталось ${result.pending} из ${result.total} заданий.`
-				await new Promise((resolve) => setTimeout(resolve, 5000))
-				if (stopped) return
-				result = await api('create', { ...args, waiting: 1 })
-			}
-		} finally {
-			progress.value = ''
+		const result = await api('create', allowManual ? { ...args, allow_manual: 1 } : args)
+		if (result.manual?.length) {
+			manual.value = { numbers: result.manual, sample: p }
+			modal.value = 'Ручная проверка'
+			return
 		}
 		toast.success('Тест добавлен в общий список')
 		await router.push({ name: 'Quizzes', query: { group: result.group } })
@@ -701,14 +697,6 @@ onMounted(() => {
 })
 </script>
 <style scoped>
-.progress {
-	position: sticky;
-	top: 8px;
-	z-index: 4;
-	padding: 12px;
-	border-radius: 10px;
-	background: var(--surface-gray-2);
-}
 .lab {
 	background: var(--surface-gray-1);
 }

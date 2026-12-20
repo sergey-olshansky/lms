@@ -53,7 +53,7 @@ The new item.picture is a digest in the private images table. The original HTML,
 IDs, answer hashes and search text are retained. Validate the output against the
 site's existing key index. Record the statement database SHA-256 with the LMS
 candidate and install the verified file atomically as private/laboratory.sqlite
-on the appropriate site. Keep the existing key database. A change to this
+on the appropriate site. Regenerate the verified index for the new statement digest. A change to this
 file changes the candidate for acceptance. Previously assigned quizzes have
 their own copies and are not rewritten.
 
@@ -70,21 +70,38 @@ umask 077
 PYTHONPATH=. python3 scripts/laboratory/seed_keys.py /private/export /private/output/laboratory-keys.sqlite
 ```
 
-Install both SQLite files in the same site private directory. The web API
-opens both read-only. The offline and priority workers write approved keys using independent SQLite transactions.
-Run one copy from the bench with the configured GLM account and private site
-path. This sends public tasks and their images to GLM, never submissions.
-It may take a long time. Rerunning resumes missing passes. Keep a backup of
-the key index before changing the source export.
+### Audited keys
+
+The private legacy index is an input to the audit only. Model predictions are
+never published. The offline solver, if explicitly run, records attempts only.
+A teacher can save a missing or disputed short answer for manual grading after
+acknowledging the list of affected numbers. The client never receives the key.
+
+Run the audit on a restricted host using the site's own snapshot and the
+private evidence ledger. Each JSONL row links the statement bank digest and
+exact question hash to an independently checked source document, URL, method
+(including any permutation), and payload. Treat this ledger as sensitive and
+review its provenance before use. A matching digest alone does not establish
+correctness. Do not copy it or generated reports into the application tree.
 
 ```sh
-env/bin/python apps/lms/scripts/laboratory/solve_bank.py sites/SITE
+umask 077
+PYTHONPATH=. python3 scripts/laboratory/audit.py laboratory.sqlite laboratory-keys.sqlite manifest.json proofs.jsonl laboratory-verified.sqlite
 ```
 
-AI keys require two matching responses, which can still share a mistake.
-Review conflicts in the private attempts table. The full catalogue stays available during enrichment. Saving a selection with
-missing keys starts a priority job. The quiz is inserted only once every short
-answer has a key. The second part is reserved for instructor grading.
+The output is a fresh index without solver attempts. For the shared candidate
+use the audited baseline that includes the original keys of materialized
+assignments. Retain the environment-specific audits separately for comparison.
+Record the SHA-256 of both the statements and verified SQLite with the
+candidate. Stage the matching laboratory-verified.sqlite beside laboratory.sqlite
+before migration, using an atomic rename, preserving the previous version.
+The migration links unchanged copies, corrects only known old keys and
+withholds any unverifiable key. It never writes scores. If installed later,
+preview with `bench --site SITE execute lms.lms.laboratory.reconcile.reconcile`
+then run the same command with `--kwargs '{"apply":true}'` in the maintenance
+window. A new audit requires a new candidate. Back up the SQL database and
+private files together for rollback. Existing scores require explicit reviewer
+confirmation on the individual submission.
 
 ## Runtime
 

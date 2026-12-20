@@ -15,7 +15,7 @@ def connect(path):
 	db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
 	db.row_factory = sqlite3.Row
 	try:
-		keys = path.with_name("laboratory-keys.sqlite").resolve().as_uri() + "?mode=ro"
+		keys = path.with_name("laboratory-verified.sqlite").resolve().as_uri() + "?mode=ro"
 		db.execute("ATTACH DATABASE ? AS grading", (keys,))
 	except Exception:
 		db.close()
@@ -50,8 +50,13 @@ def read(db, key):
 
 def grading(db, entry, ordinal, item):
 	row = db.execute(
-		"""SELECT hash,payload FROM grading.parts LEFT JOIN grading.keys USING(hash)
-		WHERE entry=? AND ordinal=?""",
+		"""SELECT p.hash,k.payload FROM grading.parts p
+		JOIN grading.keys k ON p.hash=k.hash
+		JOIN grading.evidence e ON e.hash=k.hash AND e.payload=k.payload
+		WHERE p.entry=? AND p.ordinal=? AND (
+			(e.status IN ('verified','corrected') AND length(trim(e.source))>0 AND k.payload!='{}')
+			OR (e.status='written' AND k.payload='{}')
+		)""",
 		(entry, ordinal),
 	).fetchone()
 	digest = identity(item)

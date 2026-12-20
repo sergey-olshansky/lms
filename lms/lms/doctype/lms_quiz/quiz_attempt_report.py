@@ -219,7 +219,7 @@ def render_attempt_report_html(doc, correct_answers: dict[str, list[str]] | None
 			+ _(_STATUS_LABELS[status])
 			+ f"</span>{marks}</div>"
 		)
-		if correct_answers is not None:
+		if correct_answers is not None and not row.get("teacher_override"):
 			keys = correct_answers.get(row.get("question_name")) or []
 			parts.append(
 				'<div class="keys"><span class="klabel">'

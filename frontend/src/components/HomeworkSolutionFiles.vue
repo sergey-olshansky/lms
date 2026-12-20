@@ -4,46 +4,43 @@
 	     privateness, supported type and quota on every registration. Card #45
 	     adds the batch upload (multi-photo, one request per file), the
 	     teacher/staff photo gallery and the one-zip archive download. -->
-	<section v-if="detail.data?.name && (rows.length || state.can_upload || state.loading)"
+	<section v-if="detail.data?.name && (rows.length || state.can_upload || loading || unavailable)"
 		class="hw-files" data-testid="homework-solution-files">
-		<div v-if="state.loading" class="hw-muted">{{ __('Loading…') }}</div>
+		<div v-if="loading" class="hw-muted">{{ __('Loading…') }}</div>
 		<template v-else>
 			<div class="hw-split flex-wrap" :class="{ 'hw-surface': primaryUpload }">
 				<div v-if="rows.length || detail.data.require_solution">
 					<h3>{{ detail.data.viewer_can_teach ? __('Student solution') :
 						!rows.length ? __('Submit a solution file') : __('My solution') }}</h3>
-					<span v-if="!rows.length" class="hw-small">{{ __('Images, documents, PDF and text files — up to {0} MB total.').format(mbQuota) }}</span>
+					<span v-if="!rows.length && state.quota" class="hw-small">{{ __('Images, documents, PDF and text files — up to {0} MB total.').format(mbQuota) }}</span>
 				</div>
-				<div class="solution-actions">
-					<span v-if="rows.length > 1 || state.used > state.quota * 0.8" class="hw-small" data-testid="solution-quota">
-						{{ __('{0} of {1} MB used').format(mbUsed, mbQuota) }}
-					</span>
+				<div class="solution-actions min-w-0">
+					<SolutionQuota v-if="state.can_upload || unavailable" data-testid="solution-quota"
+						:used="state.used" :quota="state.quota" :remaining="remaining" :busy="busy || locked" @refresh="refresh()" />
 					<a v-if="rows.length" :href="safeUrl(archiveUrl)" class="file-download" data-testid="solution-archive-download"
 						:title="__('Download all (ZIP)')" :download="archiveName">
 						<span class="lucide-file-archive size-4" aria-hidden="true" /> ZIP
 					</a>
-				<SolutionBatchUploader v-if="state.can_upload" ref="uploader"
-					upload-endpoint="/api/method/lms.lms.homework_attachments.upload_solution_file"
-					:doctype="'LMS Homework Assignment'"
-					:docname="detail.data?.name"
-					:is-private="true"
-					:validateFile="validateUpload"
-					@uploading="setBusy"
-					@file-success="registerFile"
-					@file-failure="onUploadFailure"
-					@batch-done="onBatchDone"
-				>
-					<template #default="{ uploading, progress, openFileSelector }">
-						<button type="button" :class="primaryUpload ? 'hw-primary' : 'hw-link'"
-							:disabled="uploading || busy" data-testid="solution-upload-button"
-							:title="__('Images, documents, PDF and text files — up to {0} MB total.').format(mbQuota)"
-							@click="openFileSelector">
-							<span class="lucide-paperclip size-4" aria-hidden="true" />
-							{{ uploading ? __('Uploading…') : __('Attach a file') }}
-							<span v-if="uploading" data-testid="solution-upload-progress">{{ Math.round(progress) }}%</span>
-						</button>
-					</template>
-				</SolutionBatchUploader>
+					<SolutionBatchUploader v-if="state.can_upload" ref="uploader" :key="detail.data.name" :disabled="busy || locked" hide-success
+						upload-endpoint="/api/method/lms.lms.homework_attachments.upload_solution_file"
+						:doctype="'LMS Homework Assignment'"
+						:docname="detail.data?.name"
+						:is-private="true"
+						:validateFile="validateUpload"
+						@uploading="uploading"
+						@file-success="registerFile"
+					>
+						<template #default="{ uploading, progress, openFileSelector }">
+							<button type="button" :class="primaryUpload ? 'hw-primary' : 'hw-link'"
+								:disabled="uploading || busy || locked" data-testid="solution-upload-button"
+								:title="__('Images, documents, PDF and text files — up to {0} MB total.').format(mbQuota)"
+								@click="openFileSelector">
+								<span class="lucide-paperclip size-4" aria-hidden="true" />
+								{{ uploading ? __('Uploading…') : __('Attach files') }}
+								<span v-if="uploading" data-testid="solution-upload-progress">{{ Math.round(progress) }}%</span>
+							</button>
+						</template>
+					</SolutionBatchUploader>
 				</div>
 			</div>
 			<HomeworkPhotos v-if="detail.data?.viewer_can_teach" :rows="rows" scope="solution" />
@@ -52,10 +49,10 @@
 				<a v-if="row.download_url || row.file_url" :href="safeUrl(row.download_url || row.file_url)"
 					:download="row.file_name || undefined" class="file-name" :title="__('Download') + ' · ' + formatDate(row.uploaded_at)"
 					:data-testid="'solution-download-' + row.name">{{ row.file_name }}
-					<span class="hw-small ms-2">{{ formatSize(row.file_size) }}</span>
+					<span class="hw-small ms-2">{{ quotaSize(row.file_size) }}</span>
 				</a>
 				<span v-else class="file-name">{{ row.file_name }}</span>
-				<Button v-if="row.can_delete" variant="ghost" size="sm" :aria-label="__('Remove file')"
+				<Button v-if="row.can_delete" :disabled="busy || locked" variant="ghost" size="sm" :aria-label="__('Remove file')"
 					:data-testid="'solution-remove-' + row.name" @click="removeFile(row)">
 					<template #icon><span class="lucide-trash-2 size-4" aria-hidden="true" /></template>
 				</Button>
@@ -79,7 +76,7 @@
 			>
 				<span class="text-ink-gray-8">
 					{{ __('Quiz files') }} · {{ bundle.quiz_title }} · Попытка {{ bundle.attempt_number }}
-					<b v-if="bundle.ai_manual" class="ml-1 text-ink-orange-7">Сдано · ожидает проверки</b>
+					<b v-if="bundle.ai_manual" class="ml-1 text-ink-orange-7">Тест ожидает проверки</b>
 					<span v-else-if="bundle.ai_pending" class="block">Проверяется</span>
 				</span>
 			</div>
@@ -97,7 +94,7 @@
 							{{ row.file_name }}
 						</span>
 						<span class="block text-xs text-ink-gray-5">
-							{{ formatSize(row.file_size) }}
+							{{ quotaSize(row.file_size) }}
 						</span>
 					</span>
 					<a
@@ -134,8 +131,9 @@
 
 <script setup>
 import { Button, toast, call } from 'frappe-ui'
-import { computed, ref, watch } from 'vue'
-import { resourceErrorMessage } from '@/utils/resource'
+import { computed, ref } from 'vue'
+import SolutionQuota from '@/components/SolutionQuota.vue'
+import { quotaSize, useSolutionAttachments } from '@/composables/useSolutionAttachments'
 import { safeUrl } from '@/utils/safeUrl'
 import { downloadViaAnchor } from '@/utils/download'
 import HomeworkPhotos from '@/components/HomeworkPhotos.vue'
@@ -146,27 +144,21 @@ const props = defineProps({
 	// student may do here, never the client.
 	detail: { type: Object, required: true },
 	primaryUpload: Boolean,
+	locked: Boolean,
 })
 const emit = defineEmits(['state', 'uploading'])
-const busy = ref(false)
-const setBusy = (value) => {
-	busy.value = value
-	emit('uploading', value)
-}
-
-const state = ref({ loading: true, rows: [], can_upload: false, used: 0, quota: 0, remaining: 0, quiz_files: [] })
-const rows = computed(() => state.value.rows || [])
+const { state, busy, loading, unavailable, remaining, mbQuota, reload, refresh, uploading, validateUpload, registerFile } =
+	useSolutionAttachments(
+		() => props.detail.data?.name,
+		() => call('lms.lms.homework_attachments.list_attachments', { assignment: props.detail.data?.name }),
+		data => emit('state', data),
+		value => emit('uploading', value),
+	)
+const rows = computed(() => state.value.rows)
 // #1904-B: each written-solution quiz's bundle, as its own section.
 const bundleUrl = name => '/api/method/lms.lms.homework_attachments.download_quiz_bundle_file?assignment='
 	+ encodeURIComponent(props.detail.data?.name || '') + '&attachment=' + encodeURIComponent(name)
 const quizBundles = computed(() => state.value.quiz_files || [])
-const mbUsed = computed(() =>
-	((state.value.used || 0) / (1024 * 1024)).toFixed(1)
-)
-const mbQuota = computed(() =>
-	String(Math.round((state.value.quota || 0) / (1024 * 1024)))
-)
-
 // Card #45: one streamed zip of every solution attachment. The endpoint
 // re-checks the permission pair (assignment student + teacher + privileged
 // staff) and re-reads the rows on every download.
@@ -179,88 +171,15 @@ const archiveName = computed(() =>
 	`solution-${props.detail.data?.name || ''}.zip`
 )
 
-// E03.3 / R04: warn BEFORE the bytes travel -- the sum of what is stored
-// plus the picked file must fit the remaining quota. Called per file in
-// pick order, against the cumulative remaining that every successful
-// upload refreshes; falsy = allowed, truthy message/Error = blocked before
-// the network. The server still re-checks the total on registration.
-const validateUpload = (file) => {
-	if (file.size > (state.value.remaining ?? 0)) {
-		return __('This file does not fit the remaining {0} MB.').format(
-			(((state.value.remaining || 0) / (1024 * 1024)) || 0).toFixed(1)
-		)
-	}
-	return null
-}
-
-// R04: a transport failure (network, refused upload) is surfaced per file,
-// not swallowed -- the failed file is NOT registered, the ones before it
-// stay, and the queue stops (SolutionBatchUploader).
-const onUploadFailure = (error) => {
-	toast.error(
-		String(error?.message || error || __('The upload failed. Please retry.'))
-	)
-}
-
-const reload = () =>
-	call('lms.lms.homework_attachments.list_attachments', {
-		assignment: props.detail.data?.name,
-	})
-		.then((data) => {
-			state.value = { loading: false, remaining: 0, ...data }
-			emit('state', data)
-		})
-		.catch((err) => {
-			state.value = { loading: false, rows: [], can_upload: false, used: 0, quota: 0, remaining: 0 }
-			toast.error(resourceErrorMessage(err, __('Error')))
-		})
-
-watch(
-	() => props.detail.data?.name,
-	(name) => {
-		if (name) reload()
-	},
-	{ immediate: true }
-)
-
 const uploader = ref(null)
 defineExpose({ reload, chooseFiles: () => {
 	if (state.value.can_upload && !busy.value) uploader.value?.openFileSelector()
 } })
 
-// The upload endpoint did the registering in the same request: its payload
-// carries the fresh quota state, which the NEXT queued file's client gate
-// (and the server, always) re-checks cumulatively. Whatever shape comes
-// back, the panel never depends on parsing it -- the server stays the
-// single source of truth, and the batch's end-of-run reload reconciles the
-// rows (prod incident 2026-10-25: the old two-step hand-off broke exactly
-// there).
-const registerFile = (file) => {
-	toast.success(__('Attached {0}').format(file?.file_name || __('File')))
-	if (file && file.state) {
-		state.value = { ...state.value, ...file.state }
-	}
-}
-
-// End of a batch (finished or stopped): reconcile the rows from the server
-// so the panel shows every file that stayed registered -- including after a
-// mid-batch quota overflow, where the files that fit must visibly remain.
-// (The batch's own uploading=false event has already released the busy
-// state; this handler only reconciles.)
-const onBatchDone = () => {
-	reload()
-}
-
-const removeFile = (row) => {
-	call('lms.lms.homework_attachments.delete_attachment', {
-		attachment: row.name,
-	})
-		.then(() => {
-			toast.success(__('File removed'))
-			reload()
-		})
-		.catch((err) => toast.error(resourceErrorMessage(err, __('Error'))))
-}
+const removeFile = (row) => refresh(async () => {
+	await call('lms.lms.homework_attachments.delete_attachment', { attachment: row.name })
+	toast.success(__('File removed'))
+})
 
 // #1904-B: the teacher's combined export — common solution files plus
 // every quiz bundle — through the server endpoint that enforces the
@@ -271,12 +190,6 @@ const downloadArchive = () => {
 			props.detail.data?.name || ''
 		)}`
 	)
-}
-
-const formatSize = (bytes) => {
-	if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-	if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`
-	return `${bytes} B`
 }
 
 const formatDate = (value) => {

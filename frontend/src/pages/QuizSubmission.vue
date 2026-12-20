@@ -144,6 +144,11 @@
 					     what the open part is graded against. One bundle for the
 					     whole submission; the ZIP rides the reviewer-only
 					     archive endpoint. -->
+					<BankRegrade
+						v-if="isReviewer && quizQuestions.data?.quiz?.laboratory_origin"
+						:key="props.submission" :submission="props.submission"
+						:disabled="!!dirtyRows.size || finishing" @updated="refreshGrading"
+					/>
 					<GraderPanel v-if="isReviewer && (hasAI || hasOpenQuestions || reviewStatus === 'pending_review')" :key="props.submission"
 						:submission="props.submission" :results="Object.values(reviews)" :disabled="!!dirtyRows.size || finishing" @report="reports = $event" @updated="refreshGrading" />
 					<QuizGradingProgress v-if="hasAI && isOwnSubmission" :submission="props.submission" :refresh="gradingVersion" @update="onGrading" />
@@ -532,6 +537,7 @@ import ReviewNotes from '@/components/Assessment/ReviewNotes.vue'
 import { reviewsByFile, solutionFiles } from '@/utils/solutionReview'
 import QuizAttemptReport from '@/components/Assessment/QuizAttemptReport.vue'
 import AnswerFragment from '@/components/Study/AnswerFragment.vue'
+import BankRegrade from '@/components/Assessment/BankRegrade.vue'
 import GraderPanel from '@/components/Assessment/GraderPanel.vue'
 import QuizGradingProgress from '@/components/Assessment/QuizGradingProgress.vue'
 import QuizFileAttachments from '@/components/Assessment/QuizFileAttachments.vue'

@@ -106,7 +106,7 @@ const studentPayload = () => ({
 			can_delete: true,
 		},
 	],
-	used: 10,
+	used: 100 * 1024 * 1024 - 100,
 	remaining: 100,
 	quota: 100 * 1024 * 1024,
 	can_upload: true,
@@ -208,7 +208,7 @@ describe('HomeworkSolutionFiles (card #45 batch + archive)', () => {
 			'photo-2.png',
 			'photo-3.png',
 		])
-		expect(queueStatus(wrapper)).toEqual(['Attached', 'Attached', 'Attached'])
+		expect(queueStatus(wrapper)).toEqual([]) // Successful uploads appear in the server file list.
 		expect(wrapper.emitted('uploading')).toEqual([[true], [false]])
 		wrapper.unmount()
 	})
@@ -244,9 +244,7 @@ describe('HomeworkSolutionFiles (card #45 batch + archive)', () => {
 		// third file never travelled, the first one stayed attached.
 		expect(state.upload).toHaveBeenCalledTimes(2)
 		const statuses = queueStatus(wrapper)
-		expect(statuses[0]).toBe('Attached')
-		expect(statuses[1]).toBe('Failed')
-		expect(statuses[2]).toBe('Not uploaded')
+		expect(statuses).toEqual(['Upload failed', 'Not uploaded'])
 		const error = wrapper.find('[data-testid^="batch-error-"]').text()
 		expect(error).toContain('cannot exceed 100 MB')
 		// The batch end reconciles from the server.
@@ -586,6 +584,7 @@ it('requires an attachment for a file-only task and suppresses empty notes', asy
 	state.listPayload = { ...studentPayload(), rows: [] }
 	const { wrapper } = await renderHomeworkRoute()
 	expect(wrapper.find('[data-testid="homework-comment"]').exists()).toBe(false)
+	expect(wrapper.get('[data-testid="required-file-notice"]').text()).toContain('прикрепите хотя бы один файл')
 	expect(wrapper.get('[data-testid="solution-submit-button"]').attributes('disabled')).toBeDefined()
 	wrapper.unmount()
 })
