@@ -303,3 +303,66 @@ it('zooms a complete diagram in the picker without changing selection', async ()
 	expect(page.find('.question.expanded').exists()).toBe(false)
 	expect(page.get('.meter').text()).toContain('0 из 34')
 })
+
+it('isolates OGE drafts and selects the 18–19 block as two questions', async () => {
+	const Wrapper = (await import('@/laboratory/ExamLaboratory.vue')).default
+	const fallback = mocks.call.getMockImplementation()!
+	mocks.call.mockImplementation(async (method, args) => {
+		if (args?.exam !== 'oge') return fallback(method, args)
+		if (method.endsWith('catalog'))
+			return {
+				slots: [1, 18, 20, 23].map((slot) => ({
+					slot,
+					title: 'ОГЭ ' + slot,
+					source: 'Тест',
+					total: 4,
+					ready: 3,
+				})),
+				samples: [],
+			}
+		return {
+			rows: [
+				{
+					id: 'oge:test',
+					slot: args.slot,
+					source: 'Тест',
+					items: [
+						{ label: '18', html: 'Текст' },
+						{ label: '19', html: 'Вопрос' },
+					],
+				},
+			],
+		}
+	})
+	const page = mount(Wrapper, {
+		global: {
+			directives: { safeHtml },
+			mocks: { __: (text: string) => text },
+			provide: { $user: { data: { is_instructor: true } } },
+			stubs: { StudyDialog: true },
+		},
+	})
+	await flushPromises()
+	await page.get('article button').trigger('click')
+	await flushPromises()
+	await page.findAll('.exams button')[1].trigger('click')
+	await flushPromises()
+	expect(page.text()).toContain('23 задания · 180 минут · 38 баллов')
+	expect(page.findAll('.topic-line')).toHaveLength(22)
+	await page.findAll('button.topic-line')[17].trigger('click')
+	await flushPromises()
+	expect(mocks.call).toHaveBeenLastCalledWith(
+		'lms.lms.laboratory.api.choices',
+		expect.objectContaining({ slot: 18, exam: 'oge' }),
+	)
+	await page.get('article button').trigger('click')
+	await flushPromises()
+	expect(page.get('.meter').text()).toContain('2 из 23')
+	await page.findAll('.exams button')[0].trigger('click')
+	await flushPromises()
+	expect(page.get('.meter').text()).toContain('3 из 34')
+	await page.findAll('.exams button')[1].trigger('click')
+	await flushPromises()
+	expect(page.get('.meter').text()).toContain('2 из 23')
+	page.unmount()
+})

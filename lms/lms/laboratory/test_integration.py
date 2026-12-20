@@ -9,6 +9,35 @@ from lms.lms.test_helpers import BaseTestUtils
 
 
 class TestLaboratory(IntegrationTestCase):
+	def test_oge_grading_and_group(self):
+		from lms.lms.doctype.lms_quiz.lms_quiz import process_results
+		from lms.lms.laboratory import oge
+
+		token = frappe.generate_hash(length=12)
+		teacher = BaseTestUtils._create_user(f"oge-{token}@example.com", "Lab", "Teacher", ["Course Creator"])
+		self.addCleanup(frappe.set_user, frappe.session.user)
+		frappe.set_user(teacher.name)
+		items = [dict(label=str(i), html=f"<p>Statement {i}</p>", marks=oge.marks(i)) for i in range(1, 24)]
+		keys = [dict(answers=["124"], count=0, unordered=False) for _ in range(19)] + [{}] * 4
+		keys[0] = None
+		with patch.object(api.bank, "grading", side_effect=keys):
+			result = api._insert(None, [dict(id="oge:sample", items=items)], "OGE " + token, "oge_sample")
+		quiz = frappe.get_doc("LMS Quiz", result["name"])
+		self.assertEqual((quiz.total_marks, quiz.duration), (38, "180"))
+		self.assertEqual(quiz_catalog.organize(quiz, dry_run=True), "Варианты ОГЭ")
+		self.assertEqual([q.type for q in quiz.questions[19:]], ["Open Ended"] * 4)
+		for index, answer, expected in [
+			(0, "124", 0),
+			(3, "124", 2),
+			(3, "123", 1),
+			(3, "321", 0),
+			(14, "123", 0),
+		]:
+			row = process_results(
+				[dict(question_name=quiz.questions[index].question, answer=[answer])], quiz
+			)["results"][0]
+			self.assertEqual(row["marks"], expected)
+
 	def test_preview_shows_controls_without_answer_keys(self):
 		keys = [
 			dict(answers=["12"], count=3, unordered=True),

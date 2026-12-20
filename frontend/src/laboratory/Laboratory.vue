@@ -9,16 +9,38 @@
 		<main class="workspace study stack">
 			<div class="between">
 				<div>
-					<h1>ЕГЭ по химии</h1>
-					<p class="meta">34 задания · 210 минут</p>
+					<h1>{{ examName }} по химии</h1>
+					<p class="meta">
+						{{
+							oge
+								? '23 задания · 180 минут · 38 баллов'
+								: '34 задания · 210 минут'
+						}}
+					</p>
 				</div>
 				<button v-if="canAuthor" type="button" @click="showPdfImport = true">
 					<span class="lucide-file-up size-4" aria-hidden="true" />
 					{{ __('Import PDF Trainer') }}
 				</button>
 			</div>
+			<div class="exams" role="group" aria-label="Экзамен">
+				<button
+					v-for="code in ['ege', 'oge']"
+					:key="code"
+					:aria-pressed="code === exam"
+					:class="{ primary: code === exam }"
+					:disabled="busy"
+					@click="$emit('exam', code)"
+				>
+					{{ code === 'oge' ? 'ОГЭ' : 'ЕГЭ' }}
+				</button>
+			</div>
 			<p role="alert" v-if="error && !modal" class="warn">{{ error }}</p>
 			<template v-if="catalog">
+				<p v-if="oge" class="meta">
+					№ 18–19 выбираются вместе. № 20–23 — решение от руки. Опыт № 23
+					проводят только с учителем в оборудованном кабинете после инструктажа.
+				</p>
 				<nav>
 					<button
 						v-for="(label, i) in ['Синтез теста', 'Эталонные образцы']"
@@ -49,9 +71,9 @@
 						/>
 					</div>
 					<p class="meta">
-						Тест сохранится в группе «Варианты ЕГЭ». Нажмите на его название,
-						чтобы изменить задания, ответы, баллы и настройки. Исходный образец
-						останется в Лаборатории без изменений.
+						Тест сохранится в группе «Варианты {{ examName }}». Нажмите на его
+						название, чтобы изменить задания, ответы, баллы и настройки.
+						Исходный образец останется в Лаборатории без изменений.
 					</p>
 					<p v-if="!collections.length">По вашему запросу ничего не найдено.</p>
 					<section
@@ -68,7 +90,7 @@
 								class="panel stack"
 								v-for="p in group.rows.slice(
 									0,
-									expanded[group.source] ? undefined : 3
+									expanded[group.source] ? undefined : 3,
 								)"
 								:class="{ gold: p.source === fi }"
 								:key="p.id"
@@ -128,8 +150,8 @@
 								/>Синтезировать тест
 							</button>
 							<p v-if="!canReplace" class="meta">
-								Банк покрывает {{ coverage }} из 34 номеров. Для полной сборки
-								выберите все компоненты.
+								Банк покрывает {{ coverage }} из {{ maximum }} номеров. Для
+								полной сборки выберите все компоненты.
 							</p>
 						</div>
 						<div class="between topic-heading">
@@ -141,8 +163,15 @@
 										}}<template v-if="size(slot) > 1">
 											по {{ size(slot) }} задания</template
 										>
-										<template v-if="counts[slot].ready < counts[slot].total">
-											· {{ fmt(counts[slot].ready) }} с подтверждёнными ключами</template
+										<template
+											v-if="
+												oge
+													? slot < 20 && counts[slot].total
+													: counts[slot].ready < counts[slot].total
+											"
+										>
+											· {{ fmt(counts[slot].ready) }} с подтверждёнными
+											ключами</template
 										>
 									</template>
 									<template v-else
@@ -213,12 +242,16 @@
 					<aside
 						ref="composition"
 						class="panel"
-						:class="{ gold: allGold, expanded: browse, complete: total === 34 }"
+						:class="{
+							gold: allGold,
+							expanded: browse,
+							complete: total === maximum,
+						}"
 					>
 						<div class="between meter">
 							<span class="lucide-flask-conical size-5" aria-hidden="true" />
 							<h2>Состав</h2>
-							<strong role="status">{{ total }} из 34</strong>
+							<strong role="status">{{ total }} из {{ maximum }}</strong>
 							<button
 								v-if="total"
 								class="clear"
@@ -244,7 +277,7 @@
 							</button>
 						</div>
 						<div class="track" aria-hidden="true">
-							<div :style="{ width: (total / 34) * 100 + '%' }" />
+							<div :style="{ width: (total / maximum) * 100 + '%' }" />
 						</div>
 						<div id="topic-list">
 							<template v-for="(part, i) in parts" :key="i">
@@ -253,7 +286,8 @@
 										i
 											? 'Часть 2 · Развёрнутый ответ'
 											: 'Часть 1 · Краткий ответ'
-									}}</span><span>Доступно</span>
+									}}</span
+									><span>Доступно</span>
 								</h3>
 								<button
 									v-for="n in part"
@@ -298,7 +332,7 @@
 								</button>
 								<button
 									class="primary"
-									:disabled="total !== 34 || busy"
+									:disabled="total !== maximum || busy"
 									@click="askTitle"
 								>
 									Сохранить тест
@@ -323,7 +357,12 @@
 						Нет подтверждённых ключей для № {{ manual.numbers.join(', ') }}.
 						Ученики смогут ввести ответы. Проверить их нужно будет вручную.
 					</p>
-					<button class="primary" data-testid="manual-save" :disabled="busy" @click="save(manual.sample, true)">
+					<button
+						class="primary"
+						data-testid="manual-save"
+						:disabled="busy"
+						@click="save(manual.sample, true)"
+					>
 						Сохранить с ручной проверкой
 					</button>
 				</template>
@@ -336,10 +375,14 @@
 					>
 						Сохранить тест
 					</button>
-					<StudentPreview :rows="previewRows" :sample="!!sample" />
+					<StudentPreview
+						:maximum="maximum"
+						:rows="previewRows"
+						:sample="!!sample"
+					/>
 				</template>
 				<template v-else-if="modal === 'Синтез теста'">
-					<p>Заполнено {{ total }} из 34</p>
+					<p>Заполнено {{ total }} из {{ maximum }}</p>
 					<button
 						class="primary"
 						:disabled="!canFill || busy"
@@ -357,7 +400,8 @@
 				<template v-else>
 					<label>Название теста<input v-model="title" maxlength="140" /></label>
 					<p>
-						Тест появится в общем списке. Автопроверка доступна только для заданий с подтверждённым ключом.
+						Тест появится в общем списке. Автопроверка доступна только для
+						заданий с подтверждённым ключом.
 					</p>
 					<button
 						class="primary"
@@ -400,15 +444,24 @@ import '@/components/Study/study.css'
 import Questions from './Questions.vue'
 import StudentPreview from './StudentPreview.vue'
 
+const props = defineProps({ exam: { type: String, default: 'ege' } })
+defineEmits(['exam'])
+// The route keys this component by exam. Old requests can only update the old instance.
+const oge = props.exam === 'oge'
+const maximum = oge ? 23 : 34
+const examName = oge ? 'ОГЭ' : 'ЕГЭ'
 const router = useRouter(),
 	user = inject('$user')
 const showPdfImport = ref(false)
 const manual = ref(null)
 const canAuthor = computed(
-	() => user.data?.is_instructor && !window.read_only_mode
+	() => user.data?.is_instructor && !window.read_only_mode,
 )
 const api = (method, args = {}) =>
-	call('lms.lms.laboratory.api.' + method, args)
+	call(
+		'lms.lms.laboratory.api.' + method,
+		oge ? { ...args, exam: 'oge' } : args,
+	)
 const fi = 'ФИПИ'
 const mark = (s) =>
 	({
@@ -424,9 +477,10 @@ const catalog = ref(),
 	error = ref(''),
 	busy = ref(false)
 const visit = router.currentRoute.value
-const draft = drafts.get(visit) ?? {
+const visitDrafts = drafts.get(visit) ?? {}
+const draft = visitDrafts[props.exam] ?? {
 	tab: ref(0),
-	source: ref(fi),
+	source: ref(oge ? '' : fi),
 	cart: ref({}),
 	slot: ref(1),
 	query: ref(''),
@@ -434,7 +488,10 @@ const draft = drafts.get(visit) ?? {
 	search: ref(''),
 	expanded: ref({}),
 }
-if (canAuthor.value) drafts.set(visit, draft)
+if (canAuthor.value) {
+	visitDrafts[props.exam] = draft
+	drafts.set(visit, visitDrafts)
+}
 const { tab, source, cart, slot, query, collection, search, expanded } = draft
 const more = ref(false),
 	rows = ref([]),
@@ -444,19 +501,25 @@ const modal = ref(''),
 	previewRows = ref([]),
 	sample = ref(),
 	title = ref('')
-const size = (n) => (n === 1 ? 3 : n === 29 ? 2 : 1)
+const size = (n) => (oge ? (n === 18 ? 2 : 1) : n === 1 ? 3 : n === 29 ? 2 : 1)
 const range = (n) => (size(n) === 1 ? n : n + '–' + (n + size(n) - 1))
-const numbers = Array.from({ length: 34 }, (_, i) => i + 1).filter(
-	(n) => ![2, 3, 30].includes(n)
+const numbers = Array.from({ length: maximum }, (_, i) => i + 1).filter((n) =>
+	oge ? n !== 19 : ![2, 3, 30].includes(n),
 )
-const parts = [numbers.filter((n) => n < 29), numbers.filter((n) => n >= 29)]
+const writtenStart = oge ? 20 : 29
+const parts = [
+	numbers.filter((n) => n < writtenStart),
+	numbers.filter((n) => n >= writtenStart),
+]
 const topics = computed(() => ({
 	...Object.fromEntries(catalog.value.slots.map((r) => [r.slot, r.title])),
-	1: 'Строение атома и свойства элементов',
-	29: 'Окислительно-восстановительные реакции и ионный обмен',
+	...(!oge && {
+		1: 'Строение атома и свойства элементов',
+		29: 'Окислительно-восстановительные реакции и ионный обмен',
+	}),
 }))
 const sources = computed(() => [
-	fi,
+	...(oge && !catalog.value.slots.some((r) => r.source === fi) ? [] : [fi]),
 	...new Set(catalog.value.slots.map((r) => r.source).filter((s) => s !== fi)),
 ])
 const sampleSources = computed(() => [
@@ -478,8 +541,8 @@ const collections = computed(() => {
 					terms.every((t) =>
 						/^\d+$/.test(t)
 							? (p.title.match(/\d+/g) || []).includes(t)
-							: (source + ' ' + p.title).toLowerCase().includes(t)
-					)
+							: (source + ' ' + p.title).toLowerCase().includes(t),
+					),
 			),
 		}))
 		.filter((g) => g.rows.length)
@@ -492,9 +555,9 @@ const totals = computed(() => {
 	return result
 })
 const total = computed(() =>
-	Object.values(totals.value).reduce((a, b) => a + b, 0)
+	Object.values(totals.value).reduce((a, b) => a + b, 0),
 )
-const allGold = computed(() => totals.value[fi] === 34)
+const allGold = computed(() => totals.value[fi] === maximum)
 const browse = ref(false)
 const found = ref(null)
 const fmt = new Intl.NumberFormat('ru-RU').format
@@ -502,11 +565,11 @@ const plural = new Intl.PluralRules('ru-RU')
 const volume = (s) =>
 	catalog.value.slots.reduce(
 		(sum, r) => sum + (!s || r.source === s ? size(r.slot) * r.total : 0),
-		0
+		0,
 	)
 const counts = computed(() => {
 	const result = Object.fromEntries(
-		numbers.map((n) => [n, { total: 0, ready: 0 }])
+		numbers.map((n) => [n, { total: 0, ready: 0 }]),
 	)
 	for (const row of catalog.value.slots) {
 		if (source.value && source.value !== row.source) continue
@@ -525,14 +588,14 @@ function quantity(n) {
 	return fmt(count) + ' ' + forms[form === 'one' ? 0 : form === 'few' ? 1 : 2]
 }
 const coverage = computed(() =>
-	numbers.reduce((sum, n) => sum + (counts.value[n].total ? size(n) : 0), 0)
+	numbers.reduce((sum, n) => sum + (counts.value[n].total ? size(n) : 0), 0),
 )
 const canFill = computed(
 	() =>
-		total.value < 34 &&
-		numbers.every((n) => cart.value[n] || counts.value[n].total)
+		total.value < maximum &&
+		numbers.every((n) => cart.value[n] || counts.value[n].total),
 )
-const canReplace = computed(() => coverage.value === 34)
+const canReplace = computed(() => coverage.value === maximum)
 const description = (n) =>
 	'№ ' +
 	range(n) +
@@ -584,7 +647,7 @@ watch(
 		loading.value = true
 		timer = setTimeout(() => load(), 250)
 	},
-	{ flush: 'sync' }
+	{ flush: 'sync' },
 )
 onUnmounted(() => {
 	clearTimeout(timer)
@@ -667,7 +730,8 @@ function preview(ids, p) {
 function askTitle() {
 	const banks = Object.keys(totals.value)
 	title.value =
-		'ЕГЭ по химии · ' +
+		examName +
+		' по химии · ' +
 		(banks.length === 1 ? banks[0] : 'Разные источники') +
 		' · Вариант · ' +
 		new Date().toLocaleDateString('ru-RU')
@@ -678,7 +742,10 @@ function save(p, allowManual = false) {
 		const args = p
 			? { sample: p.id, keys: [] }
 			: { keys: keys.value, title: title.value }
-		const result = await api('create', allowManual ? { ...args, allow_manual: 1 } : args)
+		const result = await api(
+			'create',
+			allowManual ? { ...args, allow_manual: 1 } : args,
+		)
 		if (result.manual?.length) {
 			manual.value = { numbers: result.manual, sample: p }
 			modal.value = 'Ручная проверка'
@@ -697,6 +764,10 @@ onMounted(() => {
 })
 </script>
 <style scoped>
+.exams {
+	display: flex;
+	gap: 8px;
+}
 .lab {
 	background: var(--surface-gray-1);
 }

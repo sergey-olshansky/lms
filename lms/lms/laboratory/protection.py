@@ -10,7 +10,7 @@ def guard_quiz(doc, method=None):
 	origin = original.get("laboratory_origin") if original else None
 	# Both kinds are editable copies. Only the server can set their origin,
 	# which still controls grouping and grading of written work.
-	if origin == "sample" and doc.laboratory_origin != origin:
+	if origin in ("sample", "oge_sample") and doc.laboratory_origin != origin:
 		frappe.throw("Нельзя изменить источник теста.", frappe.PermissionError)
 	doc.laboratory_origin = origin
 
@@ -43,8 +43,9 @@ def clear_stale_key(doc, method=None):
 		"""SELECT 1 FROM `tabLMS Quiz Reference` qr
 		JOIN `tabLMS Quiz Question` item ON item.question = qr.question
 		JOIN `tabLMS Quiz` quiz ON quiz.name = item.parent
-		WHERE qr.question = %s AND quiz.laboratory_origin IN ('sample', 'manual')
-			AND COALESCE(qr.source_image, '') = '' AND COALESCE(qr.source_number, 0) = 0
+		WHERE qr.question = %s AND quiz.laboratory_origin IN ('sample', 'manual', 'oge_sample', 'oge_manual')
+			AND COALESCE(qr.source_image, '') = '' AND (COALESCE(qr.source_number, 0) = 0
+			OR (quiz.laboratory_origin IN ('oge_sample', 'oge_manual') AND COALESCE(qr.bank_hash, '') != ''))
 		LIMIT 1""",
 		(doc.name,),
 	):
