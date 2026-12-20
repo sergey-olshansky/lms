@@ -198,6 +198,15 @@ class TestCheckAnswerEmptyInput(unittest.TestCase):
 		access = patch("lms.lms.permissions.can_access_quiz", return_value=True)
 		access.start()
 		self.addCleanup(access.stop)
+		manual = patch("lms.lms.laboratory.protection.manual_questions", return_value=set())
+		self.manual_questions = manual.start()
+		self.addCleanup(manual.stop)
+
+	def test_withdrawn_key_is_not_available_in_the_admin_preview(self):
+		self.manual_questions.return_value = {"QN"}
+		with self.assertRaises(ValidationError):
+			self.mod.check_answer("Q", "QN", "Choices", '["3"]')
+		self.assertFalse(self.choice_calls)
 
 	def tearDown(self):
 		for name, fn in self._orig.items():

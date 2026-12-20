@@ -3,6 +3,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import Quiz from '@/components/Quiz.vue'
+import type { QuizQuestionRow } from '@/types/quiz'
 
 const resourceState = vi.hoisted(() => ({
 	cache: new Map<string, any>(),
@@ -1780,11 +1781,11 @@ describe('Theory cards', () => {
 		await first.findAll('button').find((b) => b.text() === 'Дальше')!.trigger('click')
 		await flushPromises()
 		expect(first.text()).toContain(`Карточка 2 из ${limit || 20}`)
-		const pool = first.vm.questions.map(row => row.question)
+		const pool = first.vm.questions.map((row: QuizQuestionRow) => row.question)
 		first.unmount()
 		const second = mountQuiz()
 		await flushPromises()
-		expect(second.vm.questions.map(row => row.question)).toEqual(pool)
+		expect(second.vm.questions.map((row: QuizQuestionRow) => row.question)).toEqual(pool)
 		expect(second.text()).toContain(`Карточка 2 из ${limit || 20}`)
 		await second.findAll('button').find((b) => b.text() === 'Назад')!.trigger('click')
 		await flushPromises()
