@@ -7,7 +7,7 @@
 			:previous-prompt="items[i - 1]?.html"
 			:details="{ ...item.controls, question: item.html }"
 			:number="sample ? i + 1 : Number(item.label)"
-			:total="sample ? items.length : 34"
+			:total="sample ? items.length : maximum"
 			:group="'preview-' + i"
 			:answer="answers[i] || []"
 			:verdict="[]"
@@ -18,17 +18,26 @@
 			@flag="flags[i] = $event"
 			@type="answers[i] = $event"
 			@pick="pick(i, $event)"
-		/>
+		>
+			<template #source>
+				<QuestionSource :source="item.source_link" />
+			</template>
+		</QuizPaperItem>
 		<Questions v-else :items="[item]" />
 	</template>
 </template>
 <script setup>
+import QuestionSource from '@/laboratory/QuestionSource.vue'
 import { computed, ref } from 'vue'
 import QuizPaperItem from '@/components/Assessment/QuizPaperItem.vue'
 import { pickPaperOption } from '@/utils/quizPaper'
 import Questions from './Questions.vue'
 
-const props = defineProps({ rows: Array, sample: Boolean })
+const props = defineProps({
+	rows: Array,
+	sample: Boolean,
+	maximum: { type: Number, default: 34 },
+})
 const items = computed(() => props.rows.flatMap((row) => row.items))
 const answers = ref({})
 const flags = ref({})
@@ -36,7 +45,7 @@ function pick(i, index) {
 	const next = pickPaperOption(
 		items.value[i].controls,
 		answers.value[i] || [],
-		index
+		index,
 	)
 	if (next) answers.value[i] = next
 }

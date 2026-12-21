@@ -208,6 +208,10 @@
 							</template>
 							<template #marks="{ row, resultRow }">
 								<div class="ms-auto flex shrink-0 items-center gap-1.5">
+									<QuestionSource
+										v-if="isReviewer && user.data?.is_instructor"
+										:source="sourceMeta.data?.[resultRow.question_name]?.source_link"
+									/>
 									<span
 										v-if="resultRow.teacher_override"
 										class="text-xs font-medium text-ink-amber-6"
@@ -514,6 +518,7 @@
 </template>
 
 <script setup>
+import QuestionSource from '@/laboratory/QuestionSource.vue'
 import {
 	createResource,
 	createDocumentResource,
@@ -769,6 +774,20 @@ const reviewStatus = computed(() => submissionReviewStatus(submissionDetails.doc
 const finishing = ref(false)
 const canGrade = computed(() => isReviewer.value && !submissionDetails.doc.reviewed_on && (reviewStatus.value !== 'final' || hasAI.value))
 const resultRows = computed(() => submissionDetails.doc?.result || [])
+// Keep publisher URLs out of the student-facing quiz and result resources.
+const sourceMeta = createResource({
+	url: 'lms.lms.doctype.lms_quiz.lms_quiz.get_question_meta',
+})
+watch(
+	() => isReviewer.value && user.data?.is_instructor && quizQuestions.data?.quiz?.laboratory_origin
+		? resultRows.value.map(row => row.question_name).filter(Boolean)
+		: [],
+	(names) => {
+		if (names.length) sourceMeta.submit({ questions: JSON.stringify(names) })
+	},
+	{ immediate: true },
+)
+
 function refreshGrading() {
 	if (dirtyRows.value.size || finishing.value) return
 	gradingVersion.value++

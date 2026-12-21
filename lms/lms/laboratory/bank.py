@@ -5,17 +5,35 @@ import random
 import re
 import sqlite3
 
+from . import oge
 from .answers import identity
 
 SLOTS = (1, *range(4, 30), *range(31, 35))
 BLOCKS = {1: (1, 2, 3), 29: (29, 30)}
 
 
+def layout(exam):
+	if exam == "oge":
+		return oge.SLOTS, oge.BLOCKS
+	if exam == "ege":
+		return SLOTS, BLOCKS
+	raise ValueError("Unknown exam")
+
+
 def connect(path):
 	db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
 	db.row_factory = sqlite3.Row
 	try:
-		keys = path.with_name("laboratory-verified.sqlite").resolve().as_uri() + "?mode=ro"
+		keys = (
+			path.with_name(
+				"laboratory-oge-verified.sqlite"
+				if path.name == "laboratory-oge.sqlite"
+				else "laboratory-verified.sqlite"
+			)
+			.resolve()
+			.as_uri()
+			+ "?mode=ro"
+		)
 		db.execute("ATTACH DATABASE ? AS grading", (keys,))
 	except Exception:
 		db.close()
@@ -180,8 +198,8 @@ def statements(items):
 	return prompts
 
 
-def find(db, slot, source, query, offset, selected):
-	if slot not in SLOTS or offset < 0:
+def find(db, slot, source, query, offset, selected, *, exam="ege"):
+	if slot not in layout(exam)[0] or offset < 0:
 		raise ValueError
 	if selected and read(db, selected)["slot"] != slot:
 		raise ValueError
@@ -206,20 +224,21 @@ def identities(entry):
 	return {(k, item[k]) for item in entry["items"] for k in ("sig", "uid") if item[k]}
 
 
-def assemble(db, keys, source=None):
+def assemble(db, keys, source=None, *, exam="ege"):
 	"""None validates a complete selection. A source (including all) fills missing slots."""
-	if not isinstance(keys, list) or len(keys) > len(SLOTS):
+	slots, blocks = layout(exam)
+	if not isinstance(keys, list) or len(keys) > len(slots):
 		raise ValueError
 	chosen = {}
 	used = set()
 	for key in keys:
 		entry = read(db, key)
 		slot = entry["slot"]
-		if slot not in SLOTS or slot in chosen or used & identities(entry):
+		if slot not in slots or slot in chosen or used & identities(entry):
 			raise ValueError
 		used.update(identities(entry))
 		chosen[slot] = entry
-	for slot in SLOTS:
+	for slot in slots:
 		if slot in chosen:
 			continue
 		if source is None:
@@ -240,9 +259,11 @@ def assemble(db, keys, source=None):
 				break
 		else:
 			raise ValueError
-	result = [chosen[n] for n in SLOTS]
+	result = [chosen[n] for n in slots]
 	for entry in result:
 		slot = entry["slot"]
-		if tuple(int(x["label"]) for x in entry["items"]) != BLOCKS.get(slot, (slot,)):
+		if exam == "oge":
+			oge.validate(entry, entry["items"])
+		if tuple(int(x["label"]) for x in entry["items"]) != blocks.get(slot, (slot,)):
 			raise ValueError
 	return result

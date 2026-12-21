@@ -7,6 +7,7 @@
 	>
 		<div v-if="!cardOrder" class="paper-head">
 			<b>{{ __('Question {0} of {1}').format(number, total) }}</b>
+			<slot name="source" />
 			<span v-if="details.source_number">№ {{ details.source_number }} в PDF</span>
 			<span
 				>{{ question.marks ?? 1 }}

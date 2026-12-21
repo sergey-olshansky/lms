@@ -2,6 +2,7 @@
 	<div v-if="common" class="question common" v-safe-html:rich="common" />
 	<div v-for="item in items" :key="item.label">
 		<strong>№ {{ item.label }}</strong>
+		<QuestionSource :source="item.source_link" />
 		<span v-if="item.mode" class="mode">{{ modes[item.mode] }}</span>
 		<button
 			v-if="item.html.startsWith('<img')"
@@ -20,6 +21,7 @@
 	</div>
 </template>
 <script setup>
+import QuestionSource from '@/laboratory/QuestionSource.vue'
 import { computed, ref } from 'vue'
 import { sharedInstruction } from '@/utils/quizPaper'
 const modes = {

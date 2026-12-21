@@ -118,3 +118,60 @@ Written solutions use the file bundle. Both samples and custom assemblies create
 independent quizzes with their own questions. The standard quiz editor can change
 the saved quiz, including its answer keys and scoring, without writing back to
 the source catalogue. The laboratory origin stays server-managed.
+
+## OGE chemistry
+
+Select ОГЭ in the laboratory. The EGE endpoints retain their defaults. OGE requests
+pass `exam=oge` and use a separate pair of private databases. Build them offline
+with the same dependencies as above, from the repository root.
+
+```sh
+python -m scripts.laboratory.compile_oge /private/oge/manifest.json /private/oge/build-01
+```
+
+The input is a trusted editorial export. Keep the originals and evidence alongside
+the manifest. Use UTF-8, the block format above and the following conventions.
+
+- Prefix entry IDs with `oge:`. Use slots 1–18 and 20–23. Slot 18 contains
+  labels 18 and 19 in that order. Each sample has slot 0 and labels 1–23.
+  Include all referenced images and repeat any shared context in both items.
+- Group equivalent prompts before export. Compare complete pairs together.
+  Preserve numbers, oxidation states, diagrams, negation and option order when
+  reconciling keys. Never copy digits between different permutations of choices.
+  Use a stable content signature per item. Compilation rejects duplicate blocks
+  by signature and by final rendered content.
+- Each item may have a `proofs` array. Each proof has `file` relative to the
+  manifest, its SHA-256 `document`, the publisher HTTPS URL in `source`,
+  the editorial reconciliation `method`, and `payload` containing string
+  `answers`, `unordered` and optional choice `count`. Use the official answer
+  table or compare the publisher key with its worked answer. These checks cover
+  transcription and provenance. They cannot detect a mistake shared by both.
+  Omit unconfirmed keys. Conflicting proofs go to quarantine. Written tasks
+  20–23 have no short answer. Never put solutions in student HTML.
+- Inspect `counts.json` and the audit journal. Per-number totals exclude complete
+  samples. The picker counts ready pairs when both answers are verified. Test
+  saving the samples and a mixed paper in an isolated site before use.
+- Install only `laboratory-oge.sqlite` and `laboratory-oge-verified.sqlite` in
+  the site's private directory, read-only for the application. Check both file
+  digests against the report. Keep manifests, proofs and source material private.
+
+### Teacher links for both exams
+
+Build a separate private index from the original **statement** registry. Supply one
+JSON line per occurrence (including written tasks and samples) with fields
+`exam` (`ege` or `oge`), `entry`, zero-based `ordinal`, `hash` from
+`answers.identity(item)`, publisher HTTPS `url` and a human-readable `locator`
+(question number and original ID or paper title). Never substitute a grading
+proof URL. Verify publisher hosts and the target page or archive before import.
+
+```sh
+python -m scripts.laboratory.compile_sources --ege laboratory.sqlite \
+  --oge laboratory-oge.sqlite --records statements.jsonl --output laboratory-sources.sqlite
+```
+
+Migrate the site to add the private reference token. Install the resulting file
+read-only in the site’s private directory alongside the banks. Refresh it when
+either bank changes. Missing links do not prevent grading or test creation.
+New copies retain their original publication even after edits. Older copies
+get a link only when their rendered prompt identifies one source within the
+same exam and collection type.

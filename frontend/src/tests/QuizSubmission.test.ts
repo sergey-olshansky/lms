@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
 	// What the narrow grading action (D01) was last called with.
 	grades: null as any,
 	finish: vi.fn(),
+	sources: vi.fn(),
 	pendingSave: null as any,
 	push: vi.fn(),
 	open: vi.fn(),
@@ -26,6 +27,12 @@ const state = vi.hoisted(() => ({
 
 vi.mock('frappe-ui', () => {
 	const createResource = (options: any) => {
+		if (options.url.endsWith('get_question_meta')) {
+			return {
+				submit: state.sources,
+				data: { q1: { source_link: { label: 'ФИПИ', url: 'https://ege.fipi.ru/bank/' } } },
+			}
+		}
 		if (
 			options.url ===
 			'lms.lms.doctype.lms_quiz.lms_quiz.get_submission_correct_answers'
@@ -220,11 +227,11 @@ const liveQuestions = () => ({
 	error: null,
 })
 
-const render = () =>
+const render = (instructor = false, name = 'staff@example.com') =>
 	mount(QuizSubmission, {
 		props: { submission: 'SUBM-1' },
 		global: {
-			provide: { $user: { data: { is_system_manager: true } } },
+			provide: { $user: { data: { is_system_manager: true, is_instructor: instructor, name } } },
 			mocks: { __: (s: string) => s },
 		},
 	})
@@ -238,12 +245,25 @@ beforeEach(() => {
 	state.grades = null
 	state.pendingSave = null
 	state.finish.mockReset()
+	state.sources.mockReset()
 	state.push.mockReset()
 	state.open.mockReset()
 	vi.stubGlobal('open', state.open)
 })
 
 describe('Quiz submission review', () => {
+	it('only requests publisher links for a teacher reviewing another person’s lab quiz', () => {
+		state.quizQuestions.data.quiz.laboratory_origin = 'oge_manual'
+		const own = render(true, 'student@example.com')
+		expect(state.sources).not.toHaveBeenCalled()
+		expect(own.find('a[href*="ege.fipi.ru"]').exists()).toBe(false)
+		own.unmount()
+		const teacher = render(true)
+		expect(state.sources).toHaveBeenCalledTimes(1)
+		expect(teacher.get('a[href*="ege.fipi.ru"]').attributes('title')).toContain('ФИПИ')
+		teacher.unmount()
+	})
+
 	it('waits for a saved zero before finalizing and displays a blank ungraded mark', async () => {
 		const wrapper = render()
 		const field = wrapper.findAll('input')[2]
