@@ -11,6 +11,10 @@ def identity(item):
 
 def written(entry, label):
 	label = str(label)
+	if entry.startswith("oge:"):
+		if not label.isdigit() or not 1 <= int(label) <= 23:
+			raise ValueError(label)
+		return int(label) > 19
 	if not label.isdigit():
 		if not re.fullmatch("[ABC][0-9]+", label):
 			raise ValueError(label)

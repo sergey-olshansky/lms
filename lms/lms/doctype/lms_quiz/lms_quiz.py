@@ -712,6 +712,31 @@ def _attach_frame_urls(logs: list[dict]):
 		log["frame"] = by_log.get(log["name"])
 
 
+def _oge_partial_credit(quiz, question, answer):
+	if (
+		quiz.get("laboratory_origin") not in ("oge_manual", "oge_sample")
+		or question.type != "User Input"
+		or question.marks != 2
+		or quiz.enable_negative_marking
+	):
+		return False
+	from lms.lms.laboratory.oge import MATCHING, partial_credit
+
+	ref = frappe.db.get_value(
+		"LMS Quiz Reference",
+		question.question,
+		["bank_hash", "source_number", "reference", "manual_only"],
+		as_dict=True,
+	)
+	return bool(
+		ref
+		and ref.bank_hash
+		and not ref.manual_only
+		and ref.source_number in MATCHING
+		and partial_credit(ref.reference, answer.strip())
+	)
+
+
 def process_results(results: list, quiz_details: dict):
 	is_open_ended = False
 	answer_files: list[str] = []
@@ -745,6 +770,10 @@ def process_results(results: list, quiz_details: dict):
 			result["answer"] = ", ".join(result["answer"])
 			if correct:
 				result["marks"] = question_details.marks
+			elif correct is not None and _oge_partial_credit(
+				quiz_details, question_details, result["answer"]
+			):
+				result["marks"] = 1
 			else:
 				result["marks"] = -quiz_details.marks_to_cut if quiz_details.enable_negative_marking else 0
 			result["is_correct"] = 1 if correct else 0
@@ -1414,6 +1443,9 @@ def get_question_meta(questions: str | list):
 			"type": question["type"],
 			"multiple": cint(question["multiple"]),
 		}
+	from lms.lms.laboratory.sources import enrich_saved
+
+	enrich_saved(meta)
 	return meta
 
 

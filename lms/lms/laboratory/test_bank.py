@@ -114,3 +114,41 @@ class TestBank(unittest.TestCase):
 		item["picture"] = 'x" onerror="bad'
 		with self.assertRaises(ValueError):
 			bank.statements([item])
+
+
+class TestOgeBank(unittest.TestCase):
+	def test_complete_oge_and_corrupt_pair(self):
+		from lms.lms.laboratory import oge
+
+		db = sqlite3.connect(":memory:")
+		self.addCleanup(db.close)
+		db.row_factory = sqlite3.Row
+		db.execute("CREATE TABLE entries (id,source,title,slot,size,searchable,items)")
+		for slot in oge.SLOTS:
+			items = [
+				dict(label=str(n), marks=oge.marks(n), sig=str(n), uid=str(n))
+				for n in oge.BLOCKS.get(slot, (slot,))
+			]
+			db.execute(
+				"INSERT INTO entries VALUES (?,?,?,?,?,?,?)",
+				(f"oge:{slot}", "bank", "", slot, len(items), "", json.dumps(items)),
+			)
+		rows = bank.assemble(db, [], "", exam="oge")
+		items = [i for row in rows for i in row["items"]]
+		self.assertEqual([int(item["label"]) for item in items], list(range(1, 24)))
+		self.assertEqual(sum(i["marks"] for i in items), 38)
+		self.assertEqual(sum(i["marks"] for i in items[:19]), 24)
+		with self.assertRaises(ValueError):
+			bank.layout("other")
+		with self.assertRaises(ValueError):
+			bank.assemble(db, [], "", exam="ege")
+		db.execute("UPDATE entries SET items=? WHERE slot=18", (json.dumps(items[17:18]),))
+		with self.assertRaises(ValueError):
+			bank.assemble(db, [], "", exam="oge")
+
+	def test_one_substitution_only(self):
+		from lms.lms.laboratory.oge import partial_credit
+
+		self.assertTrue(partial_credit("124", "134"))
+		for answer in ("", "12", "124", "1234", "421", "1a4"):
+			self.assertFalse(partial_credit("124", answer))

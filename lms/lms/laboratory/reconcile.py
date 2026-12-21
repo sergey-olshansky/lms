@@ -1,7 +1,6 @@
 """Private maintenance command. Link unedited, materialized questions to audited sources."""
 
 import json
-import re
 from collections import defaultdict
 from contextlib import closing
 from pathlib import Path
@@ -10,13 +9,7 @@ import frappe
 
 from . import bank
 from .api import _trainer_fields
-
-
-def canonical(prompt):
-	prompt = re.sub(r"<br */?>", "<br>", prompt)
-	# A File rename may append a suffix. Keep the whole content digest and every option.
-	prompt = re.sub(r"/private/files/chem-([0-9a-f]{64})(?:_[A-Za-z0-9]+)?[.]png", r"asset:\1", prompt)
-	return re.sub(r"(<img [^>]+?)[ ]*/?>", r"\1>", prompt).strip()
+from .sources import canonical
 
 
 def index(db):

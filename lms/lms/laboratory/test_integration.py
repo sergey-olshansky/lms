@@ -9,6 +9,88 @@ from lms.lms.test_helpers import BaseTestUtils
 
 
 class TestLaboratory(IntegrationTestCase):
+	def test_publisher_links_are_private_even_for_assigned_quizzes(self):
+		import sqlite3
+		from contextlib import closing, nullcontext
+
+		from lms.lms.doctype.lms_quiz.lms_quiz import get_question_meta
+		from lms.lms.laboratory import sources
+		from lms.lms.utils import get_quiz_with_questions
+
+		user_id = frappe.generate_hash(length=12)
+		teacher = BaseTestUtils._create_user(
+			f"teacher-{user_id}@example.com", "Lab", "Teacher", ["Course Creator"]
+		)
+		student = BaseTestUtils._create_user(
+			f"student-{user_id}@example.com", "Lab", "Student", ["LMS Student"]
+		)
+		self.addCleanup(frappe.set_user, frappe.session.user)
+		frappe.set_user(teacher.name)
+		with (
+			closing(sqlite3.connect(":memory:")) as db,
+			patch.object(sources, "_index", return_value=nullcontext(db)),
+		):
+			db.execute("CREATE TABLE links(token, url, label)")
+			for entry in ("sample", "oge:sample"):
+				items = [dict(label=str(i), html=f"<p>Question {i}</p>", marks=1) for i in (1, 2)]
+				keys = [dict(answers=["1"], count=0, unordered=False), {}]
+				for i, item in enumerate(items):
+					key = sources.token(entry, i, api.bank.identity(item))
+					db.execute("INSERT INTO links VALUES (?,?,?)", (key, f"https://stepenin.ru/{i}", entry))
+				entries = [dict(id=entry, items=items)]
+				with patch.object(api.bank, "grading", side_effect=keys):
+					result = api._insert(
+						None, entries, entry + user_id, "oge_sample" if ":" in entry else "sample"
+					)
+				with patch.object(api.bank, "grading", side_effect=keys):
+					api._preview(None, entries, interactive=True)
+				names = [q.question for q in frappe.get_doc("LMS Quiz", result["name"]).questions]
+				meta = get_question_meta(names)
+				for i, name in enumerate(names):
+					self.assertEqual(meta[name]["source_link"], items[i]["source_link"])
+					self.assertEqual(meta[name]["source_link"]["url"], f"https://stepenin.ru/{i}")
+					self.assertNotIn("source_link", items[i]["controls"])
+				frappe.set_user(student.name)
+				with self.assertRaises(frappe.PermissionError):
+					get_question_meta(names)
+				with self.assertRaises(frappe.PermissionError):
+					api.preview(keys=[entry])
+				with patch("lms.lms.permissions.can_access_quiz", return_value=True):
+					payload = get_quiz_with_questions(result["name"])
+					self.assertEqual(set(payload["questions_by_name"]), set(names))
+					for marker in ("source_link", "source_token", "stepenin.ru"):
+						self.assertNotIn(marker, str(payload))
+				frappe.set_user(teacher.name)
+
+	def test_oge_grading_and_group(self):
+		from lms.lms.doctype.lms_quiz.lms_quiz import process_results
+		from lms.lms.laboratory import oge
+
+		token = frappe.generate_hash(length=12)
+		teacher = BaseTestUtils._create_user(f"oge-{token}@example.com", "Lab", "Teacher", ["Course Creator"])
+		self.addCleanup(frappe.set_user, frappe.session.user)
+		frappe.set_user(teacher.name)
+		items = [dict(label=str(i), html=f"<p>Statement {i}</p>", marks=oge.marks(i)) for i in range(1, 24)]
+		keys = [dict(answers=["124"], count=0, unordered=False) for _ in range(19)] + [{}] * 4
+		keys[0] = None
+		with patch.object(api.bank, "grading", side_effect=keys):
+			result = api._insert(None, [dict(id="oge:sample", items=items)], "OGE " + token, "oge_sample")
+		quiz = frappe.get_doc("LMS Quiz", result["name"])
+		self.assertEqual((quiz.total_marks, quiz.duration), (38, "180"))
+		self.assertEqual(quiz_catalog.organize(quiz, dry_run=True), "Варианты ОГЭ")
+		self.assertEqual([q.type for q in quiz.questions[19:]], ["Open Ended"] * 4)
+		for index, answer, expected in [
+			(0, "124", 0),
+			(3, "124", 2),
+			(3, "123", 1),
+			(3, "321", 0),
+			(14, "123", 0),
+		]:
+			row = process_results(
+				[dict(question_name=quiz.questions[index].question, answer=[answer])], quiz
+			)["results"][0]
+			self.assertEqual(row["marks"], expected)
+
 	def test_preview_shows_controls_without_answer_keys(self):
 		keys = [
 			dict(answers=["12"], count=3, unordered=True),
@@ -16,7 +98,7 @@ class TestLaboratory(IntegrationTestCase):
 			{},
 			None,
 		]
-		items = [{"html": "<p>Question</p>"} for _ in keys]
+		items = [{"label": str(i), "html": "<p>Question</p>"} for i, _ in enumerate(keys, 1)]
 		with patch.object(api.bank, "grading", side_effect=keys):
 			api._preview(None, [{"id": "test", "items": items}], interactive=True)
 		self.assertEqual(
