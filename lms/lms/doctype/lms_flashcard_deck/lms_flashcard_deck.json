@@ -1,0 +1,23 @@
+{
+ "doctype": "DocType",
+ "name": "LMS Flashcard Deck",
+ "module": "LMS",
+ "autoname": "hash",
+ "creation": "2026-12-21 00:00:00.000000",
+ "modified": "2026-12-21 23:00:00.000000",
+ "engine": "InnoDB",
+ "title_field": "title",
+ "field_order": ["title", "instruction", "published", "answer_mode", "has_choices", "card_count", "cards"],
+ "fields": [
+  {"fieldname": "title", "fieldtype": "Data", "label": "Title", "reqd": 1},
+  {"fieldname": "instruction", "fieldtype": "Data", "label": "Instruction"},
+  {"fieldname": "published", "fieldtype": "Check", "label": "Published", "default": "0"},
+  {"fieldname": "answer_mode", "fieldtype": "Select", "label": "Answer Mode", "options": "manual\nchoice", "default": "manual"},
+  {"fieldname": "has_choices", "fieldtype": "Check", "label": "Has Choices", "default": "0", "read_only": 1},
+  {"fieldname": "card_count", "fieldtype": "Int", "label": "Card Count", "read_only": 1},
+  {"fieldname": "cards", "fieldtype": "Long Text", "label": "Cards", "reqd": 1}
+ ],
+ "permissions": [{"role": "System Manager", "read": 1}],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

@@ -34,6 +34,7 @@ from lms.lms.utils import (
 # and spec 6.1 forbids inventing an automatic assessment of the written answer.
 # "Reference" remains readable for rows issued before that rule.
 REQUIREMENT_OPEN_LESSON = "Open Lesson"
+REQUIREMENT_FLASHCARDS = "Practice Flashcards"
 REQUIREMENT_PASS_QUIZ = "Pass Quiz"
 REQUIREMENT_OPEN_ASSIGNMENT = "Open Assignment"
 REQUIREMENT_OPEN_FOLDER = "Open Folder"
@@ -81,6 +82,10 @@ def can_source_from(course: str) -> bool:
 
 
 def can_source_item(item: dict) -> bool:
+	if item.get("source_type") == "Flashcards":
+		return bool(item.get("flashcards")) and (
+			is_site_administrator() or bool({"Course Creator", "Moderator"} & set(frappe.get_roles()))
+		)
 	if item["course"]:
 		return can_source_from(item["course"])
 	if item.get("source_type") != "Quiz" or not item.get("quiz"):
@@ -363,7 +368,11 @@ def canonicalize_selection(selection: list[dict]) -> list[dict]:
 	for entry in selection:
 		source_type = entry.get("source_type") if isinstance(entry, dict) else None
 		name = entry.get("name") if isinstance(entry, dict) else None
-		if source_type not in ("Lesson", "Quiz", "Assignment", "Folder") or not name:
+		if (
+			source_type not in ("Lesson", "Quiz", "Assignment", "Folder", "Flashcards")
+			or not isinstance(name, str)
+			or not name
+		):
 			frappe.throw(
 				_("Unsupported material in the selection: {0}.").format(
 					frappe.bold(str(source_type or name))
@@ -373,7 +382,7 @@ def canonicalize_selection(selection: list[dict]) -> list[dict]:
 		key = (source_type, name)
 		if key in items:
 			continue
-		item = _canonical_item(source_type, name)
+		item = _canonical_item(source_type, name, entry.get("answer_mode"))
 		# B01: canonicalizing a material the session teacher cannot source from
 		# would hand them a foreign course's title and path -- the access check
 		# belongs to the resolution itself, not only to the later issue step.
@@ -388,13 +397,27 @@ def canonicalize_selection(selection: list[dict]) -> list[dict]:
 	return list(items.values())
 
 
-def _canonical_item(source_type: str, name: str) -> dict:
+def _canonical_item(source_type: str, name: str, answer_mode=None) -> dict:
 	"""One source resolved from the database: existence, course, label, path.
 
 	Every branch emits the SAME key set (lesson/quiz/assignment/folder, the
 	material-specific one set and the rest None) so consumers such as
 	save_homework can read any key unconditionally -- a Folder-only key
 	broke every non-Folder save with KeyError 'folder' (task 41 fix, R1)."""
+	if source_type == "Flashcards":
+		from lms.lms.flashcards import resolve_mode
+
+		deck = frappe.db.get_value(
+			"LMS Flashcard Deck", {"name": name, "published": 1},
+			["title", "has_choices", "answer_mode"], as_dict=True,
+		)
+		if not deck:
+			frappe.throw("В домашнюю работу можно добавить только опубликованный квиз.")
+		return dict(
+			source_type=source_type, flashcards=name, answer_mode=resolve_mode(deck, answer_mode),
+			lesson=None, quiz=None, assignment=None, folder=None, course=None,
+			label=deck.title, path=f"Квизы / {deck.title}",
+		)
 	if source_type == "Lesson":
 		row = frappe.db.get_value("Course Lesson", name, ["name", "title", "course", "chapter"], as_dict=True)
 		if not row:
@@ -574,6 +597,15 @@ def expand_requirements(items: list) -> list[dict]:
 					"label": item.get("label") or item.folder,
 					"path": item.get("path") or item.folder,
 				}
+			)
+		elif item.get("source_type") == "Flashcards" and item.get("flashcards"):
+			rows.append(
+				dict(
+					requirement_type=REQUIREMENT_FLASHCARDS,
+					flashcards=item.flashcards,
+					course=None, lesson=None, quiz=None, reference_assignment=None,
+					label=item.label, path=item.path,
+				)
 			)
 		elif item.get("source_type") == "Quiz" and item.get("quiz"):
 			rows.append(
@@ -792,6 +824,15 @@ def validate_sources_for_student(items: list, student: str) -> list[str]:
 			reasons.extend(
 				_assessment_block_reasons("LMS Assignment", embedded_assignments, student)
 			)
+		elif item.source_type == "Flashcards":
+			deck = frappe.db.get_value(
+				"LMS Flashcard Deck", {"name": item.flashcards, "published": 1},
+				["has_choices"], as_dict=True,
+			)
+			if not deck:
+				reasons.append("Квиз не опубликован. Опубликуйте его или уберите из домашней работы.")
+			elif item.answer_mode == "choice" and not deck.has_choices:
+				reasons.append("В квизе не хватает неправильных вариантов. Выберите ввод вручную.")
 		elif item.source_type == "Quiz":
 			if item.quiz and not frappe.db.exists("LMS Quiz", item.quiz):
 				reasons.append(_("Quiz {0} no longer exists.").format(frappe.bold(item.label)))

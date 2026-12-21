@@ -1,0 +1,20 @@
+{
+ "doctype": "DocType",
+ "name": "LMS Homework Flashcards",
+ "module": "LMS",
+ "autoname": "hash",
+ "creation": "2026-12-21 01:00:00.000000",
+ "modified": "2026-12-21 01:00:00.000000",
+ "engine": "InnoDB",
+ "field_order": ["instruction", "answer_mode", "card_count", "cards", "results"],
+ "fields": [
+  {"fieldname": "instruction", "fieldtype": "Data", "label": "Instruction"},
+  {"fieldname": "answer_mode", "fieldtype": "Select", "label": "Answer Mode", "options": "manual\nchoice", "default": "manual"},
+  {"fieldname": "card_count", "fieldtype": "Int", "label": "Card Count", "read_only": 1},
+  {"fieldname": "cards", "fieldtype": "Long Text", "label": "Cards", "reqd": 1},
+  {"fieldname": "results", "fieldtype": "Long Text", "label": "Results"}
+ ],
+ "permissions": [{"role": "System Manager", "read": 1}],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

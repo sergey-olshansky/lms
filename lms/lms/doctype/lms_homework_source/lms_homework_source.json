@@ -8,6 +8,8 @@
   "source_type",
   "lesson",
   "quiz",
+  "flashcards",
+  "answer_mode",
   "assignment",
   "folder",
   "course",
@@ -21,7 +23,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Source Type",
-   "options": "Lesson\nQuiz\nAssignment\nFolder"
+   "options": "Lesson\nQuiz\nAssignment\nFolder\nFlashcards"
   },
   {
    "depends_on": "eval:doc.source_type == 'Lesson'",
@@ -37,6 +39,20 @@
    "fieldtype": "Link",
    "label": "Quiz",
    "options": "LMS Quiz"
+  },
+  {
+   "fieldname": "flashcards",
+   "fieldtype": "Link",
+   "options": "LMS Flashcard Deck",
+   "label": "Flashcards",
+   "depends_on": "eval:doc.source_type == 'Flashcards'"
+  },
+  {
+   "fieldname": "answer_mode",
+   "fieldtype": "Select",
+   "label": "Answer Mode",
+   "options": "\nmanual\nchoice",
+   "depends_on": "eval:doc.source_type == 'Flashcards'"
   },
   {
    "depends_on": "eval:doc.source_type == 'Assignment'",
@@ -76,7 +92,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-10-21 00:00:00.000000",
+ "modified": "2026-12-21 23:20:00.000000",
  "modified_by": "Administrator",
  "module": "LMS",
  "name": "LMS Homework Source",

@@ -126,6 +126,7 @@ class LMSHomeworkAssignment(Document):
 			"chapter_title",
 			"lesson",
 			"quiz",
+			"flashcards",
 			"reference_assignment",
 			"label",
 			"path",

@@ -8900,6 +8900,9 @@ msgstr "Тест появится в конце урока."
 msgid "Quizzes"
 msgstr "Тесты"
 
+msgid "Flashcards"
+msgstr "Квизы"
+
 #: frontend/src/components/Modals/QuizInVideo.vue:29
 msgid "Quizzes in this video"
 msgstr "Тесты в этом видео"

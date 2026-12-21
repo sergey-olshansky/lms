@@ -587,6 +587,13 @@ const getSidebarItems = (forMobile = false) => {
 					},
 				},
 				{
+					label: 'Flashcards',
+					icon: 'Layers',
+					to: 'Flashcards',
+					condition: () => Boolean(userResource?.data),
+					activeFor: ['Flashcards', 'FlashcardPlay', 'FlashcardNew', 'FlashcardEdit'],
+				},
+				{
 					label: 'Quizzes',
 					icon: 'CircleHelp',
 					to: 'Quizzes',

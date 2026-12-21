@@ -29,7 +29,8 @@ export interface TreeNode {
 }
 
 export interface MaterialRoute {
-	type: 'lesson' | 'quiz' | 'assignment' | 'folder'
+	type: 'lesson' | 'quiz' | 'assignment' | 'folder' | 'flashcards'
+	deck?: string
 	course: string
 	number?: string
 	quiz?: string
@@ -38,7 +39,8 @@ export interface MaterialRoute {
 }
 
 export interface SelectionEntry {
-	source_type: 'Lesson' | 'Quiz' | 'Assignment' | 'Folder'
+	source_type: 'Lesson' | 'Quiz' | 'Assignment' | 'Folder' | 'Flashcards'
+	answer_mode?: 'manual' | 'choice'
 	name: string
 	course: string
 	title: string

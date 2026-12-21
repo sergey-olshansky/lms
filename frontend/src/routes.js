@@ -241,6 +241,32 @@ export const routes = [
 		component: () => import('@/pages/CertifiedParticipants.vue'),
 	},
 	{
+		path: '/flashcards',
+		name: 'Flashcards',
+		component: () => import('@/flashcards/Catalog.vue'),
+	},
+	{
+		path: '/flashcards/new',
+		name: 'FlashcardNew',
+		component: () => import('@/flashcards/Editor.vue'),
+	},
+	{
+		path: '/flashcards/:deck/edit',
+		name: 'FlashcardEdit',
+		component: () => import('@/flashcards/Editor.vue'),
+		props: true,
+	},
+	{
+		path: '/flashcards/:deck',
+		name: 'FlashcardPlay',
+		component: () => import('@/flashcards/Practice.vue'),
+		props: ({ params, query }) => ({
+			deck: params.deck,
+			homework: typeof query.hw === 'string' ? query.hw : '',
+			mode: ['choice', 'manual'].includes(query.mode) ? query.mode : undefined,
+		}),
+	},
+	{
 		path: '/quizzes',
 		name: 'Quizzes',
 		component: () => import('@/pages/QuizGroups.vue'),
