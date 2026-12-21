@@ -1,14 +1,32 @@
+import json
 import unittest
+from pathlib import Path
 
 import frappe
 from frappe.tests import IntegrationTestCase
 
 from lms.lms import flashcards
-from lms.lms.flashcard_matching import match
+from lms.lms.flashcard_matching import match, normalize
 from lms.lms.test_helpers import BaseTestUtils
 
 
 class TestSpelling(unittest.TestCase):
+	def test_starter_options_have_no_conflicts_in_either_mode(self):
+		for name in flashcards.STARTERS:
+			path = Path(__file__).with_name("flashcards") / f"{name}.json"
+			cards = json.loads(path.read_text(encoding="utf-8"))["cards"]
+			for index, card in enumerate(cards):
+				with self.subTest(deck=name, card=index + 1):
+					self.assertGreaterEqual(len(card["wrong"]), 3)
+					options = card["answers"] + card["wrong"]
+					self.assertEqual(len(options), len({normalize(option) for option in options}))
+					for option in options:
+						expected = "exact" if option in card["answers"] else "wrong"
+						self.assertEqual(match(cards, index, " " + option.upper() + " "), expected)
+						result = flashcards.evaluate(cards, index, option, "choice")
+						self.assertEqual(result["result"], expected)
+						self.assertEqual(result["answers"], card["answers"])
+
 	def test_normalized_variants(self):
 		cards = [{"answers": ["формальдегид", "муравьиный альдегид", "Ёж", "о-крезол"]}]
 		for reply in ["ФОРМАЛЬДЕГИД", " Муравьиный   альдегид ", "еж", "о – крезол"]:
