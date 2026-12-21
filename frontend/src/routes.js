@@ -241,6 +241,28 @@ export const routes = [
 		component: () => import('@/pages/CertifiedParticipants.vue'),
 	},
 	{
+		path: '/flashcards',
+		name: 'Flashcards',
+		component: () => import('@/flashcards/Catalog.vue'),
+	},
+	{
+		path: '/flashcards/new',
+		name: 'FlashcardNew',
+		component: () => import('@/flashcards/Editor.vue'),
+	},
+	{
+		path: '/flashcards/:deck/edit',
+		name: 'FlashcardEdit',
+		component: () => import('@/flashcards/Editor.vue'),
+		props: true,
+	},
+	{
+		path: '/flashcards/:deck',
+		name: 'FlashcardPlay',
+		component: () => import('@/flashcards/Practice.vue'),
+		props: true,
+	},
+	{
 		path: '/quizzes',
 		name: 'Quizzes',
 		component: () => import('@/pages/QuizGroups.vue'),
