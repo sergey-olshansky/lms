@@ -18,11 +18,16 @@
 			@flag="flags[i] = $event"
 			@type="answers[i] = $event"
 			@pick="pick(i, $event)"
-		/>
+		>
+			<template #source>
+				<QuestionSource :source="item.source_link" />
+			</template>
+		</QuizPaperItem>
 		<Questions v-else :items="[item]" />
 	</template>
 </template>
 <script setup>
+import QuestionSource from '@/laboratory/QuestionSource.vue'
 import { computed, ref } from 'vue'
 import QuizPaperItem from '@/components/Assessment/QuizPaperItem.vue'
 import { pickPaperOption } from '@/utils/quizPaper'

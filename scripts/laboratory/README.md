@@ -154,3 +154,24 @@ the manifest. Use UTF-8, the block format above and the following conventions.
 - Install only `laboratory-oge.sqlite` and `laboratory-oge-verified.sqlite` in
   the site's private directory, read-only for the application. Check both file
   digests against the report. Keep manifests, proofs and source material private.
+
+### Teacher links for both exams
+
+Build a separate private index from the original **statement** registry. Supply one
+JSON line per occurrence (including written tasks and samples) with fields
+`exam` (`ege` or `oge`), `entry`, zero-based `ordinal`, `hash` from
+`answers.identity(item)`, publisher HTTPS `url` and a human-readable `locator`
+(question number and original ID or paper title). Never substitute a grading
+proof URL. Verify publisher hosts and the target page or archive before import.
+
+```sh
+python -m scripts.laboratory.compile_sources --ege laboratory.sqlite \
+  --oge laboratory-oge.sqlite --records statements.jsonl --output laboratory-sources.sqlite
+```
+
+Migrate the site to add the private reference token. Install the resulting file
+read-only in the site’s private directory alongside the banks. Refresh it when
+either bank changes. Missing links do not prevent grading or test creation.
+New copies retain their original publication even after edits. Older copies
+get a link only when their rendered prompt identifies one source within the
+same exam and collection type.

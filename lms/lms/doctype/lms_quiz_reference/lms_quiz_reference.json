@@ -33,6 +33,12 @@
    "label": "Unordered"
   },
   {
+   "fieldname": "source_token",
+   "fieldtype": "Data",
+   "label": "Laboratory source token",
+   "read_only": 1
+  },
+  {
    "fieldname": "bank_hash",
    "fieldtype": "Data",
    "label": "Bank identity"
@@ -56,6 +62,7 @@
   "source_image",
   "reference",
   "unordered",
+  "source_token",
   "bank_hash",
   "manual_only",
   "bank_corrected"
@@ -66,5 +73,5 @@
    "read": 1
   }
  ],
- "modified": "2026-12-20 16:45:00.000000"
+ "modified": "2026-12-21 20:10:00.000000"
 }

@@ -52,6 +52,7 @@
 				{{ marksLabel(row.marks) }}
 			</Badge>
 		</span>
+		<QuestionSource :source="meta?.source_link" />
 		<Dropdown v-if="!readOnly" :options="rowMenu" align="end">
 			<Button
 				variant="ghost"
@@ -78,6 +79,7 @@
 			:answersKey="`${row.name}-${loaded}`"
 		>
 			<template #actions>
+				<QuestionSource :source="meta?.source_link" />
 				<Button
 					variant="ghost"
 					icon="lucide-x"
@@ -127,6 +129,7 @@
 </template>
 
 <script setup>
+import QuestionSource from '@/laboratory/QuestionSource.vue'
 import { Button, Badge, Dropdown, toast } from 'frappe-ui'
 import {
 	ref,

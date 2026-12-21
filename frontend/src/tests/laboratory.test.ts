@@ -62,7 +62,14 @@ beforeEach(() => {
 						id,
 						source: 'ФИПИ',
 						slot: 1,
-						items: [{ label: '1', html: '<b>Условие</b>' }],
+						items: [{
+							label: '1',
+							html: '<b>Условие</b>',
+							source_link: {
+								label: 'ФИПИ · № 1',
+								url: id === 'A' ? 'https://ege.fipi.ru/bank/' : 'javascript:alert(1)',
+							},
+						}],
 					})),
 					more: false,
 				}
@@ -79,6 +86,19 @@ it('keeps the bank out of the student route', async () => {
 	await flushPromises()
 	expect(mocks.call).not.toHaveBeenCalled()
 	expect(mocks.replace).toHaveBeenCalledWith({ name: 'Courses' })
+})
+it('links to an HTTPS publisher without selecting the question', async () => {
+	const page = mountPage()
+	await flushPromises()
+	expect(page.findAll('article a')).toHaveLength(1)
+	const link = page.get('article a')
+	expect(link.attributes()).toMatchObject({
+		href: 'https://ege.fipi.ru/bank/',
+		target: '_blank',
+		rel: 'noopener noreferrer',
+		'aria-label': expect.stringContaining('ФИПИ · № 1'),
+	})
+	expect(page.get('.meter').text()).toContain('0 из 34')
 })
 it('saves a sample directly and returns to the quiz catalog', async () => {
 	const page = mountPage()
@@ -181,11 +201,15 @@ it('previews learner inputs without creating an attempt or sending answers', asy
 		controls,
 		label: String(i + 1),
 		html: common + '<p>Задание ' + i + '</p>',
+		source_link: { url: 'https://stepenin.ru/' + i, label: 'Задание ' + i },
 	}))
 	mocks.call.mockResolvedValueOnce([{ id: 'A', items }])
 	await page.get('.footer button').trigger('click')
 	await flushPromises()
 	expect(page.findAll('.paper-item')).toHaveLength(3)
+	expect(page.findAll('.paper-head a').map(a => a.attributes('href'))).toEqual(
+		items.map(item => item.source_link.url),
+	)
 	expect(page.findAll('details.common')).toHaveLength(2)
 	expect(page.get('details.common').text()).toContain('ряд элементов')
 	await page.get('.options input').setValue(true)

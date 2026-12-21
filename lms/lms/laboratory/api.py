@@ -8,7 +8,7 @@ from pathlib import Path
 import frappe
 from frappe.utils.html_utils import sanitize_html
 
-from . import bank, oge
+from . import bank, oge, sources
 from .protection import WRITER
 
 ASSET = re.compile(r"asset:([0-9a-f]{64})")
@@ -16,7 +16,7 @@ ASSET = re.compile(r"asset:([0-9a-f]{64})")
 
 @contextmanager
 def _catalog(exam="ege"):
-	if frappe.session.user == "Guest" or "Course Creator" not in frappe.get_roles():
+	if not sources.teacher():
 		frappe.throw("Лаборатория доступна только преподавателям.", frappe.PermissionError)
 	if exam not in ("ege", "oge"):
 		frappe.throw("Неизвестный экзамен.")
@@ -48,6 +48,7 @@ def _trainer_fields(task, html):
 
 
 def _preview(db, rows, *, interactive=False):
+	sources.enrich(rows)
 	for entry in rows:
 		prompts = bank.statements(entry["items"])
 		for i, item in enumerate(entry["items"]):
@@ -211,20 +212,27 @@ def _insert(db, entries, title, origin):
 			if key is None:
 				question.flags.manual_bank_question = WRITER
 			question.insert()
+			digest = bank.identity(item)
+			ref = frappe.get_doc(
+				dict(
+					doctype="LMS Quiz Reference",
+					question=question.name,
+					source_token=sources.token(entry["id"], i, digest),
+				)
+			)
 			if not task.get("written_solution"):
-				frappe.get_doc(
+				ref.update(
 					dict(
-						doctype="LMS Quiz Reference",
-						question=question.name,
 						reference=task.get("answer", ""),
 						source_number=int(item["label"]) if origin.startswith("oge_") else 0,
-						bank_hash=bank.identity(item),
+						bank_hash=digest,
 						manual_only=int(key is None),
 						unordered=int(task.get("unordered", False)),
 					)
-				).insert(ignore_permissions=True)
-				if key:
-					verify_saved_key(question, task)
+				)
+			ref.insert(ignore_permissions=True)
+			if key:
+				verify_saved_key(question, task)
 			quiz.append(
 				"questions",
 				dict(

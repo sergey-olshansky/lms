@@ -1443,6 +1443,9 @@ def get_question_meta(questions: str | list):
 			"type": question["type"],
 			"multiple": cint(question["multiple"]),
 		}
+	from lms.lms.laboratory.sources import enrich_saved
+
+	enrich_saved(meta)
 	return meta
 
 
