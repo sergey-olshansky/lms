@@ -101,3 +101,136 @@ class TestFlashcards(IntegrationTestCase):
 		frappe.set_user(self.teacher)
 		for cards in [[], [{}], [dict(prompt=" ", answers=["x"])], [dict(prompt="X", answers=[" "])]]:
 			self.assertRaises(frappe.ValidationError, flashcards.save_deck, "Квиз", "", cards, 1)
+
+	def test_assigned_deck_is_private_resumable_and_frozen(self):
+		from lms.lms import homework_api as hw
+
+		frappe.set_user(self.teacher)
+		cards = [
+			dict(prompt="HCHO", answers=["формальдегид", "муравьиный альдегид"]),
+			dict(prompt="CH₃CHO", answers=["ацетальдегид"]),
+			dict(prompt="CH₃OH", answers=["метиловый спирт"]),
+		]
+		deck = flashcards.save_deck("Квиз", "", cards, 1)
+		item = dict(source_type="Flashcards", name=deck, title="fake")
+		template = hw.save_homework(title="Тренировка", items=[item, item])["name"]
+		copy = hw.copy_homework(template)["name"]
+		self.assertEqual(hw.get_homework(copy)["counts"]["flashcards"], 1)
+		assignment = hw.assign_homework(template, self.student)["name"]
+		args = dict(name=deck, homework=assignment)
+		version = flashcards.load_deck(**args)["version"]
+		flashcards.answer(deck, version, 0, "вода", assignment)
+		self.assertEqual(hw.get_homework_assignment(assignment)["status"], "To Do")
+		draft = flashcards.load_deck(deck, editing=1)
+		draft.update(title="Изменено", published=0, cards=cards[:1])
+		flashcards.save_deck(**draft)
+		self.assertRaises(frappe.ValidationError, hw.save_homework, title="Ещё", items=[item])
+		frappe.set_user(self.student)
+		self.assertFalse(frappe.has_permission("LMS Homework Flashcards", "read", version))
+		self.assertRaises(frappe.PermissionError, flashcards.load_deck, "other", homework=assignment)
+		view = flashcards.load_deck(**args, editing=1)
+		self.assertEqual(view["cards"], [dict(prompt=c["prompt"]) for c in cards])
+		self.assertEqual(view["results"], [])
+		self.assertRaises(frappe.ValidationError, flashcards.answer, deck, version, 1, "", assignment)
+		reply = flashcards.answer(deck, version, 0, "формалдегид", assignment)
+		self.assertEqual(reply["answers"], cards[0]["answers"])
+		self.assertEqual(flashcards.load_deck(**args)["results"], ["typo"])
+		self.assertRaises(frappe.ValidationError, flashcards.answer, deck, version, 0, "", assignment)
+		flashcards.answer(deck, version, 1, "вода", assignment)
+		flashcards.answer(deck, version, 2, "", assignment)
+		flashcards.answer(deck, version, 1, "ацетальдегид", assignment)
+		frappe.set_user(self.teacher)
+		detail = hw.get_homework_assignment(assignment)
+		self.assertEqual(detail["status"], "In Progress")
+		self.assertEqual(detail["completed_requirements"], 1)
+		self.assertEqual(detail["total_requirements"], 1)
+		self.assertEqual(detail["quizzes_total"], 0)
+		row = detail["requirements"][0]
+		self.assertEqual(row["label"], "Квиз")
+		self.assertEqual(row["flashcard_progress"], dict(answered=3, correct=1, skipped=1, total=3))
+		self.assertNotIn("формальдегид", str(detail))
+
+	def test_choice_and_manual_homework(self):
+		from lms.lms import homework_api as hw
+
+		frappe.set_user(self.teacher)
+		card = dict(prompt="HCHO", answers=["формальдегид", "муравьиный альдегид"])
+		with self.assertRaises(frappe.ValidationError):
+			flashcards.save_deck("Квиз", "", [card], 1, answer_mode="choice")
+		card["wrong"] = ["  ФОРМАЛЬДЕГИД "]
+		with self.assertRaises(frappe.ValidationError):
+			flashcards.save_deck("Квиз", "", [card], 1)
+		card["wrong"] = ["формалдегид", "ацетальдегид"]
+		deck = flashcards.save_deck("Квиз", "", [card], 1, answer_mode="choice")
+		view = flashcards.load_deck(deck)
+		self.assertCountEqual(view["cards"][0]["options"], card["answers"] + card["wrong"])
+		self.assertNotIn("answers", view["cards"][0])
+		manual = flashcards.load_deck(deck, mode="manual")
+		self.assertEqual(manual["cards"], [{"prompt": "HCHO"}])
+		for reply in card["answers"]:
+			self.assertEqual(flashcards.answer(deck, view["version"], 0, reply)["result"], "exact")
+		for mode in ("manual", "choice"):
+			self.assertEqual(flashcards.answer(deck, view["version"], 0, "формалдегид", mode=mode)["result"], "wrong")
+		item = dict(name=deck, source_type="Flashcards", answer_mode="manual")
+		t = hw.save_homework(title="Ввод", items=[item])["name"]
+		manual_hw = hw.assign_homework(t, self.student)["name"]
+		item.update(answer_mode="choice")
+		hw.save_homework(name=t, title="Выбор", items=[item])
+		other = hw.copy_homework(t)["name"]
+		from lms.lms import homework_pdf
+
+		payload = homework_pdf._template_payload(frappe.get_doc("LMS Homework", other))
+		links = "".join(homework_pdf._material_lines(payload["requirements"]))
+		self.assertIn(f"flashcards/{deck}?mode=choice", links)
+		choice_hw = hw.assign_homework(other, self.student)["name"]
+		frappe.set_user(self.student)
+		self.assertNotIn("options", flashcards.load_deck(deck, homework=manual_hw, mode="choice")["cards"][0])
+		view = flashcards.load_deck(deck, homework=choice_hw, mode="manual")
+		self.assertIn("options", view["cards"][0])
+		with self.assertRaises(frappe.ValidationError):
+			flashcards.answer(deck, view["version"], 0, "не из списка", choice_hw, mode="manual")
+		self.assertEqual(flashcards.answer(deck, view["version"], 0, card["answers"][1], choice_hw)["result"], "exact")
+		self.assertEqual(hw.get_homework_assignment(manual_hw)["completed_requirements"], 0)
+		self.assertEqual(hw.get_homework_assignment(choice_hw)["completed_requirements"], 1)
+
+	def test_assigned_progress_is_scoped_to_student_and_active_work(self):
+		from lms.lms import homework_api as hw
+
+		other = BaseTestUtils._create_user(
+			f"other-{frappe.generate_hash(length=10)}@example.com", "Other", "Student", ["LMS Student"]
+		).name
+		frappe.set_user(self.teacher)
+		card = dict(prompt="HCHO", answers=["формальдегид"])
+		deck = flashcards.save_deck("Квиз", "", [card, card], 1)
+		item = dict(name=deck, source_type="Flashcards")
+		with self.assertRaises(frappe.ValidationError):
+			hw.save_homework(title="Нет вариантов", items=[dict(item, answer_mode="choice")])
+		template = hw.save_homework(title="Химия", items=[item])["name"]
+		assignment = hw.assign_homework(template, self.student)["name"]
+		frappe.set_user(self.student)
+		view = flashcards.load_deck(deck, homework=assignment)
+		version = view["version"]
+		frappe.set_user(other)
+		self.assertRaises(frappe.PermissionError, flashcards.load_deck, deck, homework=assignment)
+		self.assertRaises(frappe.PermissionError, flashcards.answer, deck, version, 0, "", assignment)
+		frappe.set_user(self.student)
+		free = flashcards.load_deck(deck)
+		flashcards.answer(deck, free["version"], 0, "формальдегид")
+		self.assertEqual(flashcards.load_deck(deck, homework=assignment)["results"], [])
+		hw.open_homework(assignment)
+		flashcards.answer(deck, version, 0, "", assignment)
+		hw.submit_homework_solution(assignment)
+		self.assertTrue(flashcards.load_deck(deck, homework=assignment)["preview"])
+		flashcards.answer(deck, version, 1, "формальдегид", assignment)
+		detail = hw.get_homework_assignment(assignment)
+		self.assertEqual(detail["status"], "Review")
+		self.assertEqual(detail["requirements"][0]["flashcard_progress"]["answered"], 1)
+		frappe.set_user(self.teacher)
+		hw.return_homework(assignment, "Продолжите")
+		frappe.set_user(self.student)
+		self.assertEqual(flashcards.load_deck(deck, homework=assignment)["results"], ["skipped"])
+		flashcards.answer(deck, version, 1, "формальдегид", assignment)
+		hw.resubmit_homework(assignment)
+		frappe.set_user(self.teacher)
+		hw.accept_homework(assignment)
+		self.assertEqual(hw.get_homework_assignment(assignment)["status"], "Done")

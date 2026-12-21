@@ -24,6 +24,7 @@ from lms.lms.homework_sources import (
 	REQUIREMENT_OPEN_ASSIGNMENT,
 	REQUIREMENT_OPEN_FOLDER,
 	REQUIREMENT_OPEN_LESSON,
+	REQUIREMENT_FLASHCARDS,
 	REQUIREMENT_PASS_QUIZ,
 	REQUIREMENT_REFERENCE,
 	expand_requirements,
@@ -42,6 +43,7 @@ COMPLETED_STATUSES = {"Completed", "Completed Earlier"}
 # current image set, never as frozen requirement rows.
 CHECKABLE_TYPES = {
 	REQUIREMENT_OPEN_LESSON,
+	REQUIREMENT_FLASHCARDS,
 	REQUIREMENT_PASS_QUIZ,
 	REQUIREMENT_OPEN_ASSIGNMENT,
 	REQUIREMENT_OPEN_FOLDER,
@@ -211,8 +213,9 @@ def create_assignment(
 			return {"created": False, "name": existing.name, "idempotent": True}
 		raise
 
-	from lms.lms import homework_keys
+	from lms.lms import homework_flashcards, homework_keys
 
+	homework_flashcards.freeze(assignment, homework.items)
 	homework_keys.freeze(homework.name, assignment.name)
 	_refresh_counts(assignment)
 	_add_history(assignment, "assigned", None, STATUS_TO_DO)
@@ -553,6 +556,10 @@ def mark_started(assignment_name: str) -> dict:
 	if assignment.first_opened_at:
 		return {"started": False}
 
+	return _start(assignment)
+
+
+def _start(assignment):
 	assignment.first_opened_at = now_datetime()
 	from_status = assignment.status
 	if assignment.status == STATUS_TO_DO:

@@ -79,3 +79,38 @@ it('keeps the input and position on a network failure', async () => {
 	expect(page.get('#front').text()).toBe('HCHO')
 	expect(page.get('input').element.value).toBe('ответ')
 })
+
+it('resumes assigned cards in choice mode and shows every correct name', async () => {
+	const hw = {
+		...exercise,
+		homework: 'hw1',
+		results: ['wrong' as const],
+		cards: [
+			exercise.cards[0],
+			{
+				prompt: 'CH₃CHO',
+				options: ['вода', 'ацетальдегид', 'уксусный альдегид'],
+			},
+		],
+	}
+	vi.mocked(practice).mockResolvedValue(hw)
+	vi.mocked(answer).mockResolvedValue({
+		result: 'exact',
+		answers: ['ацетальдегид', 'уксусный альдегид'],
+	})
+	const page = mount(Practice, {
+		props: { deck: exercise.name, homework: 'hw1' },
+		global: { stubs: { RouterLink: true } },
+	})
+	await flushPromises()
+	expect(page.get('#front').text()).toBe('CH₃CHO')
+	expect(page.find('input[type=text]').exists()).toBe(false)
+	expect(page.findAll('input[type=radio]')).toHaveLength(3)
+	await page.findAll('input[type=radio]')[2].setValue()
+	await page.get('form').trigger('submit')
+	await flushPromises()
+	expect(answer).toHaveBeenCalledWith(hw, 1, 'уксусный альдегид')
+	expect(page.get('h2').text()).toBe('Верно 1 из 2')
+	expect(page.text()).toContain('Передать на проверку')
+	expect(page.findAll('li')).toHaveLength(2)
+})

@@ -199,6 +199,7 @@ def _compose_library_counts(rows: list) -> None:
 		return
 
 	lessons_by_template: dict[str, set] = {}
+	decks_by_template: dict[str, set] = {}
 	quizzes_by_template: dict[str, set] = {}
 	assignments_by_template: dict[str, set] = {}
 	folders_by_template: dict[str, set] = {}
@@ -206,11 +207,13 @@ def _compose_library_counts(rows: list) -> None:
 	for row in frappe.get_all(
 		"LMS Homework Source",
 		filters={"parent": ("in", template_names), "parenttype": "LMS Homework"},
-		fields=["parent", "source_type", "lesson", "quiz", "assignment", "folder"],
+		fields=["parent", "source_type", "lesson", "quiz", "flashcards", "assignment", "folder"],
 	):
 		if row.source_type == "Lesson" and row.lesson:
 			lessons_by_template.setdefault(row.parent, set()).add(row.lesson)
 			lesson_names.add(row.lesson)
+		elif row.source_type == "Flashcards" and row.flashcards:
+			decks_by_template.setdefault(row.parent, set()).add(row.flashcards)
 		elif row.source_type == "Quiz" and row.quiz:
 			quizzes_by_template.setdefault(row.parent, set()).add(row.quiz)
 		elif row.source_type == "Assignment" and row.assignment:
@@ -247,10 +250,11 @@ def _compose_library_counts(rows: list) -> None:
 		folders = folders_by_template.get(row.name, set())
 		embedded = set().union(*(embedded_by_lesson.get(lesson, set()) for lesson in lessons))
 		row["lessons_count"] = len(lessons)
+		row["flashcards_count"] = len(decks_by_template.get(row.name, set()))
 		row["quizzes_count"] = len(quizzes | embedded)
 		row["assignments_count"] = len(assignments)
 		row["folders_count"] = len(folders)
-		has_items = bool(lessons or quizzes or assignments or folders)
+		has_items = bool(lessons or quizzes or assignments or folders or row["flashcards_count"])
 		row["require_solution"] = bool(row.require_solution and not has_items)
 		row["has_materials"] = has_items or row.require_solution
 		row["has_assignments"] = row.name in issued_templates
@@ -280,7 +284,8 @@ def get_homework(name: str) -> dict:
 	items = [
 		{
 			"source_type": row.source_type,
-			"name": row.lesson or row.quiz or row.assignment or row.folder,
+			"name": row.lesson or row.quiz or row.assignment or row.folder or row.flashcards,
+			"answer_mode": row.answer_mode,
 			"course": row.course,
 			"label": row.label,
 			"path": row.path,
@@ -298,6 +303,8 @@ def get_homework(name: str) -> dict:
 				"course": placement["course"],
 				"number": placement["number"],
 			}
+		elif item["source_type"] == "Flashcards":
+			item["route"] = {"type": "flashcards", "deck": item["name"]}
 		elif item["source_type"] == "Quiz":
 			item["route"] = {"type": "quiz", "quiz": item["name"], "course": item["course"]}
 		elif item["source_type"] == "Assignment":
@@ -354,6 +361,7 @@ def _canonical_counts(items) -> dict:
 	return {
 		"lessons": len(lessons),
 		"quizzes": len(quizzes | embedded),
+		"flashcards": len({row.flashcards for row in items if row.source_type == "Flashcards"}),
 		"assignments": len(assignments),
 		"folders": len(folders),
 	}
@@ -424,6 +432,8 @@ def save_homework(
 						"source_type": item["source_type"],
 						"lesson": item["lesson"],
 						"quiz": item["quiz"],
+						"flashcards": item.get("flashcards"),
+						"answer_mode": item.get("answer_mode"),
 						"assignment": item["assignment"],
 						"folder": item.get("folder"),
 						"course": item["course"],
@@ -451,6 +461,8 @@ def save_homework(
 					"source_type": item["source_type"],
 					"lesson": item["lesson"],
 					"quiz": item["quiz"],
+					"flashcards": item.get("flashcards"),
+					"answer_mode": item.get("answer_mode"),
 					"assignment": item["assignment"],
 					"folder": item.get("folder"),
 					"course": item["course"],
@@ -489,6 +501,8 @@ def copy_homework(name: str) -> dict:
 				"source_type": row.source_type,
 				"lesson": row.lesson,
 				"quiz": row.quiz,
+				"flashcards": row.flashcards,
+				"answer_mode": row.answer_mode,
 				"assignment": row.assignment,
 				"folder": row.folder,
 				"course": row.course,
@@ -841,6 +855,7 @@ def _attach_continue_targets(rows: list) -> None:
 			"requirement_type",
 			"lesson",
 			"quiz",
+			"flashcards",
 			"reference_assignment",
 			"folder",
 			"status",
@@ -871,6 +886,8 @@ def _attach_continue_targets(rows: list) -> None:
 				"course": placement["course"],
 				"number": placement["number"],
 			}
+		elif row.requirement_type == "Practice Flashcards" and row.flashcards:
+			targets[row.parent] = {"type": "flashcards", "deck": row.flashcards}
 		elif row.requirement_type == "Pass Quiz" and row.quiz:
 			if placement:
 				targets[row.parent] = {
@@ -1174,6 +1191,8 @@ def get_homework_assignment(name: str) -> dict:
 			blocked = _student_cannot_open_reason(row.lesson, doc.student)
 			if blocked:
 				formatted["blocked_reason"] = blocked
+		elif row.flashcards:
+			formatted["route"] = {"type": "flashcards", "deck": row.flashcards}
 		elif row.quiz:
 			formatted["route"] = {"type": "quiz", "quiz": row.quiz, "course": row.course}
 		elif row.reference_assignment:
@@ -1199,6 +1218,9 @@ def get_homework_assignment(name: str) -> dict:
 			blocked = _student_cannot_view_course_reason(folder_course, doc.student)
 			if blocked:
 				formatted["blocked_reason"] = blocked
+	from lms.lms.homework_flashcards import attach_progress
+
+	attach_progress(payload["requirements"])
 	_stamped_quiz_attempt_states(doc, payload["requirements"])
 	if payload["viewer_can_teach"] and not doc.cancelled and doc.student != frappe.session.user:
 		_attach_quiz_reviews(doc, payload["requirements"])
@@ -1299,6 +1321,7 @@ def format_requirement(row, frozen: bool = False) -> dict:
 		"chapter_title": row.chapter_title,
 		"lesson": row.lesson,
 		"quiz": row.quiz,
+		"flashcards": row.get("flashcards"),
 		"reference_assignment": row.reference_assignment,
 		"folder": row.folder,
 		"label": row.label,
@@ -1370,6 +1393,8 @@ def continue_target(doc) -> dict | None:
 				"course": placement["course"],
 				"number": placement["number"],
 			}
+		if row.requirement_type == "Practice Flashcards" and row.flashcards:
+			return {"type": "flashcards", "deck": row.flashcards}
 		if row.requirement_type == "Pass Quiz" and row.quiz:
 			if placement:
 				return {

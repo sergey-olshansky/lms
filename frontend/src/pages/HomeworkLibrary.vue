@@ -330,6 +330,7 @@ const compositionLabel = (row) => {
 	const parts = []
 	if (row.lessons_count)
 		parts.push(__('{0} lessons').format(String(row.lessons_count)))
+	if (row.flashcards_count) parts.push('Квизов — ' + row.flashcards_count)
 	if (row.quizzes_count)
 		parts.push(__('{0} quizzes').format(String(row.quizzes_count)))
 	if (row.folders_count)

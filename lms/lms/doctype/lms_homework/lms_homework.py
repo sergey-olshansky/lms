@@ -18,6 +18,7 @@ MAX_HOMEWORK_DAYS = 3650
 SOURCE_FIELDS = {
 	"Lesson": "lesson",
 	"Quiz": "quiz",
+	"Flashcards": "flashcards",
 	"Assignment": "assignment",
 	"Folder": "folder",
 }
@@ -91,7 +92,9 @@ class LMSHomework(Document):
 		Runs for the named API and for direct document writes alike."""
 		from lms.lms.homework_sources import _canonical_item, can_source_item
 
-		canonical = _canonical_item(row.source_type, row.get(SOURCE_FIELDS[row.source_type]))
+		canonical = _canonical_item(
+			row.source_type, row.get(SOURCE_FIELDS[row.source_type]), row.answer_mode
+		)
 		resolved_course = canonical["course"]
 		if row.course and row.course != resolved_course:
 			frappe.throw(

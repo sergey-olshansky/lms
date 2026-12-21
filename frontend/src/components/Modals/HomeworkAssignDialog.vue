@@ -20,12 +20,15 @@
 						{{ homeworkDoc.data.title }}
 					</p>
 					<p v-if="homeworkDoc.data.items?.length" class="mt-1 text-ink-gray-6" data-testid="assign-composition">
-						{{
+						<span v-if="composition.flashcards">Квизов — {{ composition.flashcards }}</span>
+						<span v-if="composition.lessons || composition.quizzes || !composition.flashcards">
+						{{ composition.flashcards ? ' · ' : '' }}{{
 							__('{0} lessons · {1} quizzes').format(
 								String(composition.lessons),
 								String(composition.quizzes)
 							)
 						}}
+						</span>
 						<!-- Task #41: folders are materials too -- shown when present. -->
 						<span v-if="composition.folders">
 							· {{ __('{0} folders').format(String(composition.folders)) }}</span
@@ -189,6 +192,7 @@ const homeworkDoc = createResource({
 // and the issue snapshot expands. A chosen lesson carries its mandatory
 // embedded quizzes, so the dialog must never count bare quiz picks only.
 const composition = computed(() => ({
+	flashcards: homeworkDoc.data?.counts?.flashcards ?? 0,
 	lessons: homeworkDoc.data?.counts?.lessons ?? 0,
 	quizzes: homeworkDoc.data?.counts?.quizzes ?? 0,
 	assignments: homeworkDoc.data?.counts?.assignments ?? 0,

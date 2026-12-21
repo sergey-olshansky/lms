@@ -23,11 +23,24 @@ class LMSFlashcardDeck(Document):
 			variants = card.get("answers")
 			if not prompt or len(prompt) > 500 or not isinstance(variants, list) or not variants:
 				frappe.throw(f"Карточка № {number}. Нужны вопрос до 500 символов и хотя бы один ответ.")
-			answers = {}
-			for value in variants:
-				if not isinstance(value, str) or not value.strip() or len(value.strip()) > 250:
-					frappe.throw(f"Карточка № {number}. Укажите ответ длиной от 1 до 250 символов.")
-				answers.setdefault(normalize(value), value.strip())
-			clean.append(dict(prompt=prompt, answers=list(answers.values())))
+			answers = _variants(variants, number)
+			wrong = _variants(card.get("wrong", []), number)
+			if answers.keys() & wrong.keys():
+				frappe.throw(f"Карточка № {number}. Один вариант указан и как правильный, и как неправильный.")
+			if self.answer_mode == "choice" and not wrong:
+				frappe.throw(f"Карточка № {number}. Для выбора ответа добавьте неправильный вариант.")
+			clean.append(dict(prompt=prompt, answers=list(answers.values()), wrong=list(wrong.values())))
+		self.has_choices = int(all(card["wrong"] for card in clean))
 		self.cards = json.dumps(clean, ensure_ascii=False)
 		self.card_count = len(clean)
+
+
+def _variants(values, number):
+	if not isinstance(values, list):
+		frappe.throw(f"Карточка № {number}. Проверьте список вариантов.")
+	unique = {}
+	for value in values:
+		if not isinstance(value, str) or not value.strip() or len(value.strip()) > 250:
+			frappe.throw(f"Карточка № {number}. Укажите вариант длиной от 1 до 250 символов.")
+		unique.setdefault(normalize(value), value.strip())
+	return unique

@@ -43,6 +43,9 @@ def match(cards: list[dict], index: int, reply: str) -> str:
 	if value in expected:
 		return "exact"
 
+	if any(value == normalize(a) for a in cards[index].get("wrong", [])):
+		return "wrong"
+
 	# Never turn an exact answer to another card into a typo here (этанол / метанол).
 	if any(value == normalize(a) for card in cards for a in card["answers"]):
 		return "wrong"

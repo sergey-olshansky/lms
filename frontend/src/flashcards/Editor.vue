@@ -37,9 +37,31 @@
 						class="field"
 						v-model="draft.instruction"
 						maxlength="140"
-						placeholder="Что нужно вписать?"
+						placeholder="Например, назовите вещество по формуле"
 					/>
 				</label>
+				<div>
+					<label
+						>Способ ответа
+						<select class="field" v-model="draft.answer_mode">
+							<option value="manual">Ввод вручную</option>
+							<option value="choice" :disabled="missing !== -1">
+								Выбор варианта ответа
+							</option>
+						</select>
+					</label>
+					<p class="meta mt-1" v-if="missing !== -1">
+						Для выбора ответа добавьте хотя бы один неправильный вариант в
+						каждую карточку.
+						<button type="button" class="link" @click="focusWrong(missing)">
+							К карточке № {{ missing + 1 }}
+						</button>
+					</p>
+					<p class="meta mt-1" v-else>
+						В режиме выбора варианты перемешиваются. Достаточно выбрать один
+						правильный.
+					</p>
+				</div>
 				<label class="inline-row cursor-pointer">
 					<input
 						type="checkbox"
@@ -54,8 +76,8 @@
 					<Button @click="add(0)">Добавить в начало</Button>
 				</div>
 				<p class="meta">
-					Каждый правильный ответ пишите с новой строки. Достаточно угадать один
-					из них.
+					Каждый вариант пишите с новой строки. Достаточно одного правильного
+					ответа.
 				</p>
 				<article
 					v-for="(card, i) in draft.cards"
@@ -95,25 +117,35 @@
 						</div>
 					</div>
 					<div class="grid gap-3 sm:grid-cols-2">
-						<label
+						<label class="sm:col-span-2"
 							>Формула или вопрос
 							<textarea
 								:id="'prompt-' + card.id"
 								class="field"
-								rows="3"
+								rows="2"
 								maxlength="500"
 								v-model="card.prompt"
 								placeholder="HCHO"
 							/>
 						</label>
 						<label
-							>Правильные ответы
+							>Правильные варианты
 							<textarea
 								:id="'answers-' + card.id"
 								class="field"
 								:rows="Math.max(3, card.variants.split('\n').length)"
 								v-model="card.variants"
 								placeholder="Формальдегид&#10;Муравьиный альдегид"
+							/>
+						</label>
+						<label
+							>Неправильные варианты
+							<textarea
+								:id="'wrong-' + card.id"
+								class="field"
+								:rows="Math.max(3, card.wrong.split('\n').length)"
+								v-model="card.wrong"
+								placeholder="Например, ацетальдегид"
 							/>
 						</label>
 					</div>
@@ -131,7 +163,7 @@
 	</div>
 </template>
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { Button, toast, usePageMeta } from 'frappe-ui'
 import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
@@ -146,10 +178,17 @@ function row(card?: Card) {
 		id: nextId++,
 		prompt: card?.prompt || '',
 		variants: card?.answers.join('\n') || '',
+		wrong: card?.wrong?.join('\n') || '',
 	}
 }
 type Form = Omit<Draft, 'cards'> & { cards: ReturnType<typeof row>[] }
 const draft = ref<Form>()
+const missing = computed(
+	() => draft.value?.cards.findIndex((c) => !c.wrong.trim()) ?? -1
+)
+function focusWrong(index: number) {
+	document.getElementById('wrong-' + draft.value!.cards[index].id)?.focus()
+}
 const saving = ref(false)
 const error = ref('')
 let initial = ''
@@ -187,6 +226,7 @@ watch(
 						title: '',
 						instruction: '',
 						published: 0,
+						answer_mode: 'manual' as const,
 						version: '',
 						cards: [],
 				  }
@@ -212,7 +252,7 @@ function move(i: number, by: number) {
 function remove(i: number) {
 	const cards = draft.value!.cards
 	if (
-		(cards[i].prompt || cards[i].variants) &&
+		(cards[i].prompt || cards[i].variants || cards[i].wrong) &&
 		!window.confirm('Удалить карточку ' + (i + 1) + '?')
 	)
 		return
@@ -226,7 +266,16 @@ async function submit() {
 		error.value = 'Укажите название квиза.'
 		return
 	}
+	if (form.answer_mode === 'choice' && missing.value !== -1) {
+		error.value = 'Добавьте неправильный вариант или выберите ввод вручную.'
+		focusWrong(missing.value)
+		return
+	}
 	const cards = form.cards.map((c) => ({
+		wrong: c.wrong
+			.split('\n')
+			.map((s) => s.trim())
+			.filter(Boolean),
 		prompt: c.prompt.trim(),
 		answers: c.variants
 			.split('\n')
@@ -235,7 +284,9 @@ async function submit() {
 	}))
 	const i = cards.findIndex(
 		(c) =>
-			!c.prompt || !c.answers.length || c.answers.some((a) => a.length > 250)
+			!c.prompt ||
+			!c.answers.length ||
+			[...c.answers, ...c.wrong].some((a) => a.length > 250)
 	)
 	if (i !== -1) {
 		error.value =

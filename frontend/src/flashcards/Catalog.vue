@@ -15,8 +15,8 @@
 		<main class="study workspace stack library">
 			<h1>Квизы</h1>
 			<p class="meta">
-				Впишите один ответ и нажмите «Далее». Вы сразу увидите все правильные
-				варианты.
+				Впишите или выберите один ответ и нажмите «Далее». Вы сразу увидите все
+				правильные варианты.
 			</p>
 			<p v-if="loading">Загрузка…</p>
 			<div v-else-if="error" role="alert" class="error">
@@ -39,6 +39,13 @@
 					<div class="grow">
 						<h2>{{ deck.title }}</h2>
 						<p class="meta pt-2">{{ deck.instruction }}</p>
+						<label v-if="deck.has_choices" class="block pt-3">
+							Способ ответа
+							<select class="field" v-model="deck.answer_mode">
+								<option value="manual">Ввод вручную</option>
+								<option value="choice">Выбор варианта ответа</option>
+							</select>
+						</label>
 					</div>
 					<div class="between">
 						<Button
@@ -47,6 +54,7 @@
 								router.push({
 									name: 'FlashcardPlay',
 									params: { deck: deck.name },
+									query: deck.has_choices ? { mode: deck.answer_mode } : {},
 								})
 							"
 							>Начать
@@ -54,6 +62,16 @@
 								><span class="lucide-arrow-right size-4"
 							/></template>
 						</Button>
+						<Button
+							v-if="canCreate && deck.published"
+							@click="
+								router.push({
+									name: 'HomeworkNew',
+									query: { deck: deck.name, mode: deck.answer_mode },
+								})
+							"
+							>В домашку</Button
+						>
 						<Button
 							v-if="deck.editable && !readonly"
 							variant="outline"

@@ -92,8 +92,13 @@
 									class="block truncate text-sm text-ink-gray-9"
 									:title="item.path"
 								>
-									{{ item.title }}
+									{{ item.source_type === 'Flashcards' ? 'Квиз · ' : '' }}{{ item.title }}
 								</span>
+								<select v-if="item.source_type === 'Flashcards'" v-model="item.answer_mode"
+									:aria-label="'Способ ответа · ' + item.title" class="mt-1 w-full max-w-56 rounded border-0 bg-surface-base py-1 text-xs">
+									<option value="manual">Ввод вручную</option>
+									<option value="choice" :disabled="!canChoose(item)">Выбор варианта ответа</option>
+								</select>
 							</span>
 							<router-link
 								v-if="item.route"
@@ -119,8 +124,23 @@
 						<button type="button" class="hw-outline" @click="openPicker">
 							<span class="lucide-plus size-4" />{{ __('From courses') }}
 						</button>
+						<button type="button" class="hw-outline" @click="toggleDecks" :aria-expanded="showDecks">
+							<span class="lucide-layers size-4" />Добавить квиз
+						</button>
 						<button v-if="!hasTasks" type="button" class="hw-outline" @click="form.require_solution = true">
 							<span class="lucide-plus size-4" />{{ __('Solution as a file') }}
+						</button>
+					</div>
+					<div v-if="showDecks && !form.require_solution" class="hw-surface grid max-h-72 gap-2 overflow-y-auto">
+						<p v-if="catalog.loading" class="hw-muted">Загрузка квизов…</p>
+						<button v-else-if="catalog.error" type="button" class="hw-outline" @click="catalog.reload()">Не удалось загрузить. Повторить</button>
+						<p v-else-if="!decks.length" class="hw-muted">Нет опубликованных квизов.</p>
+						<button v-for="deck in decks" :key="deck.name" type="button"
+							class="hw-row rounded px-2 py-2 text-start hover:bg-surface-gray-2 disabled:opacity-60"
+							:disabled="alreadyAdded(deck)" @click="addDeck(deck)">
+							<span :class="alreadyAdded(deck) ? 'lucide-check' : 'lucide-plus'" class="size-4 shrink-0" />
+							<span class="min-w-0 flex-1">{{ deck.title }}</span>
+							<span class="hw-small">{{ deck.card_count }} карт.</span>
 						</button>
 					</div>
 				</section>
@@ -254,6 +274,7 @@ const existing = createResource({
 		richDetails.value = /<[a-z][\s\S]*>/i.test(form.details)
 		form.items = data.items.map((item) => ({
 			source_type: item.source_type,
+			answer_mode: item.answer_mode || undefined,
 			name: item.name,
 			course: item.course,
 			title: item.label,
@@ -291,6 +312,38 @@ onBeforeRouteLeave(() => {
 })
 const suppressLeaveGuard = ref(false)
 
+const showDecks = ref(false)
+const decks = computed(() => (catalog.data?.decks || []).filter(deck => deck.published))
+const alreadyAdded = deck => form.items.some(item => item.source_type === 'Flashcards' && item.name === deck.name)
+const canChoose = item => decks.value.some(deck => deck.name === item.name && deck.has_choices)
+const addDeck = (deck, mode = deck.answer_mode) => {
+	if (form.require_solution || alreadyAdded(deck)) return
+	form.items.push({
+		source_type: 'Flashcards', name: deck.name, title: deck.title,
+		answer_mode: mode === 'choice' && deck.has_choices ? 'choice' : 'manual',
+		course: '', chapter: '', path: 'Квизы / ' + deck.title,
+		route: { type: 'flashcards', deck: deck.name },
+	})
+	if (!form.title.trim()) form.title = deck.title
+}
+let requestedDeck = isNew.value && route.query.deck
+const catalog = createResource({
+	url: 'lms.lms.flashcards.catalog',
+	onSuccess(data) {
+		if (!requestedDeck) return
+		const found = data.decks.find(deck => deck.name === requestedDeck && deck.published)
+		requestedDeck = null
+		if (found) addDeck(found, route.query.mode)
+		else toast.error('Квиз недоступен. Выберите опубликованный квиз.')
+	},
+	onError() { showDecks.value = true },
+})
+if (requestedDeck || !isNew.value) catalog.reload()
+const toggleDecks = () => {
+	showDecks.value = !showDecks.value
+	if (showDecks.value && !catalog.data && !catalog.loading) catalog.reload()
+}
+
 const pickerOpen = ref(false)
 const openPicker = () => {
 	if (!courses.data) courses.reload()
@@ -316,6 +369,7 @@ const removeItem = (index) => {
 }
 
 const typeIcon = (type) => {
+	if (type === 'Flashcards') return 'lucide-layers'
 	if (type === 'Quiz') return 'lucide-circle-help'
 	if (type === 'Assignment') return 'lucide-pencil'
 	if (type === 'Folder') return 'lucide-images'
@@ -334,6 +388,10 @@ const itemRoute = (route) => {
 				...lessonRouteParams(route.number),
 			},
 		}
+	}
+	if (route.type === 'flashcards') {
+		const item = form.items.find(item => item.source_type === 'Flashcards' && item.name === route.deck)
+		return { name: 'FlashcardPlay', params: { deck: route.deck }, query: { mode: item?.answer_mode } }
 	}
 	if (route.type === 'quiz') {
 		return { name: 'QuizPage', params: { quizID: route.quiz } }

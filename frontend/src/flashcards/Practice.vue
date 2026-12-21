@@ -1,11 +1,6 @@
 <template>
 	<div class="flex h-full min-w-0 flex-col overflow-y-auto">
-		<PageHeader
-			:breadcrumbs="[
-				{ label: 'Квизы', route: { name: 'Flashcards' } },
-				{ label: quiz?.title || 'Тренировка' },
-			]"
-		/>
+		<PageHeader :breadcrumbs="[back, { label: quiz?.title || 'Тренировка' }]" />
 		<main class="study workspace stack practice">
 			<div v-if="error" role="alert" class="error">
 				{{ error }} <Button @click="load">Открыть заново</Button>
@@ -13,6 +8,16 @@
 			<p v-if="!quiz && !error">Загрузка…</p>
 			<template v-if="quiz">
 				<h1>{{ quiz.title }}</h1>
+				<div v-if="homework" class="between">
+					<router-link class="link" :to="back.route"
+						>← Вернуться к ДЗ</router-link
+					>
+					<small>{{
+						quiz.preview
+							? 'Предпросмотр без записи результата'
+							: 'В ДЗ сохраняется первое прохождение'
+					}}</small>
+				</div>
 				<template v-if="current">
 					<div>
 						<div class="between">
@@ -27,7 +32,29 @@
 					</div>
 					<form class="panel stack" @submit.prevent="advance(false)">
 						<div class="formula" id="front">{{ current.prompt }}</div>
-						<label>
+						<fieldset
+							v-if="current.options"
+							class="stack min-w-0"
+							:disabled="busy"
+						>
+							<legend class="pb-2">
+								{{ quiz.instruction || 'Выберите ответ' }}
+							</legend>
+							<label
+								class="option"
+								v-for="option in current.options"
+								:key="option"
+							>
+								<input
+									type="radio"
+									name="choice"
+									:value="option"
+									v-model="reply"
+								/>
+								<span>{{ option }}</span>
+							</label>
+						</fieldset>
+						<label v-else>
 							{{ quiz.instruction || 'Впишите ответ' }}
 							<input
 								ref="input"
@@ -67,14 +94,18 @@
 				</template>
 				<section v-else class="panel stack" aria-live="polite">
 					<h2>Верно {{ correct }} из {{ order.length }}</h2>
+					<p v-if="homework && !quiz.preview">
+						Результат сохранён. Повтор не меняет его. Чтобы сдать ДЗ, вернитесь
+						к работе и нажмите «Передать на проверку».
+					</p>
 					<div class="inline-row">
 						<Button v-if="missed.length" variant="solid" @click="start(missed)"
 							>Повторить ошибки ({{ missed.length }})</Button
 						>
 						<Button @click="start()">Пройти заново</Button>
-						<router-link class="link" :to="{ name: 'Flashcards' }"
-							>Все квизы</router-link
-						>
+						<router-link class="link" :to="back.route">{{
+							homework ? 'Вернуться к ДЗ' : 'Все квизы'
+						}}</router-link>
 					</div>
 				</section>
 				<div ref="feedbackPanel" aria-live="polite" aria-atomic="true">
@@ -111,9 +142,27 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { Button, usePageMeta } from 'frappe-ui'
 import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
 import '@/components/Study/study.css'
-import { answer, message, practice, type Exercise, type Feedback } from './api'
+import {
+	answer,
+	message,
+	practice,
+	type Exercise,
+	type Feedback,
+	type Mode,
+} from './api'
 
-const props = defineProps<{ deck: string }>()
+const props = defineProps<{ deck: string; homework?: string; mode?: Mode }>()
+const back = computed(() =>
+	props.homework
+		? {
+				label: 'Домашняя работа',
+				route: {
+					name: 'HomeworkDetail',
+					params: { assignmentID: props.homework },
+				},
+		  }
+		: { label: 'Квизы', route: { name: 'Flashcards' } }
+)
 const quiz = ref<Exercise>()
 usePageMeta(() => ({ title: quiz.value?.title || 'Квизы' }))
 const labels = {
@@ -162,15 +211,18 @@ async function load() {
 	busy.value = false
 	quiz.value = undefined
 	try {
-		const data = await practice(props.deck)
+		const data = await practice(props.deck, props.homework, props.mode)
 		if (token !== generation) return
 		quiz.value = data
 		start()
+		const results = data.results || []
+		position.value = results.length
+		missed.value = results.flatMap((result, i) => (accepted(result) ? [] : [i]))
 	} catch (e) {
 		if (token === generation) error.value = message(e)
 	}
 }
-watch(() => props.deck, load, { immediate: true })
+watch(() => [props.deck, props.homework, props.mode], load, { immediate: true })
 
 async function advance(skip: boolean) {
 	if (
@@ -214,6 +266,23 @@ async function advance(skip: boolean) {
 	font-weight: 550;
 	line-height: 1.35;
 	overflow-wrap: anywhere;
+}
+.practice .option {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 12px 14px;
+	border: 1px solid var(--outline-gray-2);
+	border-radius: 9px;
+	cursor: pointer;
+}
+.option:has(input:checked) {
+	background: var(--surface-teal-1);
+	border-color: var(--ink-teal-6);
+}
+.option input {
+	flex-shrink: 0;
+	accent-color: var(--ink-teal-7);
 }
 .practice input {
 	font-size: 16px;

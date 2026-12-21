@@ -167,6 +167,11 @@
 							<span v-else-if="row.folder_empty || ['Unavailable','Awaiting Grading'].includes(row.status)" class="hw-small">{{ row.state_label }}</span>
 							<span v-if="taskRoute(row)" class="lucide-chevron-right size-4 shrink-0" aria-hidden="true" />
 						</component>
+						<p v-if="row.flashcard_progress" class="hw-small ms-6 mt-1">
+							{{ row.answer_mode === 'choice' ? 'Выбор ответа' : 'Ввод вручную' }} ·
+							Пройдено {{ row.flashcard_progress.answered }} из {{ row.flashcard_progress.total }} ·
+							Верно {{ row.flashcard_progress.correct }} · Пропущено {{ row.flashcard_progress.skipped }}
+						</p>
 						<p v-if="row.blocked_reason" class="hw-small">{{ row.blocked_reason }}</p>
 						<p v-if="row.attempts_exhausted && !isDone(row)" class="hw-small" :data-testid="'attempts-exhausted-' + row.quiz">
 							{{ __('Attempts exhausted') }} · {{ row.attempts_used || 0 }}/{{ row.attempts_max || 0 }}
@@ -524,11 +529,13 @@ const taskRows = computed(() => {
 	]
 })
 const taskAction = row => {
+	if (row.flashcards) return row.flashcard_progress?.answered ? 'Продолжить' : 'Пройти квиз'
 	if (row.quiz) return __('Take quiz')
 	if (row.requirement_type === 'Open Lesson') return __('Open lesson')
 	return __('Open')
 }
 const taskTitle = row => {
+	if (row.flashcards) return 'Квиз · ' + row.label
 	if (row.requirement_type === 'Open Lesson' && visibleTasks.value.some(other =>
 		other.quiz && other.lesson === row.lesson && other.label === row.label))
 		return __('Lesson material') + (row.chapter_title ? ' · ' + row.chapter_title : '')
@@ -543,7 +550,7 @@ const taskRoute = row => {
 	}
 	return rowRoute(row.route)
 }
-const linkID = row => row.quiz ? 'attempt-' + row.quiz : 'open-material-' + (row.lesson || row.folder || row.reference_assignment)
+const linkID = row => row.quiz ? 'attempt-' + row.quiz : 'open-material-' + (row.lesson || row.folder || row.flashcards || row.reference_assignment)
 
 // R18: the course titles ship with the assignment payload itself -- the
 // student's checklist must not depend on the teacher's course list.
@@ -571,7 +578,7 @@ const onSolutionState = (payload) => {
 
 const rowKey = (row) =>
 	row.id ||
-	[row.requirement_type, row.lesson, row.quiz, row.reference_assignment, row.folder]
+	[row.requirement_type, row.lesson, row.quiz, row.flashcards, row.reference_assignment, row.folder]
 		.filter(Boolean)
 		.join(':')
 
@@ -616,6 +623,9 @@ const rowRoute = (route) => {
 			},
 			query: { hw: props.assignmentID },
 		}
+	}
+	if (route.type === 'flashcards') {
+		return { name: 'FlashcardPlay', params: { deck: route.deck }, query: { hw: props.assignmentID } }
 	}
 	if (route.type === 'quiz') {
 		return {

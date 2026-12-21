@@ -260,7 +260,11 @@ export const routes = [
 		path: '/flashcards/:deck',
 		name: 'FlashcardPlay',
 		component: () => import('@/flashcards/Practice.vue'),
-		props: true,
+		props: ({ params, query }) => ({
+			deck: params.deck,
+			homework: typeof query.hw === 'string' ? query.hw : '',
+			mode: ['choice', 'manual'].includes(query.mode) ? query.mode : undefined,
+		}),
 	},
 	{
 		path: '/quizzes',

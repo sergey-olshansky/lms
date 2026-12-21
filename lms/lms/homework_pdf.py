@@ -38,6 +38,7 @@ from lms.lms.utils import get_lms_route
 TYPE_LABELS = {
 	"Open Lesson": "Lesson",
 	"Pass Quiz": "Quiz",
+	"Practice Flashcards": "Квиз",
 	"Open Assignment": "Written assignment",
 	"Open Folder": "Folder",
 	"Reference": "Material",
@@ -68,6 +69,8 @@ def _requirement_link(row: dict) -> tuple[str, bool]:
 			f"courses/{route['course']}/learn/{chapter_number}-{lesson_number}"
 		)
 		return _site_url(path), True
+	if route.get("type") == "flashcards" and route.get("deck"):
+		return _site_url(get_lms_route(f"flashcards/{route['deck']}")), True
 	if route.get("type") == "quiz" and route.get("quiz"):
 		return _site_url(get_lms_route(f"quiz/{route['quiz']}")), True
 	if route.get("type") == "assignment" and route.get("assignment"):
@@ -94,6 +97,8 @@ def _material_lines(rows: list[dict], assignment_name: str | None = None) -> lis
 		if alive and url:
 			if assignment_name:
 				url += ("&" if "?" in url else "?") + urlencode({"hw": assignment_name})
+			elif row.get("flashcards") and row.get("answer_mode"):
+				url += "?" + urlencode({"mode": row["answer_mode"]})
 			link = f'<a class="mat" href="{html.escape(url, quote=True)}">{label}</a>'
 		else:
 			link = f'<span class="mat dead">{label}</span>'
@@ -281,6 +286,7 @@ def _template_payload(doc) -> dict:
 	session (the door below already checked ownership)."""
 	from lms.lms.homework_sources import expand_requirements
 
+	modes = {item.flashcards: item.answer_mode for item in doc.items if item.source_type == "Flashcards"}
 	requirements = []
 	for row in expand_requirements(doc.items):
 		row = dict(row)
@@ -298,6 +304,9 @@ def _template_payload(doc) -> dict:
 				"course": placement["course"],
 				"number": placement["number"],
 			}
+		elif row.get("flashcards"):
+			row["answer_mode"] = modes.get(row["flashcards"])
+			row["route"] = {"type": "flashcards", "deck": row["flashcards"]}
 		elif row.get("quiz"):
 			row["route"] = {"type": "quiz", "quiz": row["quiz"], "course": row.get("course")}
 		elif row.get("reference_assignment"):

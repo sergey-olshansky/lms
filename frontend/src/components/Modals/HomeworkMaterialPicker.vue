@@ -339,6 +339,7 @@ watch(
 
 const itemToKey = (item) => {
 	const type = String(item.source_type || 'Lesson').toLowerCase()
+	if (type === 'flashcards') return 'flashcards:' + item.name
 	return `${
 		type === 'quiz'
 			? 'quiz'

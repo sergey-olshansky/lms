@@ -11,6 +11,7 @@
   "lesson",
   "lesson_snapshot",
   "quiz",
+  "flashcards",
   "folder",
   "label",
   "path",
@@ -27,7 +28,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Requirement Type",
-   "options": "Open Lesson\nPass Quiz\nOpen Assignment\nOpen Folder\nReference"
+   "options": "Open Lesson\nPass Quiz\nOpen Assignment\nOpen Folder\nReference\nPractice Flashcards"
   },
   {
    "fieldname": "course",
@@ -65,6 +66,13 @@
    "label": "Quiz",
    "options": "LMS Quiz",
    "search_index": 1
+  },
+  {
+   "fieldname": "flashcards",
+   "fieldtype": "Link",
+   "options": "LMS Flashcard Deck",
+   "label": "Flashcards",
+   "depends_on": "eval:doc.requirement_type == 'Practice Flashcards'"
   },
   {
    "depends_on": "eval:doc.requirement_type == 'Reference'",
@@ -129,7 +137,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-10-21 00:00:00.000000",
+ "modified": "2026-12-21 23:20:00.000000",
  "modified_by": "Administrator",
  "module": "LMS",
  "name": "LMS Homework Requirement",
