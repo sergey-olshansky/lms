@@ -18,9 +18,8 @@
 				:data-testid="scope + '-photo-' + photo.name"
 				@click="openPhoto(photo)"
 			>
-				<img
-					:src="safeUrl(photo.file_url)"
-					:alt="photo.file_name"
+				<SolutionPhoto
+					:file="photo"
 					class="object-cover"
 					:class="reviews ? 'size-24' : 'size-20'"
 					loading="lazy"
@@ -69,9 +68,8 @@
 							'grid max-h-[65vh] gap-4 overflow-auto md:grid-cols-2'
 						"
 					>
-						<img
-							:src="safeUrl(current.file_url)"
-							:alt="current.file_name"
+						<SolutionPhoto
+							:file="current"
 							class="mx-auto max-w-full object-contain"
 							:class="[
 								notes?.length
@@ -168,6 +166,7 @@ import { computed, ref, watch } from 'vue'
 import { Dialog } from 'frappe-ui'
 import ReviewNotes from './Assessment/ReviewNotes.vue'
 import { isPhoto, verdicts } from '@/utils/solutionReview'
+import SolutionPhoto from '@/components/SolutionPhoto.vue'
 import { safeUrl } from '@/utils/safeUrl'
 
 const props = defineProps({

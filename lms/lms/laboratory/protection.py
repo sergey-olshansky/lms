@@ -44,9 +44,9 @@ def clear_stale_key(doc, method=None):
 		JOIN `tabLMS Quiz Question` item ON item.question = qr.question
 		JOIN `tabLMS Quiz` quiz ON quiz.name = item.parent
 		WHERE qr.question = %s AND NOT (COALESCE(qr.source_token, '') != '' AND COALESCE(qr.bank_hash, '') = '')
-			AND quiz.laboratory_origin IN ('sample', 'manual', 'oge_sample', 'oge_manual')
+			AND quiz.laboratory_origin IN ('sample', 'manual', 'oge_sample', 'oge_manual', 'trainer', 'oge_trainer')
 			AND COALESCE(qr.source_image, '') = '' AND (COALESCE(qr.source_number, 0) = 0
-			OR (quiz.laboratory_origin IN ('oge_sample', 'oge_manual') AND COALESCE(qr.bank_hash, '') != ''))
+			OR (quiz.laboratory_origin IN ('oge_sample', 'oge_manual', 'oge_trainer') AND COALESCE(qr.bank_hash, '') != ''))
 		LIMIT 1""",
 		(doc.name,),
 	):

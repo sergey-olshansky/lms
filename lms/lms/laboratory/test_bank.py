@@ -152,3 +152,69 @@ class TestOgeBank(unittest.TestCase):
 		self.assertTrue(partial_credit("124", "134"))
 		for answer in ("", "12", "124", "1234", "421", "1a4"):
 			self.assertFalse(partial_credit("124", answer))
+
+
+class TestTrainer(unittest.TestCase):
+	def setUp(self):
+		self.db = sqlite3.connect(":memory:")
+		self.addCleanup(self.db.close)
+		self.db.row_factory = sqlite3.Row
+		self.db.execute("CREATE TABLE entries (id,source,title,slot,size,searchable,items)")
+		for slot in (1, 7, 18, 29):
+			for i in range(18):
+				key = f"{slot}-{i}"
+				items = [
+					dict(label=str(n), marks=1, sig=f"sig-{key}-{n}", uid=f"q-{key}-{n}")
+					for n in {**bank.BLOCKS, 18: (18, 19)}.get(slot, (slot,))
+				]
+				self.db.execute(
+					"INSERT INTO entries VALUES (?,?,?,?,?,?,?)",
+					(key, "bank" if i < 15 else "extra", "title", slot, len(items), key, json.dumps(items)),
+				)
+
+	def test_custom_counts_keep_pins_and_preserve_ordinals(self):
+		from . import trainer
+
+		counts = [dict(slot=k, count=n) for k, n in [(1, 10), (3, 10), (7, 15)]]
+		keys = [dict(id="1-17", slot=3)]
+		rows = trainer.synthesize(self.db, keys, counts, "bank", "ege")
+		self.assertEqual([r["slot"] for r in rows], [1] * 10 + [3] * 10 + [7] * 15)
+		self.assertEqual(rows[10]["id"], "1-17")
+		for row in rows:
+			self.assertTrue(row["source"] == "bank" or row["id"] == "1-17")
+			self.assertEqual(len(row["items"]), 1)
+			self.assertEqual(row["ordinal"], 2 if row["slot"] == 3 else 0)
+		self.assertEqual(rows, trainer.selection(self.db, rows, "ege"))
+
+	def test_split_blocks_in_both_exams(self):
+		from . import trainer
+
+		for exam, n in [("ege", 3), ("ege", 30), ("oge", 19)]:
+			rows = trainer.choices(self.db, n, "extra", "", 0, exam)["rows"]
+			self.assertEqual(len(rows), 3)
+			self.assertEqual([r["items"][0]["label"] for r in rows], [str(n)] * 3)
+		self.assertEqual(len(trainer.selection(self.db, [dict(id="1-1", slot=n) for n in (1, 3)], "ege")), 2)
+
+	def test_rejects_bad_requests_and_never_silently_substitutes_another_source(self):
+		from . import trainer
+
+		key = dict(id="1-1", slot=3)
+		for keys in [[], [key, key], [dict(id="1-1", slot=7)], ["1-1"], [dict(id="1-1", slot=35)]]:
+			with self.assertRaises(ValueError):
+				trainer.selection(self.db, keys, "ege")
+		for count in (0, -1, 3.5, True, 4):
+			with self.assertRaises(ValueError):
+				trainer.synthesize(self.db, [], [dict(slot=1, count=count)], "extra", "ege")
+		with self.assertRaises(ValueError):
+			trainer.synthesize(self.db, [key], [dict(slot=7, count=2)], "bank", "ege")
+
+	def test_uses_only_requested_publishers_for_variants_and_trainers(self):
+		from . import trainer
+
+		self.db.execute("UPDATE entries SET source='third' WHERE id='7-17'")
+		allowed = {"extra", "third"}
+		self.assertEqual(bank.candidate_ids(self.db, 7, allowed), ["7-15", "7-16", "7-17"])
+		result = trainer.synthesize(self.db, [], [dict(slot=7, count=3)], allowed, "ege")
+		self.assertEqual({row["source"] for row in result}, allowed)
+		with self.assertRaises(trainer.InsufficientQuestions):
+			trainer.synthesize(self.db, [], [dict(slot=7, count=4)], allowed, "ege")

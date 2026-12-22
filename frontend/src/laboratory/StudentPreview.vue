@@ -6,8 +6,8 @@
 			:question="item"
 			:previous-prompt="items[i - 1]?.html"
 			:details="{ ...item.controls, question: item.html }"
-			:number="sample ? i + 1 : Number(item.label)"
-			:total="sample ? items.length : maximum"
+			:number="sample || trainer ? i + 1 : Number(item.label)"
+			:total="sample || trainer ? items.length : maximum"
 			:group="'preview-' + i"
 			:answer="answers[i] || []"
 			:verdict="[]"
@@ -23,7 +23,10 @@
 				<QuestionSource :source="item.source_link" />
 			</template>
 		</QuizPaperItem>
-		<Questions v-else :items="[item]" />
+		<Questions
+			v-else
+			:items="[trainer ? { ...item, label: String(i + 1) } : item]"
+		/>
 	</template>
 </template>
 <script setup>
@@ -36,6 +39,7 @@ import Questions from './Questions.vue'
 const props = defineProps({
 	rows: Array,
 	sample: Boolean,
+	trainer: Boolean,
 	maximum: { type: Number, default: 34 },
 })
 const items = computed(() => props.rows.flatMap((row) => row.items))

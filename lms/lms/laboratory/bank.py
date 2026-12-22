@@ -224,6 +224,17 @@ def identities(entry):
 	return {(k, item[k]) for item in entry["items"] for k in ("sig", "uid") if item[k]}
 
 
+def candidate_ids(db, slot, source):
+	"""Support the original single-source API and an explicit set of publishers."""
+	if isinstance(source, str):
+		source = [source] if source else []
+	return [
+		key
+		for key, publisher in db.execute("SELECT id,source FROM entries WHERE slot=?", (slot,))
+		if not source or publisher in source
+	]
+
+
 def assemble(db, keys, source=None, *, exam="ege"):
 	"""None validates a complete selection. A source (including all) fills missing slots."""
 	slots, blocks = layout(exam)
@@ -243,13 +254,7 @@ def assemble(db, keys, source=None, *, exam="ege"):
 			continue
 		if source is None:
 			raise ValueError
-		candidates = [
-			r[0]
-			for r in db.execute(
-				"SELECT id FROM entries WHERE slot=? AND (?='' OR source=?)",
-				(slot, source, source),
-			)
-		]
+		candidates = candidate_ids(db, slot, source)
 		random.shuffle(candidates)
 		for key in candidates:
 			entry = read(db, key)

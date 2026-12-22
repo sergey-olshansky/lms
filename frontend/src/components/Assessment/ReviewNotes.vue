@@ -37,10 +37,9 @@
 				</div>
 				<template v-if="!inline">
 					<div v-for="file in row.files" :key="file.name">
-						<img
+						<SolutionPhoto
 							v-if="isPhoto(file)"
-							:src="safeUrl(file.file_url)"
-							:alt="file.file_name"
+							:file="file"
 							class="mx-auto max-h-[45vh] max-w-full object-contain"
 						/>
 						<a
@@ -136,6 +135,7 @@
 import { Button, Dialog, call } from 'frappe-ui'
 import { ref, watch } from 'vue'
 import { isPhoto, verdicts } from '@/utils/solutionReview'
+import SolutionPhoto from '@/components/SolutionPhoto.vue'
 import { safeUrl } from '@/utils/safeUrl'
 
 const props = defineProps({

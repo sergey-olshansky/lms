@@ -9,6 +9,7 @@ import frappe
 from frappe.utils.html_utils import sanitize_html
 
 from . import bank, oge, sources
+from . import trainer as drills
 from .protection import WRITER
 
 ASSET = re.compile(r"asset:([0-9a-f]{64})")
@@ -27,6 +28,8 @@ def _catalog(exam="ege"):
 	with closing(bank.connect(path)) as db:
 		try:
 			yield db
+		except drills.InsufficientQuestions as exc:
+			frappe.throw(f"Для № {exc} не хватает разных заданий. Уменьшите количество или смените источник.")
 		except ValueError:
 			frappe.throw("Проверьте номера и повторы заданий. Для дополнения попробуйте все источники.")
 
@@ -52,7 +55,7 @@ def _preview(db, rows, *, interactive=False):
 	for entry in rows:
 		prompts = bank.statements(entry["items"])
 		for i, item in enumerate(entry["items"]):
-			key = bank.grading(db, entry["id"], i, item)
+			key = bank.grading(db, entry["id"], entry.get("ordinal", i), item)
 			item["mode"] = (
 				"pending" if key is None else "written" if not key else "choices" if key["count"] else "input"
 			)
@@ -73,17 +76,29 @@ def _preview(db, rows, *, interactive=False):
 
 @frappe.whitelist()
 def choices(
-	slot: int, source: str = "", query: str = "", offset: int = 0, selected: str = "", exam: str = "ege"
+	slot: int,
+	source: str = "",
+	query: str = "",
+	offset: int = 0,
+	selected: str = "",
+	exam: str = "ege",
+	trainer: int = 0,
 ):
 	with _catalog(exam) as db:
-		result = bank.find(db, slot, source, query, offset, selected, exam=exam)
+		result = (
+			drills.choices(db, slot, source, query, offset, exam)
+			if trainer
+			else bank.find(db, slot, source, query, offset, selected, exam=exam)
+		)
 		_preview(db, result["rows"])
 		return result
 
 
 @frappe.whitelist()
-def preview(keys: list, exam: str = "ege"):
+def preview(keys: list, exam: str = "ege", trainer: int = 0):
 	with _catalog(exam) as db:
+		if trainer:
+			return _preview(db, drills.selection(db, keys, exam), interactive=True)
 		if not isinstance(keys, list) or not 1 <= len(keys) <= len(bank.layout(exam)[0]):
 			raise ValueError
 		rows = [bank.read(db, key) for key in keys]
@@ -93,21 +108,38 @@ def preview(keys: list, exam: str = "ege"):
 
 
 @frappe.whitelist()
-def synthesize(keys: list, source: str = "", exam: str = "ege"):
+def synthesize(
+	keys: list,
+	source: str = "",
+	exam: str = "ege",
+	counts: list | None = None,
+	selected_sources: list | None = None,
+):
 	with _catalog(exam) as db:
-		return [
-			dict(id=e["id"], slot=e["slot"], source=e["source"])
-			for e in bank.assemble(db, keys, source, exam=exam)
-		]
+		if selected_sources is not None:
+			if source or not isinstance(selected_sources, list) or not selected_sources:
+				raise ValueError
+			available = {row[0] for row in db.execute("SELECT DISTINCT source FROM entries WHERE slot>0")}
+			if not all(isinstance(s, str) and s in available for s in selected_sources):
+				raise ValueError
+			source = set(selected_sources)
+		entries = (
+			drills.synthesize(db, keys, counts, source, exam)
+			if counts is not None
+			else bank.assemble(db, keys, source, exam=exam)
+		)
+		return [dict(id=e["id"], slot=e["slot"], source=e["source"]) for e in entries]
 
 
 @frappe.whitelist(methods=["POST"])
-def create(keys: list, sample: str = "", title: str = "", allow_manual: int = 0, exam: str = "ege"):
+def create(
+	keys: list, sample: str = "", title: str = "", allow_manual: int = 0, exam: str = "ege", trainer: int = 0
+):
 	with _catalog(exam) as db:
 		origin = "manual"
 		if sample:
 			entry = bank.read(db, sample)
-			if keys or entry["slot"]:
+			if keys or trainer or entry["slot"]:
 				raise ValueError
 			entries = [entry]
 			origin = "sample"
@@ -115,6 +147,9 @@ def create(keys: list, sample: str = "", title: str = "", allow_manual: int = 0,
 				oge.validate(entry, entry["items"])
 			label = "ОГЭ" if exam == "oge" else "ЕГЭ"
 			title = f"{label} по химии · {entry['source']} · {entry['title']} · {frappe.utils.getdate().strftime('%d.%m.%Y')}"
+		elif trainer:
+			entries = drills.selection(db, keys, exam)
+			origin = "trainer"
 		else:
 			entries = bank.assemble(db, keys, exam=exam)
 		title = title.strip()
@@ -124,7 +159,7 @@ def create(keys: list, sample: str = "", title: str = "", allow_manual: int = 0,
 			origin = "oge_" + origin
 			for entry in entries:
 				for i, item in enumerate(entry["items"]):
-					key = bank.grading(db, entry["id"], i, item)
+					key = bank.grading(db, entry["id"], entry.get("ordinal", i), item)
 					if (key == {}) != (int(item["label"]) > 19):
 						raise ValueError("Invalid OGE written solution")
 		pending = _prepare(db, entries, allow_manual)
@@ -141,10 +176,10 @@ def create(keys: list, sample: str = "", title: str = "", allow_manual: int = 0,
 
 def _prepare(db, entries, allow_manual):
 	missing = [
-		item["label"]
-		for e in entries
+		str(index) if "ordinal" in e else item["label"]
+		for index, e in enumerate(entries, 1)
 		for i, item in enumerate(e["items"])
-		if bank.grading(db, e["id"], i, item) is None
+		if bank.grading(db, e["id"], e.get("ordinal", i), item) is None
 	]
 	if missing and not allow_manual:
 		return dict(manual=missing)
@@ -164,7 +199,7 @@ def _insert(db, entries, title, origin):
 			doctype="LMS Quiz",
 			title=title,
 			passing_percentage=100,
-			duration="180" if origin.startswith("oge_") else "210",
+			duration="0" if origin.endswith("trainer") else "180" if origin.startswith("oge_") else "210",
 			show_answers=0,
 			shuffle_questions=0,
 		)
@@ -194,7 +229,7 @@ def _insert(db, entries, title, origin):
 	for entry in entries:
 		prompts = bank.statements(entry["items"])
 		for i, item in enumerate(entry["items"]):
-			key = bank.grading(db, entry["id"], i, item)
+			key = bank.grading(db, entry["id"], entry.get("ordinal", i), item)
 			task = bank.trainer_task(key, len(quiz.questions) + 1) if key is not None else {}
 			html = sanitize_html(ASSET.sub(attach, prompts[i]))
 			if not html.strip() or len(html.encode()) > 65535:
@@ -217,7 +252,7 @@ def _insert(db, entries, title, origin):
 				dict(
 					doctype="LMS Quiz Reference",
 					question=question.name,
-					source_token=sources.token(entry["id"], i, digest),
+					source_token=sources.token(entry["id"], entry.get("ordinal", i), digest),
 				)
 			)
 			if not task.get("written_solution"):

@@ -97,7 +97,7 @@ def enrich(rows):
 			if db:
 				for entry in rows:
 					for ordinal, item in enumerate(entry["items"]):
-						_link(db, item, token(entry["id"], ordinal, identity(item)))
+						_link(db, item, token(entry["id"], entry.get("ordinal", ordinal), identity(item)))
 	except sqlite3.Error:
 		frappe.logger("lms").warning("Cannot read laboratory source index", exc_info=True)
 
@@ -120,7 +120,7 @@ def enrich_saved(meta):
 				JOIN `tabLMS Question` q ON q.name = item.question
 				LEFT JOIN `tabLMS Quiz Reference` qr ON qr.question = item.question
 				WHERE item.question IN %s AND item.parenttype = 'LMS Quiz'
-				AND quiz.laboratory_origin IN ('sample', 'manual', 'oge_sample', 'oge_manual')""",
+				AND quiz.laboratory_origin IN ('sample', 'manual', 'oge_sample', 'oge_manual', 'trainer', 'oge_trainer')""",
 				(tuple(meta),),
 			)
 			for name, origin, key, prompt in rows:

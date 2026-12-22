@@ -210,6 +210,7 @@ declare module 'vue' {
     SidebarSettings: typeof import('./src/components/Settings/Sidebar/SidebarSettings.vue')['default']
     SkeletonLoader: typeof import('./src/components/SkeletonLoader.vue')['default']
     SolutionBatchUploader: typeof import('./src/components/SolutionBatchUploader.vue')['default']
+    SolutionPhoto: typeof import('./src/components/SolutionPhoto.vue')['default']
     SolutionQuota: typeof import('./src/components/SolutionQuota.vue')['default']
     StudentAvatar: typeof import('./src/components/Study/StudentAvatar.vue')['default']
     StudentLessonSidebar: typeof import('./src/components/StudentLessonSidebar.vue')['default']

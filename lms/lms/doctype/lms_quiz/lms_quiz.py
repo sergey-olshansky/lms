@@ -714,7 +714,7 @@ def _attach_frame_urls(logs: list[dict]):
 
 def _oge_partial_credit(quiz, question, answer):
 	if (
-		quiz.get("laboratory_origin") not in ("oge_manual", "oge_sample")
+		quiz.get("laboratory_origin") not in ("oge_manual", "oge_sample", "oge_trainer")
 		or question.type != "User Input"
 		or question.marks != 2
 		or quiz.enable_negative_marking

@@ -95,7 +95,7 @@ def reconcile(apply=False):
 		"""SELECT DISTINCT qr.question FROM `tabLMS Quiz Reference` qr
 		JOIN `tabLMS Quiz Question` item ON item.question=qr.question
 		JOIN `tabLMS Quiz` quiz ON quiz.name=item.parent
-		WHERE quiz.laboratory_origin IN ('sample','manual')
+		WHERE quiz.laboratory_origin IN ('sample','manual','trainer')
 		AND COALESCE(qr.source_image,'')='' AND COALESCE(qr.source_number,0)=0
 		ORDER BY qr.question"""
 	)
