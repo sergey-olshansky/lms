@@ -7,7 +7,7 @@
 			]"
 		/>
 		<main class="workspace study stack">
-			<div class="between">
+			<div class="between lab-header">
 				<div>
 					<h1>{{ examName }} по химии</h1>
 					<p class="meta">
@@ -20,22 +20,28 @@
 						}}
 					</p>
 				</div>
-				<button v-if="canAuthor" type="button" @click="showPdfImport = true">
-					<span class="lucide-file-up size-4" aria-hidden="true" />
-					{{ __('Import PDF Trainer') }}
-				</button>
-			</div>
-			<div class="exams" role="group" aria-label="Экзамен">
 				<button
-					v-for="code in ['ege', 'oge']"
-					:key="code"
-					:aria-pressed="code === exam"
-					:class="{ primary: code === exam }"
-					:disabled="busy"
-					@click="$emit('exam', code)"
+					v-if="canAuthor"
+					class="import-pdf"
+					type="button"
+					@click="showPdfImport = true"
 				>
-					{{ code === 'oge' ? 'ОГЭ' : 'ЕГЭ' }}
+					<span class="lucide-file-up size-4" aria-hidden="true" />
+					<span class="import-name">{{ __('Import PDF Trainer') }}</span
+					><span class="import-short">Импорт PDF</span>
 				</button>
+				<div class="exams" role="group" aria-label="Экзамен">
+					<button
+						v-for="code in ['ege', 'oge']"
+						:key="code"
+						:aria-pressed="code === exam"
+						:class="{ primary: code === exam }"
+						:disabled="busy"
+						@click="$emit('exam', code)"
+					>
+						{{ code === 'oge' ? 'ОГЭ' : 'ЕГЭ' }}
+					</button>
+				</div>
 			</div>
 			<p role="alert" v-if="error && !modal" class="warn">{{ error }}</p>
 			<template v-if="catalog">
@@ -128,8 +134,9 @@
 				</template>
 				<div v-else class="layout">
 					<section class="stack min-w-0">
-						<div class="synthesis" ref="heading">
+						<div ref="heading" class="synthesis">
 							<select
+								v-if="!selectedOnly"
 								v-model="source"
 								aria-label="Компоненты"
 								:class="{ gold: source === fi }"
@@ -142,53 +149,52 @@
 									{{ mark(s) }} {{ s }} · {{ fmt(volume(s)) }} зад.
 								</option>
 							</select>
-						</div>
-						<div class="between topic-heading">
-							<div>
-								<h2>№ {{ range(slot) }} · {{ topics[slot] }}</h2>
-								<p class="topic-volume meta">
-									<template v-if="counts[slot].total">
-										{{ quantity(slot)
-										}}<template v-if="size(slot) > 1">
-											по {{ size(slot) }} задания</template
+							<div class="between topic-heading">
+								<div>
+									<h2>№ {{ range(slot) }} · {{ topics[slot] }}</h2>
+									<p class="topic-volume meta">
+										<template v-if="selectedOnly"
+											>В тренажёре по теме · {{ selectedCount(slot) }}</template
 										>
-										<template
-											v-if="
-												(variant || blockSize(blockStart(slot)) === 1) &&
-												(oge
-													? slot < 20 && counts[slot].total
-													: counts[slot].ready < counts[slot].total)
-											"
+										<template v-else-if="counts[slot].total">
+											{{ quantity(slot)
+											}}<template v-if="size(slot) > 1">
+												по {{ size(slot) }} задания</template
+											>
+											<template
+												v-if="
+													(variant || blockSize(blockStart(slot)) === 1) &&
+													(oge
+														? slot < 20 && counts[slot].total
+														: counts[slot].ready < counts[slot].total)
+												"
+											>
+												· {{ fmt(counts[slot].ready) }} с подтверждёнными
+												ключами</template
+											>
+										</template>
+										<template v-else
+											>В этом источнике нет заданий по теме</template
 										>
-											· {{ fmt(counts[slot].ready) }} с подтверждёнными
-											ключами</template
-										>
-									</template>
-									<template v-else
-										>В этом источнике нет заданий по теме</template
-									>
-								</p>
+									</p>
+								</div>
+								<button
+									v-if="selectedOnly"
+									:disabled="busy"
+									@click="focus(slot)"
+								>
+									<span class="lucide-plus size-4" aria-hidden="true" />Добавить
+									из банка
+								</button>
+								<input
+									v-else
+									type="search"
+									v-model="query"
+									placeholder="Текст или ID"
+									aria-label="Найти задание в теме"
+								/>
 							</div>
-							<input
-								type="search"
-								v-model="query"
-								placeholder="Текст или ID"
-								aria-label="Найти задание в теме"
-							/>
 						</div>
-						<button
-							v-if="!variant && (selectedOnly || selectedCount(slot))"
-							class="selected-only"
-							:aria-pressed="selectedOnly"
-							@click="toggleSelected"
-							:disabled="busy"
-						>
-							{{
-								selectedOnly
-									? 'Все задания темы'
-									: 'В составе по теме · ' + selectedCount(slot)
-							}}
-						</button>
 						<small
 							v-if="query.trim() && !loading && found !== null"
 							role="status"
@@ -252,7 +258,7 @@
 					>
 						<div class="between meter">
 							<span class="lucide-flask-conical size-5" aria-hidden="true" />
-							<h2>Состав</h2>
+							<h2>{{ variant ? 'Состав' : 'Тренажёр' }}</h2>
 							<strong role="status">{{
 								variant ? total + ' из ' + maximum : 'Всего · ' + total
 							}}</strong>
@@ -305,6 +311,30 @@
 						<div v-if="variant" class="track" aria-hidden="true">
 							<div :style="{ width: (total / maximum) * 100 + '%' }" />
 						</div>
+						<div
+							v-else-if="total"
+							class="chosen"
+							role="group"
+							aria-label="Выбранные темы"
+						>
+							<button
+								v-for="n in chosenTopics"
+								:key="n"
+								:aria-pressed="selectedOnly && slot === n"
+								:disabled="busy"
+								:aria-label="
+									'Посмотреть № ' +
+									n +
+									' · ' +
+									topics[n] +
+									' · ' +
+									selectedCount(n)
+								"
+								@click="focus(n, true)"
+							>
+								№ {{ n }} × {{ selectedCount(n) }}
+							</button>
+						</div>
 						<div id="topic-list">
 							<template v-for="(part, i) in parts" :key="i">
 								<h3 class="between">
@@ -313,7 +343,7 @@
 											? 'Часть 2 · Развёрнутый ответ'
 											: 'Часть 1 · Краткий ответ'
 									}}</span
-									><span>{{ variant ? 'Доступно' : 'Взято / есть' }}</span>
+									><span>{{ variant ? 'Доступно' : 'В составе' }}</span>
 								</h3>
 								<button
 									v-for="n in part"
@@ -323,7 +353,7 @@
 									:aria-label="description(n)"
 									:title="description(n)"
 									:disabled="busy || (!counts[n].total && !selectedCount(n))"
-									@click="focus(n)"
+									@click="focus(n, !variant && !counts[n].total)"
 								>
 									<span
 										class="number"
@@ -342,14 +372,9 @@
 											>{{ mark(cart[n].source) }} </span
 										>{{ topics[n] }}</span
 									>
-									<b
-										><template v-if="!variant"
-											><span :class="{ accent: selectedCount(n) }">{{
-												selectedCount(n)
-											}}</span>
-											/ </template
-										>{{ fmt(counts[n].total) }}</b
-									>
+									<b :class="{ accent: !variant && selectedCount(n) }">{{
+										variant ? fmt(counts[n].total) : selectedCount(n) || '—'
+									}}</b>
 								</button>
 							</template>
 						</div>
@@ -383,30 +408,39 @@
 		<StudyDialog
 			v-if="modal"
 			:title="modal"
-			:class="{ wide: previewRows.length, planning: synthesizing }"
+			:class="{
+				wide: previewRows.length,
+				planning: synthesizing,
+				trainer: modal === trainerTitle,
+			}"
 			@close="close"
 		>
 			<div class="stack">
 				<p v-if="error" class="warn" role="alert">{{ error }}</p>
-				<fieldset v-if="synthesizing" class="publishers" :disabled="busy">
-					<legend>Источники</legend>
-					<Checkbox
-						label="Все источники"
-						:model-value="selectedSources.length === sources.length"
-						:indeterminate="
-							selectedSources.length > 0 &&
-							selectedSources.length < sources.length
-						"
-						@update:model-value="selectedSources = $event ? [...sources] : []"
-					/>
-					<Checkbox
-						v-for="name in sources"
-						:key="name"
-						:label="name"
-						:model-value="selectedSources.includes(name)"
-						@update:model-value="setSource(name, $event)"
-					/>
-				</fieldset>
+				<details v-if="synthesizing" open class="source-panel">
+					<summary>
+						Источники
+						<span>{{ selectedSources.length }} из {{ sources.length }}</span>
+					</summary>
+					<fieldset class="publishers" :disabled="busy" aria-label="Источники">
+						<Checkbox
+							label="Все источники"
+							:model-value="selectedSources.length === sources.length"
+							:indeterminate="
+								selectedSources.length > 0 &&
+								selectedSources.length < sources.length
+							"
+							@update:model-value="selectedSources = $event ? [...sources] : []"
+						/>
+						<Checkbox
+							v-for="name in sources"
+							:key="name"
+							:label="name"
+							:model-value="selectedSources.includes(name)"
+							@update:model-value="setSource(name, $event)"
+						/>
+					</fieldset>
+				</details>
 				<p
 					v-if="synthesizing && !selectedSources.length"
 					role="alert"
@@ -495,7 +529,11 @@
 						Сохранить
 					</button>
 				</template>
-				<button v-if="!previewRows.length" @click="close" :disabled="busy">
+				<button
+					v-if="!previewRows.length && modal !== trainerTitle"
+					@click="close"
+					:disabled="busy"
+				>
 					Отмена
 				</button>
 			</div>
@@ -614,11 +652,6 @@ function toggleMode() {
 	error.value = ''
 	focus(blockStart(slot.value))
 }
-function toggleSelected() {
-	selectedOnly.value = !selectedOnly.value
-	query.value = ''
-	load()
-}
 const more = ref(false),
 	rows = ref([]),
 	loading = ref(false),
@@ -696,6 +729,7 @@ const keys = computed(() =>
 )
 const selectedCount = (n) =>
 	variant.value ? Number(!!cart.value[n]) : training.value[n]?.length || 0
+const chosenTopics = computed(() => numbers.value.filter(selectedCount))
 const picked = (row) =>
 	variant.value
 		? cart.value[row.slot]?.id === row.id
@@ -985,6 +1019,13 @@ onMounted(() => {
 })
 </script>
 <style scoped>
+.import-pdf {
+	order: 1;
+	margin-left: auto;
+}
+.import-short {
+	display: none;
+}
 .exams {
 	display: flex;
 	gap: 8px;
@@ -1086,9 +1127,7 @@ label input {
 .lab .panel {
 	background: var(--surface-base);
 }
-.synthesis p {
-	grid-column: 1/-1;
-}
+
 .topic-heading > div {
 	flex: 1 1 270px;
 }
@@ -1138,22 +1177,48 @@ label input {
 .lab .browse {
 	display: none;
 }
-.publishers {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 10px 18px;
+.source-panel {
 	border: 1px solid var(--outline-gray-2);
 	border-radius: 10px;
-	padding: 10px 14px 14px;
+	padding: 0 14px;
+}
+.source-panel summary {
+	padding: 10px 0;
+	cursor: pointer;
+	font-weight: 600;
+}
+.source-panel summary span {
+	float: right;
+	color: var(--ink-gray-6);
+	font-weight: 400;
+}
+.publishers {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 10px;
+	padding: 2px 0 14px;
 	min-width: 0;
+}
+.chosen {
+	display: flex;
+	gap: 6px;
+	padding: 2px 12px 8px;
+	overflow-x: auto;
+	flex: none;
+}
+.lab .chosen button {
+	flex: none;
+	padding: 6px 10px;
+	font-size: 13px;
+}
+.lab .chosen button[aria-pressed='true'] {
+	color: var(--ink-teal-7);
+	border-color: currentColor;
+	background: var(--surface-teal-1);
 }
 /* The tutor theme overrides the background of Frappe UI's checked controls. */
 .lab .publishers :deep([data-slot='control']:is(:checked, :indeterminate)) {
 	background-color: var(--ink-teal-7);
-}
-.publishers legend {
-	font-weight: 600;
-	padding-inline: 5px;
 }
 .mode-bar {
 	display: flex;
@@ -1192,6 +1257,18 @@ label input {
 }
 .study.dialog.planning {
 	width: min(650px, calc(100vw - 24px));
+}
+.study.dialog.trainer[open],
+.trainer > .stack {
+	display: flex;
+	flex-direction: column;
+}
+.trainer > .stack {
+	min-height: 0;
+	gap: 10px;
+}
+.trainer .source-panel {
+	flex: none;
 }
 .track {
 	height: 4px;
@@ -1327,6 +1404,9 @@ label input {
 	.layout:has(.complete) .synthesis {
 		scroll-margin-top: calc(var(--header-frame-h, 3rem) + 182px);
 	}
+	.layout:has(.chosen) .synthesis {
+		scroll-margin-top: calc(var(--header-frame-h, 3rem) + 222px);
+	}
 	.lab .meter {
 		padding: 6px 12px;
 	}
@@ -1348,6 +1428,37 @@ label input {
 	}
 }
 @media (max-width: 620px) {
+	.lab-header > div:first-child {
+		flex-basis: 100%;
+	}
+	.lab .lab-header {
+		gap: 8px;
+	}
+	.import-short {
+		display: inline;
+	}
+	.import-name {
+		display: none;
+	}
+	.publishers {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 12px 6px;
+	}
+	.source-panel {
+		padding: 0 10px;
+	}
+	.study.dialog.trainer {
+		max-height: calc(100dvh - 24px);
+		padding-bottom: 14px;
+	}
+	.lab .topic-heading > div {
+		flex-basis: 180px;
+	}
+	.lab .topic-heading button {
+		font-size: 13px;
+		padding: 8px;
+	}
+
 	.study.workspace {
 		padding: 14px 12px 72px;
 	}
@@ -1383,6 +1494,37 @@ label input {
 	}
 	.lab .meter h2 {
 		font-size: 16px;
+	}
+}
+@media (max-width: 360px) {
+	.lab .meter > span,
+	.lab .synthesize span {
+		display: none;
+	}
+	.lab .meter {
+		padding-inline: 8px;
+	}
+	.lab .meter h2,
+	.lab .meter strong {
+		font-size: 14px;
+	}
+	.lab nav {
+		gap: 6px;
+	}
+	.lab nav button {
+		font-size: 12px;
+	}
+}
+@media (max-height: 680px) {
+	.trainer .publishers {
+		max-height: 96px;
+		overflow-y: auto;
+	}
+	.trainer > .stack {
+		gap: 4px;
+	}
+	.trainer :deep(header.between) {
+		padding-block: 6px;
 	}
 }
 </style>

@@ -1,8 +1,15 @@
 <template>
-	<div class="stack">
+	<div class="planner">
 		<div class="between">
-			<p class="meta">Вопросов по темам</p>
-			<button class="link" :disabled="busy" @click="targets = {}">
+			<button
+				class="link"
+				:aria-pressed="!!review"
+				:disabled="!chosen.length && !review"
+				@click="review = review ? null : chosen"
+			>
+				{{ review ? 'Показать все темы' : 'Выбранные темы · ' + chosen.length }}
+			</button>
+			<button class="link" :disabled="busy || !chosen.length" @click="reset">
 				Обнулить
 			</button>
 		</div>
@@ -11,7 +18,7 @@
 				<span>№</span><span>Тема</span><span>Есть</span><span>Взять</span>
 			</div>
 			<label
-				v-for="n in numbers"
+				v-for="n in review || numbers"
 				:key="n"
 				class="plan-row"
 				:class="{ active: targets[n] > 0 }"
@@ -29,7 +36,7 @@
 					:aria-label="'Количество заданий № ' + n"
 					:aria-invalid="invalid(n)"
 					v-model.number="targets[n]"
-					:disabled="busy || !limit(n)"
+					:disabled="busy || (!limit(n) && !amount(n))"
 					placeholder="0"
 				/>
 			</label>
@@ -38,8 +45,8 @@
 			Для № {{ bad }} укажите целое число от 0 до {{ limit(bad) }}.
 		</p>
 		<p v-if="existing" class="meta">
-			В составе уже {{ existing }}. При дополнении выбранные вручную задания
-			сохранятся. Сборка заново заменит весь состав.
+			Уже в составе · {{ existing }}. «Дополнить» сохранит эти задания, «Собрать
+			заново» заменит их.
 		</p>
 		<div class="between">
 			<strong role="status">Всего вопросов · {{ total }}</strong>
@@ -85,6 +92,9 @@ const existing = computed(() =>
 	props.numbers.reduce((sum, n) => sum + selected(n).length, 0),
 )
 const amount = (n) => targets.value[n] || 0
+// Keep the same rows while someone clears a field to type a new value.
+const review = ref(null)
+const chosen = computed(() => props.numbers.filter((n) => amount(n) !== 0))
 const total = computed(() =>
 	props.numbers.reduce((sum, n) => sum + amount(n), 0),
 )
@@ -106,6 +116,10 @@ const canReplace = computed(
 		total.value > 0 &&
 		props.numbers.every((n) => amount(n) <= props.counts[n].total),
 )
+function reset() {
+	targets.value = {}
+	review.value = null
+}
 function submit(keep) {
 	emit(
 		'synthesize',
@@ -117,6 +131,18 @@ function submit(keep) {
 }
 </script>
 <style scoped>
+.planner {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-height: 0;
+}
+.planner .link[aria-pressed='true'] {
+	text-decoration: underline;
+}
+.planner .between {
+	flex: none;
+}
 .inline-row button {
 	padding: 9px 12px;
 	border: 1px solid var(--outline-gray-2);
@@ -128,7 +154,7 @@ function submit(keep) {
 	color: var(--surface-base);
 }
 .plan {
-	max-height: clamp(190px, 90dvh - 410px, 48dvh);
+	min-height: 148px;
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	border: 1px solid var(--outline-gray-2);
@@ -162,17 +188,43 @@ function submit(keep) {
 .study .plan-row input.field {
 	margin: 0;
 	padding: 6px 2px;
+	text-align: center;
+	appearance: textfield;
 	width: 100%;
+}
+.plan-row input::-webkit-inner-spin-button {
+	appearance: none;
 }
 .study .plan-row input.field[aria-invalid='true'] {
 	border-color: var(--ink-red-6);
 }
 @media (max-width: 500px) {
+	.planner {
+		gap: 6px;
+	}
+	.planner .inline-row button {
+		font-size: 14px;
+	}
+	.planner strong {
+		font-size: 14px;
+	}
 	.plan-row {
 		grid-template-columns: 20px minmax(0, 1fr) 32px 48px;
 		gap: 5px;
 		padding-inline: 6px;
 		font-size: 13px;
+	}
+}
+@media (max-height: 680px) {
+	.planner .inline-row button {
+		padding: 8px;
+		font-size: 13px;
+	}
+	.plan {
+		min-height: 110px;
+	}
+	.planner .meta {
+		font-size: 12px;
 	}
 }
 </style>

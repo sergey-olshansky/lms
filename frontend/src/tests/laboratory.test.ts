@@ -461,6 +461,13 @@ it('synthesizes 10 first, 10 third and 15 seventh questions from the selected so
 	expect(page.get('.inline-row .primary').attributes('disabled')).toBeDefined()
 	await inputs[6].setValue(15)
 	expect(page.text()).toContain('Всего вопросов · 35')
+	await page.get('.planner .link').trigger('click')
+	expect(
+		page.findAll<HTMLInputElement>('.plan input').map((field) => field.element.value),
+	).toEqual(['10', '10', '15'])
+	await inputs[2].setValue('')
+	expect(page.findAll('.plan input')).toHaveLength(3)
+	await inputs[2].setValue(10)
 	const counts = [
 		{ slot: 1, count: 10 },
 		{ slot: 3, count: 10 },
@@ -482,6 +489,16 @@ it('synthesizes 10 first, 10 third and 15 seventh questions from the selected so
 		counts,
 	})
 	expect(page.get('.meter').text()).toContain('Всего · 35')
+	const topics = page.findAll('.chosen button')
+	expect(topics.map((b) => b.text())).toEqual([
+		'№ 1 × 10',
+		'№ 3 × 10',
+		'№ 7 × 15',
+	])
+	mocks.call.mockResolvedValueOnce([])
+	await topics[2].trigger('click')
+	await flushPromises()
+	expect(page.get('.topic-volume').text()).toContain('В тренажёре по теме · 15')
 	expect(page.get('.footer .primary').attributes('disabled')).toBeUndefined()
 	mocks.call.mockResolvedValueOnce([])
 	await page.get('.footer button').trigger('click')
@@ -528,6 +545,9 @@ it('starts both synthesis dialogs with all publishers and recalculates limits fr
 		selected_sources: ['Другой'],
 		counts: [{ slot: 1, count: 1 }],
 	})
+	expect(page.find('.synthesis select').exists()).toBe(false)
+	await page.get('.topic-heading button').trigger('click')
+	await flushPromises()
 	expect(page.get<HTMLSelectElement>('.synthesis select').element.value).toBe(
 		'ФИПИ',
 	)
