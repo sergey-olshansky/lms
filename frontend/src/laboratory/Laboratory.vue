@@ -1147,6 +1147,10 @@ label input {
 	padding: 10px 14px 14px;
 	min-width: 0;
 }
+/* The tutor theme overrides the background of Frappe UI's checked controls. */
+.lab .publishers :deep([data-slot='control']:is(:checked, :indeterminate)) {
+	background-color: var(--ink-teal-7);
+}
 .publishers legend {
 	font-weight: 600;
 	padding-inline: 5px;
