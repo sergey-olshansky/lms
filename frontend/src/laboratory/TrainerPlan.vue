@@ -1,26 +1,11 @@
 <template>
 	<div class="stack">
 		<div class="between">
-			<select
-				class="field"
-				:value="source"
-				:disabled="busy"
-				aria-label="Источник для тренажёра"
-				@change="emit('source', $event.target.value)"
-			>
-				<option value="">Все компоненты</option>
-				<option v-for="name in sources" :key="name" :value="name">
-					{{ name }}
-				</option>
-			</select>
+			<p class="meta">Вопросов по темам</p>
 			<button class="link" :disabled="busy" @click="targets = {}">
 				Обнулить
 			</button>
 		</div>
-		<p class="meta">
-			Укажите итоговое число вопросов по каждой теме. Оставьте поле пустым,
-			чтобы пропустить тему.
-		</p>
 		<div class="plan">
 			<div class="plan-row meta">
 				<span>№</span><span>Тема</span><span>Есть</span><span>Взять</span>
@@ -84,11 +69,10 @@ const props = defineProps({
 	topics: Object,
 	counts: Object,
 	selection: Object,
-	source: String,
 	sources: Array,
 	busy: Boolean,
 })
-const emit = defineEmits(['synthesize', 'source'])
+const emit = defineEmits(['synthesize'])
 const selected = (n) => props.selection[n] || []
 const targets = ref(
 	Object.fromEntries(
@@ -106,8 +90,7 @@ const total = computed(() =>
 )
 const limit = (n) =>
 	props.counts[n].total +
-	selected(n).filter((row) => props.source && row.source !== props.source)
-		.length
+	selected(n).filter((row) => !props.sources.includes(row.source)).length
 const invalid = (n) =>
 	!Number.isInteger(amount(n)) || amount(n) < 0 || amount(n) > limit(n)
 const bad = computed(() => props.numbers.find(invalid))
@@ -144,12 +127,8 @@ function submit(keep) {
 	background: var(--ink-teal-7);
 	color: var(--surface-base);
 }
-select.field {
-	max-width: 65%;
-	appearance: auto;
-}
 .plan {
-	max-height: 46dvh;
+	max-height: clamp(190px, 90dvh - 410px, 48dvh);
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	border: 1px solid var(--outline-gray-2);

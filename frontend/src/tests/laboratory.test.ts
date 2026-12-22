@@ -13,6 +13,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock('vue-router', () => ({ useRouter: () => mocks }))
 vi.mock('frappe-ui', () => ({
 	call: mocks.call,
+	Checkbox: {
+		props: ['modelValue', 'label'],
+		template: '<label><input type="checkbox" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />{{label}}</label>',
+	},
 	toast: { success: vi.fn(), error: vi.fn() },
 }))
 vi.mock('@/components/Layouts/pages/PageHeader.vue', () => ({
@@ -474,7 +478,7 @@ it('synthesizes 10 first, 10 third and 15 seventh questions from the selected so
 	await flushPromises()
 	expect(mocks.call).toHaveBeenCalledWith('lms.lms.laboratory.api.synthesize', {
 		keys: [{ slot: 1, id: 'A' }],
-		source: 'ФИПИ',
+		selected_sources: ['ФИПИ'],
 		counts,
 	})
 	expect(page.get('.meter').text()).toContain('Всего · 35')
@@ -485,6 +489,47 @@ it('synthesizes 10 first, 10 third and 15 seventh questions from the selected so
 	expect(mocks.call).toHaveBeenLastCalledWith(
 		'lms.lms.laboratory.api.preview',
 		{ trainer: 1, keys: entries.map(({ slot, id }) => ({ slot, id })) },
+	)
+	page.unmount()
+})
+
+it('starts both synthesis dialogs with all publishers and recalculates limits from the checkboxes', async () => {
+	const page = mountPage()
+	await flushPromises()
+	await page.get('aside .synthesize').trigger('click')
+	const boxes = () => page.findAll<HTMLInputElement>('.publishers input')
+	expect(boxes().map((b) => b.element.checked)).toEqual([true, true, true])
+	await boxes()[0].setValue(false)
+	expect(page.text()).toContain('Выберите хотя бы один источник')
+	await boxes()[2].setValue(true)
+	expect(page.text()).toContain('покрывают 4 из 34')
+	await page
+		.findAll('button')
+		.find((b) => b.text() === 'Отмена')!
+		.trigger('click')
+	await page.get('[role=switch]').trigger('click')
+	await flushPromises()
+	await page.get('aside .synthesize').trigger('click')
+	expect(boxes().every((b) => b.element.checked)).toBe(true)
+	const input = page.get('.plan input')
+	expect(input.attributes('max')).toBe('21')
+	await input.setValue(12)
+	await boxes()[1].setValue(false)
+	expect(input.attributes('max')).toBe('10')
+	expect(page.get('.inline-row .primary').attributes('disabled')).toBeDefined()
+	await input.setValue(1)
+	mocks.call
+		.mockResolvedValueOnce([{ slot: 1, id: 'Z', source: 'Другой' }])
+		.mockResolvedValueOnce([])
+	await page.get('.inline-row .primary').trigger('click')
+	await flushPromises()
+	expect(mocks.call).toHaveBeenCalledWith('lms.lms.laboratory.api.synthesize', {
+		keys: [],
+		selected_sources: ['Другой'],
+		counts: [{ slot: 1, count: 1 }],
+	})
+	expect(page.get<HTMLSelectElement>('.synthesis select').element.value).toBe(
+		'ФИПИ',
 	)
 	page.unmount()
 })

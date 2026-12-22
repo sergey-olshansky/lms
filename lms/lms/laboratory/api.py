@@ -108,8 +108,21 @@ def preview(keys: list, exam: str = "ege", trainer: int = 0):
 
 
 @frappe.whitelist()
-def synthesize(keys: list, source: str = "", exam: str = "ege", counts: list | None = None):
+def synthesize(
+	keys: list,
+	source: str = "",
+	exam: str = "ege",
+	counts: list | None = None,
+	selected_sources: list | None = None,
+):
 	with _catalog(exam) as db:
+		if selected_sources is not None:
+			if source or not isinstance(selected_sources, list) or not selected_sources:
+				raise ValueError
+			available = {row[0] for row in db.execute("SELECT DISTINCT source FROM entries WHERE slot>0")}
+			if not all(isinstance(s, str) and s in available for s in selected_sources):
+				raise ValueError
+			source = set(selected_sources)
 		entries = (
 			drills.synthesize(db, keys, counts, source, exam)
 			if counts is not None

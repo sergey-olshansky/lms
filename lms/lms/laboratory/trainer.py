@@ -86,13 +86,7 @@ def synthesize(db, keys, counts, source, exam):
 		if len(chosen[number]) == count:
 			continue
 		slot, _ = position(number, exam)
-		candidates = [
-			row[0]
-			for row in db.execute(
-				"SELECT id FROM entries WHERE slot=? AND (?='' OR source=?)",
-				(slot, source, source),
-			)
-		]
+		candidates = bank.candidate_ids(db, slot, source)
 		if count > len(candidates) + len(chosen[number]):
 			raise InsufficientQuestions(number)
 		random.shuffle(candidates)

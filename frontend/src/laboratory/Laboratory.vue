@@ -142,10 +142,6 @@
 									{{ mark(s) }} {{ s }} · {{ fmt(volume(s)) }} зад.
 								</option>
 							</select>
-							<p v-if="variant && !canReplace" class="meta">
-								Банк покрывает {{ coverage }} из {{ maximum }} номеров. Для
-								полной сборки выберите все компоненты.
-							</p>
 						</div>
 						<div class="between topic-heading">
 							<div>
@@ -297,9 +293,7 @@
 							<button
 								class="primary synthesize"
 								:aria-label="variant ? variantTitle : trainerTitle"
-								:disabled="
-									busy || (variant ? !canFill && !canReplace : !coverage)
-								"
+								:disabled="busy"
 								@click="openSynthesis"
 							>
 								<span
@@ -389,11 +383,37 @@
 		<StudyDialog
 			v-if="modal"
 			:title="modal"
-			:class="{ wide: previewRows.length, planning: modal === trainerTitle }"
+			:class="{ wide: previewRows.length, planning: synthesizing }"
 			@close="close"
 		>
 			<div class="stack">
 				<p v-if="error" class="warn" role="alert">{{ error }}</p>
+				<fieldset v-if="synthesizing" class="publishers" :disabled="busy">
+					<legend>Источники</legend>
+					<Checkbox
+						label="Все источники"
+						:model-value="selectedSources.length === sources.length"
+						:indeterminate="
+							selectedSources.length > 0 &&
+							selectedSources.length < sources.length
+						"
+						@update:model-value="selectedSources = $event ? [...sources] : []"
+					/>
+					<Checkbox
+						v-for="name in sources"
+						:key="name"
+						:label="name"
+						:model-value="selectedSources.includes(name)"
+						@update:model-value="setSource(name, $event)"
+					/>
+				</fieldset>
+				<p
+					v-if="synthesizing && !selectedSources.length"
+					role="alert"
+					class="warn"
+				>
+					Выберите хотя бы один источник.
+				</p>
 				<template v-if="manual">
 					<p class="warn" role="alert">
 						Нет подтверждённых ключей для № {{ manual.numbers.join(', ') }}.
@@ -428,16 +448,20 @@
 					v-else-if="modal === trainerTitle"
 					:numbers="numbers"
 					:topics="topics"
-					:counts="counts"
+					:counts="synthesisCounts"
 					:selection="training"
-					:sources="sources"
-					@source="source = $event"
-					:source="source"
+					:sources="selectedSources"
 					:busy="busy"
 					@synthesize="generate"
 				/>
 				<template v-else-if="modal === variantTitle">
-					<p class="meta">{{ source || 'Все компоненты' }}</p>
+					<p class="warn" v-if="selectedSources.length && !canReplace">
+						Выбранные источники покрывают {{ coverage }} из
+						{{ maximum }} номеров.
+						<template v-if="!canFill"
+							>Добавьте другие источники для полной сборки.</template
+						>
+					</p>
 					<p>Заполнено {{ total }} из {{ maximum }}</p>
 					<button
 						class="primary"
@@ -495,7 +519,7 @@ import {
 	nextTick,
 } from 'vue'
 import { useRouter } from 'vue-router'
-import { call, toast } from 'frappe-ui'
+import { call, toast, Checkbox } from 'frappe-ui'
 import PageHeader from '@/components/Layouts/pages/PageHeader.vue'
 import ImportChemedgePdfTrainerModal from '@/components/Modals/ImportChemedgePdfTrainerModal.vue'
 import StudyDialog from '@/components/Study/StudyDialog.vue'
@@ -570,7 +594,18 @@ const {
 const selectedOnly = ref(false)
 const variantTitle = 'Синтезировать вариант'
 const trainerTitle = 'Синтезировать тренажёр'
+const synthesizing = computed(() =>
+	[variantTitle, trainerTitle].includes(modal.value),
+)
+const selectedSources = ref([])
+function setSource(name, checked) {
+	selectedSources.value = checked
+		? [...selectedSources.value, name]
+		: selectedSources.value.filter((s) => s !== name)
+	error.value = ''
+}
 function openSynthesis() {
+	selectedSources.value = [...sources.value]
 	error.value = ''
 	modal.value = variant.value ? variantTitle : trainerTitle
 }
@@ -623,7 +658,7 @@ const topics = computed(() => ({
 				}),
 }))
 const sources = computed(() => [
-	...(oge && !catalog.value.slots.some((r) => r.source === fi) ? [] : [fi]),
+	...(catalog.value.slots.some((r) => r.source === fi) ? [fi] : []),
 	...new Set(catalog.value.slots.map((r) => r.source).filter((s) => s !== fi)),
 ])
 const sampleSources = computed(() => [
@@ -687,19 +722,25 @@ const volume = (s) =>
 		(sum, r) => sum + (!s || r.source === s ? blockSize(r.slot) * r.total : 0),
 		0,
 	)
-const counts = computed(() => {
+function countQuestions(include) {
 	const result = Object.fromEntries(
 		allNumbers.map((n) => [n, { total: 0, ready: 0 }]),
 	)
 	for (const row of catalog.value.slots) {
-		if (source.value && source.value !== row.source) continue
+		if (!include(row.source)) continue
 		for (let i = 0; i < blockSize(row.slot); i++) {
 			result[row.slot + i].total += row.total
 			result[row.slot + i].ready += row.ready
 		}
 	}
 	return result
-})
+}
+const counts = computed(() =>
+	countQuestions((s) => !source.value || s === source.value),
+)
+const synthesisCounts = computed(() =>
+	countQuestions((s) => selectedSources.value.includes(s)),
+)
 function quantity(n) {
 	const count = counts.value[n].total
 	const forms =
@@ -711,14 +752,14 @@ function quantity(n) {
 }
 const coverage = computed(() =>
 	numbers.value.reduce(
-		(sum, n) => sum + (counts.value[n].total ? size(n) : 0),
+		(sum, n) => sum + (synthesisCounts.value[n].total ? size(n) : 0),
 		0,
 	),
 )
 const canFill = computed(
 	() =>
 		total.value < maximum &&
-		numbers.value.every((n) => cart.value[n] || counts.value[n].total),
+		numbers.value.every((n) => cart.value[n] || synthesisCounts.value[n].total),
 )
 const canReplace = computed(() => coverage.value === maximum)
 const description = (n) =>
@@ -879,7 +920,7 @@ function generate(keep, counts) {
 		const items = await api('synthesize', {
 			keys: keep ? keys.value : [],
 			...(!variant.value && { counts }),
-			source: source.value,
+			selected_sources: selectedSources.value,
 		})
 		if (variant.value)
 			cart.value = Object.fromEntries(items.map((r) => [r.slot, r]))
@@ -1096,6 +1137,19 @@ label input {
 }
 .lab .browse {
 	display: none;
+}
+.publishers {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px 18px;
+	border: 1px solid var(--outline-gray-2);
+	border-radius: 10px;
+	padding: 10px 14px 14px;
+	min-width: 0;
+}
+.publishers legend {
+	font-weight: 600;
+	padding-inline: 5px;
 }
 .mode-bar {
 	display: flex;

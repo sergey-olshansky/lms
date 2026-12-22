@@ -207,3 +207,14 @@ class TestTrainer(unittest.TestCase):
 				trainer.synthesize(self.db, [], [dict(slot=1, count=count)], "extra", "ege")
 		with self.assertRaises(ValueError):
 			trainer.synthesize(self.db, [key], [dict(slot=7, count=2)], "bank", "ege")
+
+	def test_uses_only_requested_publishers_for_variants_and_trainers(self):
+		from . import trainer
+
+		self.db.execute("UPDATE entries SET source='third' WHERE id='7-17'")
+		allowed = {"extra", "third"}
+		self.assertEqual(bank.candidate_ids(self.db, 7, allowed), ["7-15", "7-16", "7-17"])
+		result = trainer.synthesize(self.db, [], [dict(slot=7, count=3)], allowed, "ege")
+		self.assertEqual({row["source"] for row in result}, allowed)
+		with self.assertRaises(trainer.InsufficientQuestions):
+			trainer.synthesize(self.db, [], [dict(slot=7, count=4)], allowed, "ege")
