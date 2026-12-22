@@ -62,6 +62,54 @@ class TestLaboratory(IntegrationTestCase):
 						self.assertNotIn(marker, str(payload))
 				frappe.set_user(teacher.name)
 
+	def test_trainer_uses_the_original_ordinal_for_repeated_third_questions(self):
+		from contextlib import nullcontext
+
+		from lms.lms.laboratory import sources
+
+		token = frappe.generate_hash(length=12)
+		teacher = BaseTestUtils._create_user(
+			f"trainer-{token}@example.com", "Lab", "Teacher", ["Course Creator"]
+		)
+		self.addCleanup(frappe.set_user, frappe.session.user)
+		frappe.set_user(teacher.name)
+
+		def read(db, key):
+			return dict(
+				id=key,
+				slot=1,
+				source="ФИПИ",
+				items=[
+					dict(label=str(n), marks=1, html=f"<p>{key} {n}</p>", sig=key + str(n), uid="")
+					for n in (1, 2, 3)
+				],
+			)
+
+		def grading(db, key, ordinal, item):
+			self.assertEqual(ordinal, 2)
+			return dict(answers=["42"], count=0, unordered=False) if key == "first" else None
+
+		keys = [dict(id=key, slot=3) for key in ("first", "second")]
+		with (
+			patch.object(api, "_catalog", return_value=nullcontext(None)),
+			patch.object(api.bank, "read", side_effect=read),
+			patch.object(api.bank, "grading", side_effect=grading),
+		):
+			preview = api.preview(keys, trainer=1)
+			self.assertEqual([row["items"][0]["mode"] for row in preview], ["input", "pending"])
+			self.assertEqual(api.create(keys, trainer=1, title=token), {"manual": ["2"]})
+			result = api.create(keys, trainer=1, title=token, allow_manual=1)
+		quiz = frappe.get_doc("LMS Quiz", result["name"])
+		self.assertEqual(quiz.laboratory_origin, "trainer")
+		self.assertEqual(quiz_catalog.organize(quiz, dry_run=True), "ЕГЭ · Тренажёры")
+		self.assertEqual(len(quiz.questions), 2)
+		for index, question in enumerate(quiz.questions):
+			ref = frappe.get_doc("LMS Quiz Reference", question.question)
+			key = keys[index]["id"]
+			item = read(None, key)["items"][2]
+			self.assertEqual(ref.source_token, sources.token(key, 2, api.bank.identity(item)))
+			self.assertEqual(ref.manual_only, index)
+
 	def test_oge_grading_and_group(self):
 		from lms.lms.doctype.lms_quiz.lms_quiz import process_results
 		from lms.lms.laboratory import oge

@@ -101,7 +101,10 @@ def organize(doc, method=None, *, run=None, dry_run=False):
 	)
 	if getattr(doc, "laboratory_origin", None):
 		exam = "ОГЭ" if doc.laboratory_origin.startswith("oge_") else "ЕГЭ"
-		kind, title, slot = "variant", f"Варианты {exam}", 0
+		if doc.laboratory_origin in ("trainer", "oge_trainer"):
+			kind, title, slot = "drill", f"{exam} · Тренажёры", 0
+		else:
+			kind, title, slot = "variant", f"Варианты {exam}", 0
 	if dry_run:
 		return title
 	key = normalize(title)

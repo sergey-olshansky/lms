@@ -12,9 +12,11 @@
 					<h1>{{ examName }} по химии</h1>
 					<p class="meta">
 						{{
-							oge
-								? '23 задания · 180 минут · 38 баллов'
-								: '34 задания · 210 минут'
+							!variant
+								? 'Тренажёр · свободный состав'
+								: oge
+									? '23 задания · 180 минут · 38 баллов'
+									: '34 задания · 210 минут'
 						}}
 					</p>
 				</div>
@@ -38,8 +40,9 @@
 			<p role="alert" v-if="error && !modal" class="warn">{{ error }}</p>
 			<template v-if="catalog">
 				<p v-if="oge" class="meta">
-					№ 18–19 выбираются вместе. № 20–23 — решение от руки. Опыт № 23
-					проводят только с учителем в оборудованном кабинете после инструктажа.
+					<template v-if="variant">№ 18–19 выбираются вместе. </template> №
+					20–23 — решение от руки. Опыт № 23 проводят только с учителем в
+					оборудованном кабинете после инструктажа.
 				</p>
 				<nav>
 					<button
@@ -139,17 +142,7 @@
 									{{ mark(s) }} {{ s }} · {{ fmt(volume(s)) }} зад.
 								</option>
 							</select>
-							<button
-								class="primary"
-								:disabled="busy || (!canFill && !canReplace)"
-								@click="total ? (modal = 'Синтез теста') : generate(false)"
-							>
-								<span
-									class="lucide-shuffle size-4"
-									aria-hidden="true"
-								/>Синтезировать тест
-							</button>
-							<p v-if="!canReplace" class="meta">
+							<p v-if="variant && !canReplace" class="meta">
 								Банк покрывает {{ coverage }} из {{ maximum }} номеров. Для
 								полной сборки выберите все компоненты.
 							</p>
@@ -165,9 +158,10 @@
 										>
 										<template
 											v-if="
-												oge
+												(variant || blockSize(blockStart(slot)) === 1) &&
+												(oge
 													? slot < 20 && counts[slot].total
-													: counts[slot].ready < counts[slot].total
+													: counts[slot].ready < counts[slot].total)
 											"
 										>
 											· {{ fmt(counts[slot].ready) }} с подтверждёнными
@@ -186,6 +180,19 @@
 								aria-label="Найти задание в теме"
 							/>
 						</div>
+						<button
+							v-if="!variant && (selectedOnly || selectedCount(slot))"
+							class="selected-only"
+							:aria-pressed="selectedOnly"
+							@click="toggleSelected"
+							:disabled="busy"
+						>
+							{{
+								selectedOnly
+									? 'Все задания темы'
+									: 'В составе по теме · ' + selectedCount(slot)
+							}}
+						</button>
 						<small
 							v-if="query.trim() && !loading && found !== null"
 							role="status"
@@ -197,20 +204,19 @@
 							v-for="row in rows"
 							:key="row.id"
 							class="panel stack"
-							:class="{ picked: cart[slot]?.id === row.id }"
+							:class="{ picked: picked(row) }"
 						>
 							<div class="between">
 								<div>
-									<strong v-if="cart[slot]?.id === row.id"
-										>✓ В составе · </strong
+									<strong v-if="picked(row)">✓ В составе · </strong
 									><span :class="{ goldText: row.source === fi }"
 										>{{ mark(row.source) }} {{ row.source }}</span
 									>
 									<small>{{ row.id }}</small>
 								</div>
 								<button
-									v-if="cart[slot]?.id === row.id"
-									@click="remove"
+									v-if="picked(row)"
+									@click="remove(row)"
 									:disabled="busy"
 								>
 									Убрать
@@ -221,7 +227,7 @@
 									:disabled="busy"
 									@click="choose(row)"
 								>
-									{{ cart[slot] ? 'Заменить' : 'В состав' }}
+									{{ variant && cart[slot] ? 'Заменить' : 'В состав' }}
 								</button>
 							</div>
 							<Questions :items="row.items" />
@@ -230,7 +236,7 @@
 							v-if="
 								counts[slot].total &&
 								!loading &&
-								!rows.some((r) => r.id !== cart[slot]?.id)
+								(variant ? !rows.some((r) => !picked(r)) : !rows.length)
 							"
 						>
 							Нет других заданий. Измените источник или поисковый запрос.
@@ -245,13 +251,15 @@
 						:class="{
 							gold: allGold,
 							expanded: browse,
-							complete: total === maximum,
+							complete: canSave,
 						}"
 					>
 						<div class="between meter">
 							<span class="lucide-flask-conical size-5" aria-hidden="true" />
 							<h2>Состав</h2>
-							<strong role="status">{{ total }} из {{ maximum }}</strong>
+							<strong role="status">{{
+								variant ? total + ' из ' + maximum : 'Всего · ' + total
+							}}</strong>
 							<button
 								v-if="total"
 								class="clear"
@@ -276,7 +284,31 @@
 								/>
 							</button>
 						</div>
-						<div class="track" aria-hidden="true">
+						<div class="mode-bar">
+							<button
+								role="switch"
+								aria-label="Вариант"
+								:aria-checked="variant"
+								:disabled="busy"
+								@click="toggleMode"
+							>
+								<span class="switch" aria-hidden="true" />Вариант
+							</button>
+							<button
+								class="primary synthesize"
+								:aria-label="variant ? variantTitle : trainerTitle"
+								:disabled="
+									busy || (variant ? !canFill && !canReplace : !coverage)
+								"
+								@click="openSynthesis"
+							>
+								<span
+									class="lucide-shuffle size-4"
+									aria-hidden="true"
+								/>Синтезировать
+							</button>
+						</div>
+						<div v-if="variant" class="track" aria-hidden="true">
 							<div :style="{ width: (total / maximum) * 100 + '%' }" />
 						</div>
 						<div id="topic-list">
@@ -287,7 +319,7 @@
 											? 'Часть 2 · Развёрнутый ответ'
 											: 'Часть 1 · Краткий ответ'
 									}}</span
-									><span>Доступно</span>
+									><span>{{ variant ? 'Доступно' : 'Взято / есть' }}</span>
 								</h3>
 								<button
 									v-for="n in part"
@@ -296,24 +328,34 @@
 									:aria-pressed="slot === n"
 									:aria-label="description(n)"
 									:title="description(n)"
-									:disabled="busy || (!counts[n].total && !cart[n])"
+									:disabled="busy || (!counts[n].total && !selectedCount(n))"
 									@click="focus(n)"
 								>
 									<span
 										class="number"
-										:class="{ filled: !!cart[n], gold: cart[n]?.source === fi }"
+										:class="{
+											filled: !!selectedCount(n),
+											gold: variant && cart[n]?.source === fi,
+										}"
 									>
 										<span v-for="k in size(n)" :key="k">{{ n + k - 1 }}</span>
 									</span>
 									<span
 										><span
 											class="source-mark"
-											v-if="cart[n]"
+											v-if="variant && cart[n]"
 											:class="{ goldText: cart[n].source === fi }"
 											>{{ mark(cart[n].source) }} </span
 										>{{ topics[n] }}</span
 									>
-									<b>{{ fmt(counts[n].total) }}</b>
+									<b
+										><template v-if="!variant"
+											><span :class="{ accent: selectedCount(n) }">{{
+												selectedCount(n)
+											}}</span>
+											/ </template
+										>{{ fmt(counts[n].total) }}</b
+									>
 								</button>
 							</template>
 						</div>
@@ -332,10 +374,10 @@
 								</button>
 								<button
 									class="primary"
-									:disabled="total !== maximum || busy"
+									:disabled="!canSave || busy"
 									@click="askTitle"
 								>
-									Сохранить тест
+									{{ variant ? 'Сохранить тест' : 'Сохранить тренажёр' }}
 								</button>
 							</div>
 						</div>
@@ -347,7 +389,7 @@
 		<StudyDialog
 			v-if="modal"
 			:title="modal"
-			:class="{ wide: previewRows.length }"
+			:class="{ wide: previewRows.length, planning: modal === trainerTitle }"
 			@close="close"
 		>
 			<div class="stack">
@@ -379,18 +421,36 @@
 						:maximum="maximum"
 						:rows="previewRows"
 						:sample="!!sample"
+						:trainer="!variant && !sample"
 					/>
 				</template>
-				<template v-else-if="modal === 'Синтез теста'">
+				<TrainerPlan
+					v-else-if="modal === trainerTitle"
+					:numbers="numbers"
+					:topics="topics"
+					:counts="counts"
+					:selection="training"
+					:sources="sources"
+					@source="source = $event"
+					:source="source"
+					:busy="busy"
+					@synthesize="generate"
+				/>
+				<template v-else-if="modal === variantTitle">
+					<p class="meta">{{ source || 'Все компоненты' }}</p>
 					<p>Заполнено {{ total }} из {{ maximum }}</p>
 					<button
 						class="primary"
 						:disabled="!canFill || busy"
 						@click="generate(true)"
 					>
-						Добавить недостающие
+						{{ total ? 'Добавить недостающие' : variantTitle }}
 					</button>
-					<button :disabled="!canReplace || busy" @click="generate(false)">
+					<button
+						v-if="total"
+						:disabled="!canReplace || busy"
+						@click="generate(false)"
+					>
 						Заменить всё
 					</button>
 				</template>
@@ -443,6 +503,7 @@ import { resourceErrorMessage } from '@/utils/resource'
 import '@/components/Study/study.css'
 import Questions from './Questions.vue'
 import StudentPreview from './StudentPreview.vue'
+import TrainerPlan from './TrainerPlan.vue'
 
 const props = defineProps({ exam: { type: String, default: 'ege' } })
 defineEmits(['exam'])
@@ -482,6 +543,8 @@ const draft = visitDrafts[props.exam] ?? {
 	tab: ref(0),
 	source: ref(oge ? '' : fi),
 	cart: ref({}),
+	variant: ref(true),
+	training: ref({}),
 	slot: ref(1),
 	query: ref(''),
 	collection: ref(''),
@@ -492,7 +555,35 @@ if (canAuthor.value) {
 	visitDrafts[props.exam] = draft
 	drafts.set(visit, visitDrafts)
 }
-const { tab, source, cart, slot, query, collection, search, expanded } = draft
+const {
+	tab,
+	source,
+	cart,
+	slot,
+	query,
+	collection,
+	search,
+	expanded,
+	variant,
+	training,
+} = draft
+const selectedOnly = ref(false)
+const variantTitle = 'Синтезировать вариант'
+const trainerTitle = 'Синтезировать тренажёр'
+function openSynthesis() {
+	error.value = ''
+	modal.value = variant.value ? variantTitle : trainerTitle
+}
+function toggleMode() {
+	variant.value = !variant.value
+	error.value = ''
+	focus(blockStart(slot.value))
+}
+function toggleSelected() {
+	selectedOnly.value = !selectedOnly.value
+	query.value = ''
+	load()
+}
 const more = ref(false),
 	rows = ref([]),
 	loading = ref(false),
@@ -501,22 +592,35 @@ const modal = ref(''),
 	previewRows = ref([]),
 	sample = ref(),
 	title = ref('')
-const size = (n) => (oge ? (n === 18 ? 2 : 1) : n === 1 ? 3 : n === 29 ? 2 : 1)
+const blockStart = (n) =>
+	oge ? (n === 19 ? 18 : n) : n <= 3 ? 1 : n === 30 ? 29 : n
+const blockSize = (n) =>
+	oge ? (n === 18 ? 2 : 1) : n === 1 ? 3 : n === 29 ? 2 : 1
+const size = (n) => (variant.value ? blockSize(n) : 1)
 const range = (n) => (size(n) === 1 ? n : n + '–' + (n + size(n) - 1))
-const numbers = Array.from({ length: maximum }, (_, i) => i + 1).filter((n) =>
-	oge ? n !== 19 : ![2, 3, 30].includes(n),
+const allNumbers = Array.from({ length: maximum }, (_, i) => i + 1)
+const numbers = computed(() =>
+	allNumbers.filter((n) => !variant.value || n === blockStart(n)),
 )
 const writtenStart = oge ? 20 : 29
-const parts = [
-	numbers.filter((n) => n < writtenStart),
-	numbers.filter((n) => n >= writtenStart),
-]
+const parts = computed(() => [
+	numbers.value.filter((n) => n < writtenStart),
+	numbers.value.filter((n) => n >= writtenStart),
+])
 const topics = computed(() => ({
 	...Object.fromEntries(catalog.value.slots.map((r) => [r.slot, r.title])),
-	...(!oge && {
-		1: 'Строение атома и свойства элементов',
-		29: 'Окислительно-восстановительные реакции и ионный обмен',
-	}),
+	...(oge
+		? { 19: 'Расчёты по условию задачи' }
+		: variant.value
+			? {
+					1: 'Строение атома и свойства элементов',
+					29: 'Окислительно-восстановительные реакции и ионный обмен',
+				}
+			: {
+					2: 'Периодический закон и свойства элементов',
+					3: 'Степени окисления и валентность',
+					30: 'Реакции ионного обмена',
+				}),
 }))
 const sources = computed(() => [
 	...(oge && !catalog.value.slots.some((r) => r.source === fi) ? [] : [fi]),
@@ -547,34 +651,52 @@ const collections = computed(() => {
 		}))
 		.filter((g) => g.rows.length)
 })
-const keys = computed(() => Object.values(cart.value).map((r) => r.id))
+const selection = computed(() =>
+	variant.value
+		? Object.values(cart.value)
+		: Object.values(training.value).flat(),
+)
+const keys = computed(() =>
+	selection.value.map(({ id, slot }) => (variant.value ? id : { id, slot })),
+)
+const selectedCount = (n) =>
+	variant.value ? Number(!!cart.value[n]) : training.value[n]?.length || 0
+const picked = (row) =>
+	variant.value
+		? cart.value[row.slot]?.id === row.id
+		: training.value[row.slot]?.some((r) => r.id === row.id)
 const totals = computed(() => {
 	const result = {}
-	for (const r of Object.values(cart.value))
+	for (const r of selection.value)
 		result[r.source] = (result[r.source] || 0) + size(r.slot)
 	return result
 })
 const total = computed(() =>
 	Object.values(totals.value).reduce((a, b) => a + b, 0),
 )
-const allGold = computed(() => totals.value[fi] === maximum)
+const canSave = computed(() =>
+	variant.value ? total.value === maximum : total.value > 0,
+)
+const allGold = computed(() => variant.value && totals.value[fi] === maximum)
 const browse = ref(false)
 const found = ref(null)
 const fmt = new Intl.NumberFormat('ru-RU').format
 const plural = new Intl.PluralRules('ru-RU')
 const volume = (s) =>
 	catalog.value.slots.reduce(
-		(sum, r) => sum + (!s || r.source === s ? size(r.slot) * r.total : 0),
+		(sum, r) => sum + (!s || r.source === s ? blockSize(r.slot) * r.total : 0),
 		0,
 	)
 const counts = computed(() => {
 	const result = Object.fromEntries(
-		numbers.map((n) => [n, { total: 0, ready: 0 }]),
+		allNumbers.map((n) => [n, { total: 0, ready: 0 }]),
 	)
 	for (const row of catalog.value.slots) {
 		if (source.value && source.value !== row.source) continue
-		result[row.slot].total += row.total
-		result[row.slot].ready += row.ready
+		for (let i = 0; i < blockSize(row.slot); i++) {
+			result[row.slot + i].total += row.total
+			result[row.slot + i].ready += row.ready
+		}
 	}
 	return result
 })
@@ -588,12 +710,15 @@ function quantity(n) {
 	return fmt(count) + ' ' + forms[form === 'one' ? 0 : form === 'few' ? 1 : 2]
 }
 const coverage = computed(() =>
-	numbers.reduce((sum, n) => sum + (counts.value[n].total ? size(n) : 0), 0),
+	numbers.value.reduce(
+		(sum, n) => sum + (counts.value[n].total ? size(n) : 0),
+		0,
+	),
 )
 const canFill = computed(
 	() =>
 		total.value < maximum &&
-		numbers.every((n) => cart.value[n] || counts.value[n].total),
+		numbers.value.every((n) => cart.value[n] || counts.value[n].total),
 )
 const canReplace = computed(() => coverage.value === maximum)
 const description = (n) =>
@@ -604,7 +729,11 @@ const description = (n) =>
 	' · ' +
 	quantity(n) +
 	' · ' +
-	(cart.value[n] ? 'Заполнено · ' + cart.value[n].source : 'Свободно')
+	(!variant.value
+		? 'В составе · ' + selectedCount(n)
+		: cart.value[n]
+			? 'Заполнено · ' + cart.value[n].source
+			: 'Свободно')
 let request = 0,
 	timer,
 	offset = 0
@@ -618,9 +747,24 @@ async function load(append = false) {
 		more.value = false
 	}
 	loading.value = true
-	const selected = cart.value[slot.value]?.id || ''
+	const selected = (variant.value && cart.value[slot.value]?.id) || ''
 	try {
+		if (selectedOnly.value) {
+			const entries = training.value[slot.value] || []
+			const page = entries
+				.slice(offset, offset + 5)
+				.map(({ id, slot }) => ({ id, slot }))
+			const items = page.length
+				? await api('preview', { keys: page, trainer: 1 })
+				: []
+			if (serial !== request) return
+			rows.value.push(...items)
+			offset += items.length
+			more.value = offset < entries.length
+			return
+		}
 		const result = await api('choices', {
+			...(!variant.value && { trainer: 1 }),
 			slot: slot.value,
 			source: source.value,
 			query: query.value,
@@ -638,10 +782,14 @@ async function load(append = false) {
 		if (serial === request) loading.value = false
 	}
 }
-watch(source, () => load())
+watch(source, () => {
+	selectedOnly.value = false
+	load()
+})
 watch(
 	query,
 	() => {
+		if (query.value) selectedOnly.value = false
 		++request
 		clearTimeout(timer)
 		loading.value = true
@@ -660,7 +808,8 @@ async function toggleTopics() {
 	await nextTick()
 	composition.value?.scrollIntoView?.({ block: 'start' })
 }
-async function focus(n) {
+async function focus(n, showSelected = false) {
+	selectedOnly.value = showSelected
 	browse.value = false
 	slot.value = n
 	query.value = ''
@@ -676,10 +825,25 @@ async function focus(n) {
 		el.scrollIntoView?.({ block: 'start' })
 }
 function choose({ id, source, slot }) {
+	if (!variant.value) {
+		const entries = (training.value[slot] ||= [])
+		entries.push({ id, source, slot })
+		return
+	}
 	cart.value[slot] = { id, source, slot }
 	focus(slot)
 }
-function remove() {
+function remove(row) {
+	if (!variant.value) {
+		training.value[row.slot] = training.value[row.slot].filter(
+			(r) => r.id !== row.id,
+		)
+		if (selectedOnly.value) {
+			if (!selectedCount(row.slot)) selectedOnly.value = false
+			load()
+		}
+		return
+	}
 	delete cart.value[slot.value]
 	focus(slot.value)
 }
@@ -692,7 +856,8 @@ function close() {
 	error.value = ''
 }
 function reset() {
-	cart.value = {}
+	if (variant.value) cart.value = {}
+	else training.value = {}
 	close()
 	focus(1)
 }
@@ -709,20 +874,31 @@ async function run(fn) {
 		busy.value = false
 	}
 }
-function generate(keep) {
+function generate(keep, counts) {
 	run(async () => {
 		const items = await api('synthesize', {
 			keys: keep ? keys.value : [],
+			...(!variant.value && { counts }),
 			source: source.value,
 		})
-		cart.value = Object.fromEntries(items.map((r) => [r.slot, r]))
+		if (variant.value)
+			cart.value = Object.fromEntries(items.map((r) => [r.slot, r]))
+		else {
+			const grouped = {}
+			for (const r of items) (grouped[r.slot] ||= []).push(r)
+			training.value = grouped
+			slot.value = items[0].slot
+		}
 		modal.value = ''
-		await focus(slot.value)
+		await focus(slot.value, !variant.value)
 	})
 }
 function preview(ids, p) {
 	run(async () => {
-		previewRows.value = await api('preview', { keys: ids })
+		previewRows.value = await api('preview', {
+			keys: ids,
+			...(!p && !variant.value && { trainer: 1 }),
+		})
 		sample.value = p
 		modal.value = p ? p.source + ' · ' + p.title : 'Глазами ученика'
 	})
@@ -733,15 +909,19 @@ function askTitle() {
 		examName +
 		' по химии · ' +
 		(banks.length === 1 ? banks[0] : 'Разные источники') +
-		' · Вариант · ' +
+		(variant.value ? ' · Вариант · ' : ' · Тренажёр · ') +
 		new Date().toLocaleDateString('ru-RU')
-	modal.value = 'Сохранить тест'
+	modal.value = variant.value ? 'Сохранить тест' : 'Сохранить тренажёр'
 }
 function save(p, allowManual = false) {
 	run(async () => {
 		const args = p
 			? { sample: p.id, keys: [] }
-			: { keys: keys.value, title: title.value }
+			: {
+					keys: keys.value,
+					title: title.value,
+					...(!variant.value && { trainer: 1 }),
+				}
 		const result = await api(
 			'create',
 			allowManual ? { ...args, allow_manual: 1 } : args,
@@ -845,7 +1025,7 @@ label input {
 	grid-template-columns: minmax(0, 1fr) clamp(350px, 32%, 405px);
 }
 .synthesis {
-	grid-template-columns: minmax(0, 1fr) auto;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 10px;
 	align-items: stretch;
 	scroll-margin-top: calc(var(--header-frame-h, 3rem) + 10px);
@@ -916,6 +1096,44 @@ label input {
 }
 .lab .browse {
 	display: none;
+}
+.mode-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0 14px 10px;
+	gap: 6px;
+}
+.lab [role='switch'] {
+	border: 0;
+	background: transparent;
+	padding: 8px 0;
+}
+.switch {
+	display: flex;
+	align-items: center;
+	background: var(--surface-gray-4);
+	border-radius: 20px;
+	width: 34px;
+	height: 20px;
+	padding: 3px;
+}
+.switch::before {
+	content: '';
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	background: var(--surface-base);
+}
+[aria-checked='true'] .switch {
+	background: var(--ink-teal-7);
+	justify-content: flex-end;
+}
+.lab .synthesize {
+	padding: 8px 10px;
+}
+.study.dialog.planning {
+	width: min(650px, calc(100vw - 24px));
 }
 .track {
 	height: 4px;
@@ -1049,7 +1267,7 @@ label input {
 		top: var(--header-frame-h, 3rem);
 	}
 	.layout:has(.complete) .synthesis {
-		scroll-margin-top: calc(var(--header-frame-h, 3rem) + 132px);
+		scroll-margin-top: calc(var(--header-frame-h, 3rem) + 182px);
 	}
 	.lab .meter {
 		padding: 6px 12px;
@@ -1068,7 +1286,7 @@ label input {
 		margin-top: 0;
 	}
 	.synthesis {
-		scroll-margin-top: calc(var(--header-frame-h, 3rem) + 68px);
+		scroll-margin-top: calc(var(--header-frame-h, 3rem) + 118px);
 	}
 }
 @media (max-width: 620px) {

@@ -390,3 +390,101 @@ it('isolates OGE drafts and selects the 18–19 block as two questions', async (
 	expect(page.get('.meter').text()).toContain('2 из 23')
 	page.unmount()
 })
+
+it('keeps variant and trainer drafts separate and removes only the chosen question', async () => {
+	const page = mountPage()
+	await flushPromises()
+	const mode = page.get('[role=switch]')
+	expect(mode.attributes('aria-checked')).toBe('true')
+	expect(page.find('.synthesis button').exists()).toBe(false)
+	await page.get('article button').trigger('click')
+	await flushPromises()
+	await mode.trigger('click')
+	await flushPromises()
+	expect(page.findAll('.topic-line')).toHaveLength(34)
+	expect(page.get('.meter').text()).toContain('Всего · 0')
+	for (const b of page.findAll('article button')) await b.trigger('click')
+	expect(page.findAll('.picked')).toHaveLength(2)
+	await page.get('.picked button').trigger('click')
+	expect(page.get('.meter').text()).toContain('Всего · 1')
+	expect(page.get('.picked').text()).toContain('B')
+	await mode.trigger('click')
+	await flushPromises()
+	expect(page.get('.meter').text()).toContain('3 из 34')
+	await mode.trigger('click')
+	await flushPromises()
+	expect(page.get('.picked').text()).toContain('B')
+	await page.get('.footer .primary').trigger('click')
+	expect(page.get('label input').element.value).toContain('Тренажёр')
+	await page.get('label + p + button').trigger('click')
+	await flushPromises()
+	expect(mocks.call).toHaveBeenLastCalledWith(
+		'lms.lms.laboratory.api.create',
+		expect.objectContaining({ trainer: 1, keys: [{ slot: 1, id: 'B' }] }),
+	)
+	page.unmount()
+})
+
+it('synthesizes 10 first, 10 third and 15 seventh questions from the selected source', async () => {
+	const slots = Array.from({ length: 34 }, (_, i) => i + 1)
+		.filter((n) => ![2, 3, 30].includes(n))
+		.map((slot) => ({
+			slot,
+			source: 'ФИПИ',
+			title: 'Тема ' + slot,
+			total: 20,
+			ready: 20,
+		}))
+	mocks.call.mockResolvedValueOnce({ slots, samples: [] })
+	const page = mountPage()
+	await flushPromises()
+	await page.get('aside .synthesize').trigger('click')
+	expect(page.text()).toContain('Заполнено 0 из 34')
+	await page
+		.findAll('button')
+		.find((b) => b.text() === 'Отмена')!
+		.trigger('click')
+	await page.get('[role=switch]').trigger('click')
+	await flushPromises()
+	await page.get('article button').trigger('click')
+	await page.get('aside .synthesize').trigger('click')
+	const inputs = page.findAll('.plan input')
+	expect(inputs).toHaveLength(34)
+	expect(inputs[0].element.value).toBe('1')
+	await inputs[0].setValue(10)
+	await inputs[2].setValue(10)
+	await inputs[6].setValue(21)
+	expect(page.get('.inline-row .primary').attributes('disabled')).toBeDefined()
+	await inputs[6].setValue(15)
+	expect(page.text()).toContain('Всего вопросов · 35')
+	const counts = [
+		{ slot: 1, count: 10 },
+		{ slot: 3, count: 10 },
+		{ slot: 7, count: 15 },
+	]
+	const entries = counts.flatMap(({ slot, count }) =>
+		Array.from({ length: count }, (_, i) => ({
+			slot,
+			id: slot === 1 && !i ? 'A' : slot + '-' + i,
+			source: 'ФИПИ',
+		})),
+	)
+	mocks.call.mockResolvedValueOnce(entries).mockResolvedValueOnce([])
+	await page.get('.inline-row .primary').trigger('click')
+	await flushPromises()
+	expect(mocks.call).toHaveBeenCalledWith('lms.lms.laboratory.api.synthesize', {
+		keys: [{ slot: 1, id: 'A' }],
+		source: 'ФИПИ',
+		counts,
+	})
+	expect(page.get('.meter').text()).toContain('Всего · 35')
+	expect(page.get('.footer .primary').attributes('disabled')).toBeUndefined()
+	mocks.call.mockResolvedValueOnce([])
+	await page.get('.footer button').trigger('click')
+	await flushPromises()
+	expect(mocks.call).toHaveBeenLastCalledWith(
+		'lms.lms.laboratory.api.preview',
+		{ trainer: 1, keys: entries.map(({ slot, id }) => ({ slot, id })) },
+	)
+	page.unmount()
+})
